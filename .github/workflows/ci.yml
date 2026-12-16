@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # The release gate needs CI for the exact tagged commit, so do not cancel active develop runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  test:
+    name: Test (Avrea Ubuntu 26.04 x86_64)
+    runs-on: avrea-ubuntu-26.04-2-vcpu
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Show tool versions
+        run: |
+          node --version
+          git --version
+
+      - name: Check JSON and shell syntax
+        # jsconfig.json files hold comments, so they are not strict JSON.
+        run: |
+          git ls-files -z -- '*.json' ':!:*jsconfig.json' \
+            | xargs -0 node -e 'for (const f of process.argv.slice(1)) { try { JSON.parse(require("fs").readFileSync(f, "utf8")); } catch (e) { console.error(`${f}: ${e.message}`); process.exitCode = 1; } }'
+          git ls-files -z -- '*.sh' | xargs -0 -n1 sh -n
+
+      - name: Check generated files
+        run: |
+          sh scripts/sync-eva.sh --check
+          node scripts/glass-layout.mjs --check
+
+      - name: Test
+        run: node --test tests/*.test.mjs

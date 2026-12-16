@@ -1,0 +1,688 @@
+{
+  "id": "root",
+  "cloned_from": {
+    "name": "herdr-powertools",
+    "version": "4201bca"
+  },
+  "options": {
+    "density": {
+      "kind": "choice",
+      "label": "Density",
+      "description": "Row heights and bar sizes: Normal, or Compact to fit more.",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "compact",
+          "label": "Compact"
+        }
+      ],
+      "set": {
+        "compact": {
+          "sidebar-top": {
+            "size": {
+              "px": 30
+            }
+          },
+          "sidebar-footer": {
+            "size": {
+              "px": 22
+            }
+          },
+          "tabs": {
+            "size": {
+              "px": 30
+            }
+          },
+          "status-row": {
+            "size": {
+              "px": 22
+            }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "header": {
+                  "height": 22
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "kanji": {
+      "kind": "switch",
+      "label": "Kanji",
+      "description": "Japanese titles beside the section labels.",
+      "default": true
+    },
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes and around the work area and side panels.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "4": {
+          "sheet": {
+            "background": "canvas",
+            "corners": null,
+            "gap": 4,
+            "divider": null
+          },
+          "main": {
+            "background": "canvas",
+            "content": {
+              "pane": {
+                "gap": 4,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": null
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": null,
+            "padding": 0
+          },
+          "work-body": {
+            "padding": 4
+          },
+          "sheet-left-margin": {
+            "size": {
+              "px": 0
+            }
+          },
+          "sheet-right-margin": {
+            "size": {
+              "px": 0
+            }
+          },
+          "sidebar-body": {
+            "padding": [
+              4,
+              0
+            ]
+          },
+          "sidebar-left-inset": {
+            "size": {
+              "px": 4
+            }
+          },
+          "sidebar-lists": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          }
+        },
+        "8": {
+          "sheet": {
+            "background": "canvas",
+            "corners": null,
+            "gap": 8,
+            "divider": null
+          },
+          "main": {
+            "background": "canvas",
+            "content": {
+              "pane": {
+                "gap": 8,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": null
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": null,
+            "padding": 0
+          },
+          "work-body": {
+            "padding": 8
+          },
+          "sheet-left-margin": {
+            "size": {
+              "px": 0
+            }
+          },
+          "sheet-right-margin": {
+            "size": {
+              "px": 0
+            }
+          },
+          "sidebar-body": {
+            "padding": [
+              8,
+              0
+            ]
+          },
+          "sidebar-left-inset": {
+            "size": {
+              "px": 8
+            }
+          },
+          "sidebar-lists": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          }
+        },
+        "12": {
+          "sheet": {
+            "background": "canvas",
+            "corners": null,
+            "gap": 12,
+            "divider": null
+          },
+          "main": {
+            "background": "canvas",
+            "content": {
+              "pane": {
+                "gap": 12,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": null
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": null,
+            "padding": 0
+          },
+          "work-body": {
+            "padding": 12
+          },
+          "sheet-left-margin": {
+            "size": {
+              "px": 0
+            }
+          },
+          "sheet-right-margin": {
+            "size": {
+              "px": 0
+            }
+          },
+          "sidebar-body": {
+            "padding": [
+              12,
+              0
+            ]
+          },
+          "sidebar-left-inset": {
+            "size": {
+              "px": 12
+            }
+          },
+          "sidebar-lists": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          }
+        }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        {
+          "value": "rail",
+          "label": "Fold to rail"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "color",
+      "choices": [
+        {
+          "value": "color",
+          "label": "Color"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start, in the list or under its space. Your own folds are kept.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ]
+    }
+  },
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "children": [
+        {
+          "id": "sidebar-top",
+          "type": "block",
+          "content": {
+            "mod": "kumi-side",
+            "props": {
+              "part": "top"
+            }
+          },
+          "size": {
+            "px": 46
+          },
+          "window_drag": true
+        },
+        {
+          "id": "sidebar-body",
+          "type": "row",
+          "resizable": false,
+          "children": [
+            {
+              "id": "sidebar-left-inset",
+              "type": "row",
+              "size": {
+                "px": 0
+              },
+              "children": []
+            },
+            {
+              "id": "sidebar-lists",
+              "type": "column",
+              "children": [
+                {
+                  "id": "spaces",
+                  "type": "block",
+                  "content": {
+                    "mod": "kumi-spaces",
+                    "props": {
+                      "panes": "all"
+                    }
+                  },
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "content": {
+                    "mod": "kumi-agents",
+                    "props": {
+                      "block": "agents",
+                      "max": 420
+                    }
+                  },
+                  "size": {
+                    "px": 80
+                  }
+                }
+              ],
+              "resizable": false
+            }
+          ]
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "content": {
+            "mod": "kumi-side",
+            "props": {
+              "part": "foot"
+            }
+          },
+          "size": {
+            "px": 28
+          }
+        },
+        {
+          "id": "machine-stats",
+          "type": "block",
+          "content": {
+            "mod": "machine-stats",
+            "props": {
+              "headless": true
+            }
+          },
+          "size": {
+            "px": 0
+          },
+          "hidden": true
+        }
+      ],
+      "size": {
+        "px": 268
+      },
+      "min": 44,
+      "max": 480,
+      "resizable": false
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "content": {
+            "mod": "kumi-tabs"
+          },
+          "size": {
+            "px": 46
+          },
+          "window_drag": true
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "sheet-left-margin",
+              "type": "row",
+              "children": [],
+              "size": {
+                "px": 8
+              },
+              "hidden": true
+            },
+            {
+              "id": "sheet",
+              "type": "row",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "kumi-pane",
+                          "props": {
+                            "terminalHistory": true
+                          }
+                        },
+                        "height": 32,
+                        "program_background": true
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "background"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "focus_lone": false,
+                      "veil": 0.30000001192092896,
+                      "gap": 1,
+                      "lone": true
+                    }
+                  },
+                  "background": "canvas"
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "roundup-files"
+                          }
+                        },
+                        {
+                          "id": "search",
+                          "type": "block",
+                          "content": {
+                            "mod": "project-search",
+                            "props": {
+                              "back": {
+                                "stack": "panel-body",
+                                "child": "files"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "sessions",
+                          "type": "block",
+                          "content": {
+                            "mod": "kumi-sessions"
+                          }
+                        },
+                        {
+                          "id": "gitlab",
+                          "type": "block",
+                          "content": {
+                            "mod": "gitlab-reviews"
+                          }
+                        }
+                      ],
+                      "active": "files"
+                    }
+                  ],
+                  "size": {
+                    "px": 368
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true,
+                  "padding": [
+                    1,
+                    0
+                  ]
+                }
+              ],
+              "background": "canvas",
+              "divider": {
+                "width": 1,
+                "color": "border"
+              }
+            },
+            {
+              "id": "sheet-right-margin",
+              "type": "row",
+              "children": [],
+              "size": {
+                "px": 8
+              }
+            }
+          ],
+          "resizable": false
+        },
+        {
+          "id": "status-row",
+          "type": "row",
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "hide-names",
+                "props": {
+                  "manageFeatures": true
+                }
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "usage-limits",
+              "type": "block",
+              "content": {
+                "mod": "kumi-quota",
+                "props": {
+                  "showRemaining": true
+                }
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 130
+            },
+            {
+              "id": "status-stats",
+              "type": "block",
+              "content": {
+                "mod": "kumi-stats"
+              },
+              "size": {
+                "px": 340
+              }
+            },
+            {
+              "id": "back-forward",
+              "type": "block",
+              "content": {
+                "mod": "back-and-forward"
+              },
+              "size": {
+                "px": 76
+              }
+            },
+            {
+              "id": "quick-actions-status",
+              "type": "block",
+              "content": {
+                "mod": "quick-actions",
+                "props": {
+                  "part": "status"
+                }
+              },
+              "size": {
+                "px": 34
+              }
+            }
+          ],
+          "size": {
+            "px": 28
+          },
+          "resizable": false
+        },
+        {
+          "id": "search-keys",
+          "type": "block",
+          "content": {
+            "mod": "project-search",
+            "props": {
+              "keys": true,
+              "show": {
+                "stack": "panel-body",
+                "child": "search",
+                "panel": "panel"
+              }
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
+          "id": "gitlab-probe",
+          "type": "block",
+          "content": {
+            "mod": "gitlab-reviews",
+            "props": {
+              "part": "probe"
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        }
+      ],
+      "resizable": false
+    },
+    {
+      "id": "copy-indicator",
+      "type": "block",
+      "content": {
+        "mod": "copy-indicator"
+      },
+      "size": {
+        "px": 0
+      }
+    }
+  ],
+  "title": "kumi Glass",
+  "background": "canvas",
+  "theme": {
+    "light": "kumi-glass-light",
+    "dark": "kumi-glass-dark"
+  },
+  "terminal_padding": [
+    6,
+    18
+  ],
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    16
+  ],
+  "preview": "mods/powertools-settings/layout-preview.svg",
+  "terminal_menu": "pane-menu",
+  "link_handlers": [
+    "editor-links"
+  ],
+  "toast": "toast-names",
+  "window_blur": true
+}

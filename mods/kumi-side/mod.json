@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "title": "Sidebar",
+  "cloned_from": {
+    "name": "sheet-side",
+    "version": "0.1.19"
+  },
+  "palette": [
+    { "title": "Layout settings", "command": "kumi-side.layout", "words": "theme density kanji accent catppuccin glass kumi" }
+  ]
+}

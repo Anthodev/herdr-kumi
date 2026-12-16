@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "overlay": {
+    "kind": "popup",
+    "at": "top",
+    "offset": 40,
+    "width": 920,
+    "height": 560
+  },
+  "cloned_from": {
+    "name": "sessions",
+    "version": "0.1.21"
+  }
+}

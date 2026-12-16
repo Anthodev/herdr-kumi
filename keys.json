@@ -1,0 +1,33 @@
+{
+  "layout:herdr-kumi": {
+    "alt-shift-g": "mod.open:go-to",
+    "alt-shift-o": "mod.open:go-to-file",
+    "alt-shift-e": "kumi-tabs.toggle-editor",
+    "alt-shift-q": "mod.open:quick-actions",
+    "alt-shift-f": "project-search.toggle",
+    "f4": "project-search.next",
+    "shift-f4": "project-search.prev",
+    "alt-shift-u": "mod.open:agent-usage",
+    "ctrl-shift-h": "hide-names.toggle",
+    "alt-shift-left": "back-and-forward.back",
+    "alt-shift-right": "back-and-forward.forward"
+  },
+  "mod:project-search": {
+    "alt-up": "project-search.older",
+    "alt-down": "project-search.newer"
+  },
+  "mod:project-search > Input": {
+    "alt-shift-f": "project-search.toggle",
+    "down": "project-search.list",
+    "tab": "project-search.tab",
+    "shift-tab": "project-search.back-tab"
+  },
+  "mod:go-to > Input": {
+    "up": "go-to.up",
+    "down": "go-to.down"
+  },
+  "mod:go-to-file > Input": {
+    "up": "go-to-file.up",
+    "down": "go-to-file.down"
+  }
+}
