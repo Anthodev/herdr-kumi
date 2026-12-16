@@ -28,13 +28,16 @@ export function level(percent) {
   return "ok";
 }
 
+function verdictOf(percent, clock) {
+  if (percent > clock + PACE_MARGIN) return "ahead";
+  return percent < clock - PACE_MARGIN ? "under" : "on pace";
+}
+
 // How much of the window's time has passed, and whether usage runs ahead of it.
 export function pace(w, now) {
   if (w.resetsAt == null || !w.durationSec) return null;
   const elapsed = Math.min(1, Math.max(0, 1 - (w.resetsAt - now) / w.durationSec));
-  const clock = elapsed * 100;
-  const verdict = w.percent > clock + PACE_MARGIN ? "ahead" : w.percent < clock - PACE_MARGIN ? "under" : "on pace";
-  return { elapsed, verdict };
+  return { elapsed, verdict: verdictOf(w.percent, elapsed * 100) };
 }
 
 export function ago(epoch, now) {

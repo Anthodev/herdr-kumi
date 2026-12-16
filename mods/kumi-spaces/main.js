@@ -6,7 +6,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, HoverCard, ScrollHandle } from "gpui-base";
 import { place, alpha, badge, gitWhere, changesTip, spaceAvatar, rebuilt as isRebuilt } from "./space-text.js";
-import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, checking, props, home } from "herdr";
+import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, checking, props, home, readTextFile } from "herdr";
 import { parseStatus, parseRevParse } from "./git-parse.js";
 import { docValue, quicklook, fingerprint } from "./pane-map.js";
 // kumi: the agents' session titles, for the pane rows and kumi-agents (shared SESSION_TITLES).
@@ -15,11 +15,15 @@ import { paneGlyph, programIcon } from "./pane-glyph.js";
 import { clean, paneLabel, SESSION_TITLES } from "./pane-label.js";
 // kumi: where each agent works (jj bookmark or git branch, workspace or worktree), under its name.
 import { lookWhere, AGENT_WHERE } from "./agent-where.js";
+// kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
+import { lookProcKids, PROC_KIDS } from "./proc-kids.js";
+// kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
+import { kidsDir, lookSessionKids, parseListing } from "./session-kids.js";
 import { code, heading, monoFont, rail, sizes, veil } from "./eva.js";
 
 // kumi: a place key (`where()`, the JSON of [machine, folder]) back to its parts. A broken one,
 // which nothing here writes, reads as no place rather than throwing.
-const parseKey = (k) => {
+const parseKey = (/** @type {string} */ k) => {
   try { return JSON.parse(k); } catch { return [null, null]; }
 };
 
@@ -35,22 +39,24 @@ const inFront = (w, x) => Boolean(w.active && x.tab.active && x.p.focused);
 const SUB_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent's status: its own when it has a pane (in agents()); else its raw word, error as
 // blocked, never done (it reports to its parent, whose done is the news).
-const subStatus = (k, listed) => {
+const subStatus = (/** @type {any} */ k, /** @type {Map<any, any>} */ listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
   if (k.status === "error") return "blocked";
   return k.status === "done" ? "idle" : k.status;
 };
-const mostUrgent = (sts) => sts.reduce((m, s) => ((SUB_RANK[s] ?? 0) > (SUB_RANK[m] ?? 0) ? s : m), null);
+const mostUrgent = (/** @type {any[]} */ sts) => sts.reduce((/** @type {string | number} */ m, /** @type {string | number} */ s) => ((SUB_RANK[s] ?? 0) > (SUB_RANK[m] ?? 0) ? s : m), null);
 // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
+/** @param {any[]} all @param {any} addr @param {string[]} [lead] */
 function subTree(all, addr, lead = []) {
-  const kids = all.filter((k) => k.parent === addr && k.state === "live");
-  return kids.flatMap((k, i) => {
+  const kids = all.filter((/** @type {any} */ k) => k.parent === addr && k.state === "live");
+  return kids.flatMap((/** @type {any} */ k, /** @type {number} */ i) => {
     const last = i === kids.length - 1;
     return [{ t: k, lines: [...lead, last ? "\u2514" : "\u251c"] }, ...subTree(all, k.address, [...lead, last ? "" : "\u2502"])];
   });
 }
 // kumi: a pane row's word at its end: an agent's state when it isn't idle, a shell's program, any
 // other program's folder; none for a mod's pane.
+/** @param {any} p @param {boolean} agent @param {string} status */
 function paneSide(p, agent, status) {
   if (!p.terminal) return null;
   if (agent) return status && status !== "idle" ? WORD[status] : null;
@@ -58,14 +64,57 @@ function paneSide(p, agent, status) {
   return p.cwd ? base(p.cwd) : null;
 }
 // kumi: a pane row's ink: the pane in front brightest, an agent above a shell.
+/** @param {any} t @param {any} here @param {boolean} agent */
 function paneInk(t, here, agent) {
   if (here) return t.foreground;
   return agent ? t.muted : t.dim;
 }
 // kumi: a sub-agent's name (its terminal's, its template's, its program's).
-const subName = (k) => k.name || k.template || k.program?.name || k.address;
+const subName = (/** @type {any} */ k) => k.name || k.template || k.program?.name || k.address;
+// kumi: this machine's agents and the process each runs, for proc-kids.js. Not Claude Code's and
+// omp's: their sub-agents come from their transcripts (session-kids.js), and a child process
+// under their own name is a helper (omp's JS worker).
+const INSIDE = new Set(["claude", "claude-code", "omp"]);
+function agentProcs() {
+  const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
+  return agents().filter((a) => !a.address.includes("/") && !INSIDE.has(a.app) && !INSIDE.has(a.program?.key)).map((a) => {
+    const k = byAddress.get(a.address);
+    return { address: a.address, pid: k?.foreground?.pid, program: k?.program };
+  }).filter((p) => p.pid);
+}
+// kumi: each agent's sub-agent folder (session-kids.js), from the session file session-titles.js
+// found for it (its memo: `{ address: { key: "<tool>:<id>", file } }`).
+/** @param {any} memo */
+function agentSessions(memo) {
+  const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
+  return Object.entries(memo).map(([address, m]) => {
+    const tool = String(m?.key ?? "").split(":")[0];
+    return { address, tool, dir: kidsDir(tool, m?.file), program: byAddress.get(address)?.program };
+  }).filter((s) => s.dir);
+}
+// Every file of those folders with its mtime (GNU find, else BSD stat), then `exit <path>` for
+// each omp transcript written lately whose last entry is its session's exit; in one script, not
+// run when no agent keeps sub-agents there.
+const LIST_KIDS = 'if stat -c %Y / >/dev/null 2>&1; then find "$@" -maxdepth 1 -type f -printf "%T@ %p\\n"; ' +
+  'else find "$@" -maxdepth 1 -type f -exec stat -f "%m %N" {} +; fi 2>/dev/null; ' +
+  'find "$@" -maxdepth 1 -type f -name "*.jsonl" ! -name changes.jsonl ! -name "agent-*" -mmin -20 2>/dev/null | ' +
+  'while IFS= read -r f; do tail -c 400 "$f" | grep -q \'"session_exit"\' && printf "exit %s\\n" "$f"; done; true';
+/** @param {{}} sessionMemo @param {Record<string, any>} memo */
+async function sessionKids(sessionMemo, memo) {
+  const sessions = agentSessions(sessionMemo);
+  if (sessions.length === 0) return lookSessionKids([], [], readTextFile, memo);
+  const r = await exec("sh", ["-c", LIST_KIDS, "sh", ...sessions.map((s) => s.dir)]).catch(() => null);
+  return lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo);
+}
+// kumi: a sub-agent row's hint: one without a terminal (proc-kids.js) has nothing to peek.
+/** @param {any} k @param {any} name @param {any} pane */
+function subTip(k, name, pane) {
+  if (pane) return name;
+  return `${name} · ${k.proc ? "sub-agent inside its parent's process: click to go there" : "sub-agent without a pane: click to peek"}`;
+}
 // kumi: the line under an agent's name: a branch mark and where it works (agent-where.js), in the
 // row's quiet ink and the terminal font, at normal weight under a medium name.
+/** @param {any} at @param {import("gpui-kit").Color} ink */
 function whereLine(at, ink) {
   const s = sizes();
   return h_flex().min_w(0).gap(4).items_center().font_family(monoFont()).text_size(s.mono - 0.5).font_normal().text_color(ink)
@@ -74,24 +123,28 @@ function whereLine(at, ink) {
 }
 // kumi: tree marks as text in the terminal font: │ runs through, ├ branches off, └ ends.
 const TREE = { "│": "│", "├": "├╴", "└": "└╴" };
+/** @param {string | number} l @param {any} t */
 function treeLine(l, t) {
   const s = sizes();
   return div().w(Math.round(s.mono * 1.25)).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(TREE[l] ?? "");
 }
 // kumi: a pane row's own tree mark, under its space.
+/** @param {string | number | boolean | import("gpui-kit").NativeElement | import("gpui-kit").Entity} ch @param {any} t */
 function treeMark(ch, t) {
   const s = sizes();
   return div().w(10).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(ch);
 }
 // kumi: a space's color (shared `space.colors`: a theme color's name or a hex), the accent by default.
+/** @param {any} t @param {any} id */
 function spaceFill(t, id) {
   const color = (shared("space.colors") ?? {})[id] ?? "ansi6";
   return color.startsWith("#") ? color : (t[color] ?? t.accent);
 }
-const two = (n) => String(n).padStart(2, "0");
+const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
 // kumi: the `space_marks` option: a letter tile, else a color square and the space's number.
 const lettersOn = () => layoutOptions().space_marks === "letter";
 
+/** @param {any} node @param {any} id */
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -108,6 +161,7 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 // kumi: how often the agents' session titles are looked at (session-titles.js).
 const SESSION_MS = 5000;
 // A folder as the person writes it: "~/Projects/api", and only its end when it is long.
+/** @param {string} path */
 function tilde(path) {
   if (!path) return "";
   const h = home();
@@ -115,11 +169,11 @@ function tilde(path) {
   const parts = p.split("/");
   return parts.length > 4 ? `\u2026/${parts.slice(-2).join("/")}` : p;
 }
-const base = (path) => (path ? path.replace(/\/+$/, "").split("/").pop() || "/" : "");
+const base = (/** @type {string} */ path) => (path ? path.replace(/\/+$/, "").split("/").pop() || "/" : "");
 // The rail: each item in a cell this wide, centred (Herdr's spaces 0.1.14).
 const RAIL_CELL = 32;
-const railCell = (el) => h_flex().flex_none().justify_center().child(el);
-const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
+const railCell = (/** @type {string | number | boolean | import("gpui-kit").NativeElement | import("gpui-kit").Entity} */ el) => h_flex().flex_none().justify_center().child(el);
+const where = (/** @type {import("herdr").SpaceInfo} */ s, /** @type {import("herdr").PaneInfo[]} */ ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
@@ -146,15 +200,18 @@ const GRACE = 200;
 const WORD = { blocked: "needs you", done: "done", working: "working", idle: "idle" };
 
 // A space speaks up only when something in it needs you.
+/** @param {string} status */
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
 }
 
+/** @param {any} t @param {string | number} status */
 export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 
 export default class Spaces extends View {
+  /** @param {any} _props @param {any} cx */
   init(_props, cx) {
     this.git = {}; // where() -> { name, branch, ahead, behind, dirty, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
@@ -178,6 +235,9 @@ export default class Spaces extends View {
     this.over = null;
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers, notes, cards, rows), -1 when not drawn
+    /**
+       * @type {any[]}
+       */
     this.machines = [];
     // The quicklook: each machine's core document ("" here) as last read well, the machines being
     // read, those whose last read failed (logged once), the agents (fingerprint) each space's tree
@@ -215,11 +275,14 @@ export default class Spaces extends View {
     // kumi: agents whose sub-agents are folded away, and the sub-agents' view of the last draw.
     try { this.subsFolded = new Set(JSON.parse(localStorage.getItem("subs.folded") ?? "[]")); } catch { this.subsFolded = new Set(); }
     this.kin = { all: [], listed: new Map(), parentOf: new Map() };
+    this.procMemo = {};
+    this.kidsMemo = {};
+    this.procKids = /** @type {any[]} */ (shared(PROC_KIDS) ?? []);
     this.refreshMachines(cx);
-    cx.timer.every(15000, cx => this.refreshMachines(cx));
+    cx.timer.every(15000, (/** @type {any} */ cx) => this.refreshMachines(cx));
     // `git status` walks the whole tree, on another machine a process there:
     // only when its answer could have changed (see `due`).
-    cx.timer.every(250, (cx) => this.checkNew(cx));
+    cx.timer.every(250, (/** @type {any} */ cx) => this.checkNew(cx));
     // kumi: each agent's session title (session-titles.js) and where it works (agent-where.js): its
     // pane row shows them, and kumi-agents reads them from shared(SESSION_TITLES) and
     // shared(AGENT_WHERE). One look at a time; each published only when it changed.
@@ -228,13 +291,22 @@ export default class Spaces extends View {
     this.whereMemo = {};
     this.where = /** @type {Record<string, { text: string, tip: string }>} */ (shared(AGENT_WHERE) ?? {});
     this.lookingSessions = false;
-    const look = (cx) => {
+    const look = (/** @type {any} */ cx) => {
       if (this.lookingSessions || checking()) return;
       this.lookingSessions = true;
-      cx.spawn(async (cx) => {
+      cx.spawn(async (/** @type {any} */ cx) => {
         try {
-          const [titles, where] = await Promise.all([lookSessions(this.sessionMemo), lookWhere(this.whereMemo)]);
+          const [titles, where, ownProcs, inside] = await Promise.all([
+            lookSessions(this.sessionMemo), lookWhere(this.whereMemo),
+            lookProcKids(agentProcs(), readTextFile, this.procMemo), sessionKids(this.sessionMemo, this.kidsMemo),
+          ]);
+          const procKids = [...ownProcs, ...inside];
           let changed = false;
+          if (JSON.stringify(procKids) !== JSON.stringify(this.procKids)) {
+            this.procKids = procKids;
+            setShared(PROC_KIDS, procKids);
+            changed = true;
+          }
           if (JSON.stringify(titles) !== JSON.stringify(this.titles)) {
             this.titles = titles;
             setShared(SESSION_TITLES, titles);
@@ -253,6 +325,7 @@ export default class Spaces extends View {
     cx.timer.every(SESSION_MS, look);
   }
 
+  /** @param {any} cx */
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
@@ -266,6 +339,7 @@ export default class Spaces extends View {
   // Places whose git could have changed: new ones (a new space, a cd), where a
   // command or an agent's turn just ended (a checkout, a commit, edits), those on
   // a machine that is back, and repos in view whose fallback is due.
+  /** @param {number} now @param {import("herdr").SpaceInfo[]} sp @param {import("herdr").PaneInfo[]} ps */
   due(now, sp, ps) {
     // Moved there: what it knew of that place may be old.
     const at = {};
@@ -284,6 +358,7 @@ export default class Spaces extends View {
 
   // A place no space is in any more is forgotten, and a repo none of the shown places is in
   // is no longer watched (Herdr's spaces 0.1.16). `keys`: the places in use.
+  /** @param {Set<any>} keys */
   forget(keys) {
     for (const k of Object.keys(this.git)) if (!keys.has(k)) {
       delete this.git[k];
@@ -298,6 +373,7 @@ export default class Spaces extends View {
   }
 
   // Where a command or an agent's turn just ended: that place and the others in its repo.
+  /** @param {any} sp @param {any} ps @param {any} at @param {Set<any>} keys @param {Set<any>} due */
   dueAfterTurns(sp, ps, at, keys, due) {
     const spaceOf = {};
     for (const s of sp) for (const t of s.tabs ?? []) spaceOf[t.id] = s;
@@ -317,6 +393,7 @@ export default class Spaces extends View {
   }
 
   // A machine whose layout is ready again: its places.
+  /** @param {Set<any>} keys @param {Set<any>} due */
   dueMachinesBack(keys, due) {
     for (const m of machines()) {
       const ready = m.layout === "ready";
@@ -327,12 +404,13 @@ export default class Spaces extends View {
 
   // Back in front: files saved outside Herdr (an editor) change no .git, so
   // look at every place again instead of waiting for the fallback.
+  /** @param {number} now @param {any[]} sp @param {any} at @param {Set<any>} keys @param {Set<any>} due */
   dueInFront(now, sp, at, keys, due) {
     const front = Boolean(window()?.active);
     const back = front && this.front === false;
     this.front = front;
     if (!front) return;
-    const active = at[sp.find((s) => s.active)?.id];
+    const active = at[sp.find((/** @type {any} */ s) => s.active)?.id];
     for (const k of keys) {
       const asks = this.git[k] || this.unsure.has(k);
       const every = k === active ? ACTIVE : FALLBACK;
@@ -341,22 +419,26 @@ export default class Spaces extends View {
   }
 
   // `key` and the other places in its repo (a commit there moves their ahead/behind).
+  /** @param {any} key @param {any} keys */
   sameRepo(key, keys) {
     const repo = this.git[key]?.repo;
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
   }
 
   // Not while `herdr-app check` loads the mod: init() runs for real there, and hc with it.
+  /** @param {any} cx */
   refreshMachines(cx) {
     if (checking()) return;
-    cx.spawn(async cx => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+    cx.spawn(async (/** @type {any} */ cx) => {
+      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((/** @type {any} */ m) => !m.temporary); } catch {}
       cx.notify();
     });
   }
 
+  /** @param {any} machine */
   rebuilt(machine) { return isRebuilt(machine); }
 
+  /** @param {any} machine @param {import("gpui-kit").Context} cx */
   reconnect(machine, cx) {
     const name = machine.name;
     if (this.reconnecting[name]?.busy) return;
@@ -365,9 +447,9 @@ export default class Spaces extends View {
     state.error = null;
     localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
     cx.notify();
-    cx.spawn(async cx => {
+    cx.spawn(async (/** @type {any} */ cx) => {
       try {
-        const ask = async args => {
+        const ask = async (/** @type {any[]} */ args) => {
           const r = await hc([...args, "--json"]);
           if (r.code !== 0) {
             let error;
@@ -401,11 +483,12 @@ export default class Spaces extends View {
   }
 
   // One look at a time, each place once however often it was asked for meanwhile.
+  /** @param {string[] | Set<any>} keys @param {any} cx */
   refreshGit(keys, cx) {
     for (const k of keys) this.pending.add(k);
     if (this.refreshing) return;
     this.refreshing = true;
-    cx.spawn(async (cx) => {
+    cx.spawn(async (/** @type {any} */ cx) => {
       while (this.pending.size) {
         const keys = [...this.pending];
         this.pending.clear();
@@ -420,6 +503,7 @@ export default class Spaces extends View {
   }
 
   // One place's git: branch, ahead/behind, its repo.
+  /** @param {any} key @param {any} cx */
   async check(key, cx) {
     const [on, cwd] = parseKey(key);
     this.checked[key] = Date.now();
@@ -455,11 +539,12 @@ export default class Spaces extends View {
   // An answer with no paths that isn't due()'s cancel is a watch Herdr reclaimed (it keeps 64 at
   // most): no git, and no new watch at once, which would reclaim another repo's and start a ring.
   // The repo falls to due()'s timer, and check() watches it again after its next status.
+  /** @param {string} repo @param {any} cx */
   watch(repo, cx) {
     if (this.watching.has(repo)) return;
     const pending = watchFolder(repo);
     this.watching.set(repo, pending);
-    cx.spawn(async (cx) => {
+    cx.spawn(async (/** @type {any} */ cx) => {
       let current = pending;
       try {
         for (;;) {
@@ -478,6 +563,7 @@ export default class Spaces extends View {
     });
   }
 
+  /** @param {any} w @param {import("gpui-kit").Context} cx */
   menu(w, cx) {
     // A popup is as tall as its items; height is only the most. roundup-menu, a clone of Herdr's
     // menu, says while it is open: the quicklook's layer is above popups.
@@ -493,13 +579,14 @@ export default class Spaces extends View {
   // per machine at a time. Not on Windows (no sh). False only when that machine's read is still
   // running (the caller tries again later); true when one started, or on Windows, where none
   // ever can. Only a readable answer replaces the last one; without any, no maps.
+  /** @param {string} machine @param {any} cx */
   docOf(machine, cx) {
     const key = machine ?? "";
     if (window()?.platform === "windows") return true;
     if (this.reading.has(key)) return false;
     this.reading.add(key);
     const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.get", params: { name: "herdr-app", on: machine ?? null } });
-    cx.spawn(async (cx) => {
+    cx.spawn(async (/** @type {any} */ cx) => {
       let doc = null, why;
       try {
         const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", rpc], { timeout: 3000 });
@@ -527,6 +614,7 @@ export default class Spaces extends View {
 
   // The space whose quicklook may read: shown in the sidebar with two or more agents, nothing
   // keeping its card empty. { s, crew } or null.
+  /** @param {any} id */
   live(id, sp = spaces()) {
     const s = id && !narrow() ? sp.find((x) => x.id === id) : null;
     const crew = s ? agents().filter((a) => a.space === s.id) : [];
@@ -539,6 +627,7 @@ export default class Spaces extends View {
   // forgotten yet (the pointer back from the card, or away for less than GRACE, the native card
   // perhaps closed already) goes on without a new read; otherwise a new hover begins,
   // and only once it has lasted ARM does it read (a pointer crossing the badge reads nothing).
+  /** @param {any} id @param {import("gpui-kit").Context} cx */
   enterBadge(id, cx) {
     this.dropping?.cancel();
     if (this.armed === id && this.peek === id) return;
@@ -546,7 +635,7 @@ export default class Spaces extends View {
     this.peek = id;
     delete this.tried[id];
     const gen = this.gen;
-    this.arming = cx.timer.after(ARM, (cx) => {
+    this.arming = cx.timer.after(ARM, (/** @type {any} */ cx) => {
       if (gen !== this.gen || (this.hot !== id && this.cardHot !== id)) return;
       const on = this.live(id);
       if (!on) return;
@@ -556,10 +645,11 @@ export default class Spaces extends View {
   }
 
   // The pointer left the badge or its card: once it is on neither for GRACE, the card is gone.
+  /** @param {any} id @param {import("gpui-kit").Context} cx */
   leaveHover(id, cx) {
     this.dropping?.cancel();
     const gen = this.gen;
-    this.dropping = cx.timer.after(GRACE, (cx) => {
+    this.dropping = cx.timer.after(GRACE, (/** @type {any} */ cx) => {
       if (gen !== this.gen || this.peek !== id || this.hot === id || this.cardHot === id) return;
       this.endHover();
       cx.notify();
@@ -579,9 +669,10 @@ export default class Spaces extends View {
   // While a card is open (its hover lasted ARM): its agents moved where the tree read doesn't
   // have them (a new split, a new tab), read once more, once per new set of agents, failed or
   // not. A hover whose space is gone or down to one agent ends here.
+  /** @param {any[]} sp @param {any} cx */
   rereadDue(sp, cx) {
     if (!this.peek) return;
-    const s = sp.find((x) => x.id === this.peek);
+    const s = sp.find((/** @type {any} */ x) => x.id === this.peek);
     if (!s || narrow() || agents().filter((a) => a.space === s.id).length < 2) { this.endHover(); return; }
     if (this.armed !== this.peek) return;
     const on = this.live(this.peek, sp);
@@ -593,6 +684,7 @@ export default class Spaces extends View {
   }
 
   // To an agent's pane: its space and tab come with it.
+  /** @param {any} a @param {import("gpui-kit").Context} cx */
   jump(a, cx) {
     run("pane.focus", { pane: a.pane });
     this.jumped = true;
@@ -600,9 +692,10 @@ export default class Spaces extends View {
     cx.notify();
   }
 
+  /** @param {number} now */
   orderingDue(now) {
     return this.ordering && now - this.ordering.at >= 1000
-      && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
+      && this.ordering.machines.every((/** @type {string} */ name) => machines().some(m => m.name === name && m.layout === "ready"));
   }
 
   // Spaces in their own order. A worktree is a space like any other: it is not moved under
@@ -610,10 +703,10 @@ export default class Spaces extends View {
   ordered() {
     const sp = spaces(), ps = panes();
     // Answered: git spoke for its place, or it has no place to ask about.
-    const answered = (w) => !parseKey(where(w, ps))[1] || where(w, ps) in this.git;
-    const late = (since) => Date.now() - since > WAIT;
+    const answered = (/** @type {import("herdr").SpaceInfo} */ w) => !parseKey(where(w, ps))[1] || where(w, ps) in this.git;
+    const late = (/** @type {number} */ since) => Date.now() - since > WAIT;
     const firstReady = late(this.start) || sp.every((w) => !this.first.has(w.id) || answered(w));
-    const ready = (w) => this.shown.has(w.id)
+    const ready = (/** @type {import("herdr").SpaceInfo} */ w) => this.shown.has(w.id)
       || (this.first.has(w.id) ? firstReady : answered(w) || late(this.born[w.id] ??= Date.now()));
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     this.cards = {};
@@ -625,6 +718,7 @@ export default class Spaces extends View {
   // Moves the spaces from `order` into `target` (both: space ids, all of them).
   // Simulates the batch so later indexes include earlier moves. Returns the
   // machines that had a space moved.
+  /** @param {string[]} order @param {string | any[]} target */
   arrange(order, target) {
     const on = Object.fromEntries(spaces().map((s) => [s.id, s.machine ?? null]));
     const now = [...order];
@@ -643,6 +737,7 @@ export default class Spaces extends View {
   // it when from above. A card's first row (or its header) carries the whole card,
   // so a card without a space in its main checkout keeps its first worktree on top;
   // any other row moves alone, and back onto its card if it left it.
+  /** @param {string} from @param {string} onto */
   drop(from, onto) {
     const order = spaces().map((s) => s.id);
     const card = this.cards?.[from];
@@ -656,6 +751,7 @@ export default class Spaces extends View {
   }
 
   // Press, move over and let go: a row's drag, or a card header's for its first row.
+  /** @param {import("gpui-kit").NativeElement} el @param {any} id @param {string} machine @param {any} [click] */
   draggable(el, id, machine, click) {
     return el
       .on_mouse_down("left", () => {
@@ -664,7 +760,7 @@ export default class Spaces extends View {
         this.badgePress = null;
         this.endHover();
       })
-      .on_mouse_move((_e, cx) => {
+      .on_mouse_move((/** @type {any} */ _e, /** @type {any} */ cx) => {
         const source = spaces().find(s => s.id === this.pressed);
         const over = source && (source.machine ?? null) === machine ? id : null;
         if (this.pressed !== null && this.over !== over) {
@@ -672,7 +768,7 @@ export default class Spaces extends View {
           cx.notify();
         }
       })
-      .on_mouse_up("left", (_e, cx) => {
+      .on_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => {
         const from = this.pressed;
         const over = this.over;
         this.pressed = null;
@@ -684,16 +780,17 @@ export default class Spaces extends View {
   }
 
   // The rows, under a header per machine once one isn't this computer.
+  /** @param {Record<string, `#${string}`>} t @param {boolean} collapsed */
   grouped(t, collapsed) {
     const rows = this.ordered();
     const crew = this.readKin();
     const tint = settings().dark ? "2e" : "24"; // the avatar's tint, read once per draw
     const ps = panes();
-    const one = (r) => (collapsed ? this.compact(r, t) : this.row(r, t, crew[r.w.id] ?? [], tint, ps));
+    const one = (/** @type {any} */ r) => (collapsed ? this.compact(r, t) : this.row(r, t, crew[r.w.id] ?? [], tint, ps));
     // Where the active space lands among the children this returns: machine headers, login notes
     // and loading rows count too.
     this.activeAt = -1;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map((/** @type {any} */ m) => m.name), ...Object.keys(this.reconnecting)])].sort();
     if (!remote.length) {
       if (this.loadingOn(null) && !rows.length) return [this.loadingRow(null, t, collapsed)];
       const all = this.cardRows(rows, one, t, collapsed);
@@ -714,7 +811,7 @@ export default class Spaces extends View {
   // agents; a sub-agent kept as a pane counts under its parent, not as an agent of its own.
   readKin() {
     const listed = agents();
-    const all = terminals() ?? [];
+    const all = [...(terminals() ?? []), ...this.procKids];
     this.kin = { all, listed: new Map(listed.map((a) => [a.address, a.status])), parentOf: new Map(all.map((k) => [k.address, k.parent])) };
     const crew = {}; // space -> its agents
     for (const a of listed) if (!this.kin.listed.has(this.kin.parentOf.get(a.address))) (crew[a.space] ??= []).push(a);
@@ -725,6 +822,7 @@ export default class Spaces extends View {
   // space in the main checkout, the repo's name heads the card.
   // Also says which of the children it returns holds the active space (-1: none): the
   // list scrolls by its direct children, and a card is one child. `one` draws a row.
+  /** @param {any} list @param {any} one @param {any} t @param {any} collapsed */
   cardRows(list, one, t, collapsed) {
     const groups = [];
     for (const r of list) {
@@ -733,7 +831,7 @@ export default class Spaces extends View {
       else groups.push([r]);
     }
     // Dragging a card's first row carries the card: the card fades, not the row.
-    const away = (g) => this.pressed === g[0].w.id && !g.some((r) => r.w.id === this.over);
+    const away = (/** @type {any[]} */ g) => this.pressed === g[0].w.id && !g.some((/** @type {any} */ r) => r.w.id === this.over);
     const items = groups.map((g) => ((g.length < 2 && !g[0].tree) || collapsed ? g.map(one) : [
       v_flex().id(`repo-${g[0].w.id}`).flex_none().my(4).border_1().border_color(t.border)
         .when(away(g), (el) => el.opacity(0.5))
@@ -754,21 +852,24 @@ export default class Spaces extends View {
   }
 
   // kumi: whether a machine's spaces are still coming (split out of grouped()).
+  /** @param {string} m */
   loadingOn(m) {
     const layout = machines().find(k => k.name === m)?.layout;
-    return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
+    return layout === "loading" || (!layout && this.machines.some((/** @type {any} */ k) => k.name === m && k.state === "connected"))
       || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
   }
 
+  /** @param {null} m @param {any} t @param {unknown} collapsed */
   loadingRow(m, t, collapsed) {
     return h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
   }
 
   // kumi: one machine's part of the list: its header, its login note and its spaces, or a loading
   // row or "New space there"; `active`: the active space's place among these children (-1: none).
+  /** @param {any} m @param {string | any[]} mine @param {(r: any) => any} one @param {any} t @param {any} collapsed */
   machineSection(m, mine, one, t, collapsed) {
     const st = this.machineState(m);
-    const cell = collapsed ? railCell : (el) => el;
+    const cell = collapsed ? railCell : (/** @type {any} */ el) => el;
     const head = this.machineHead(m, st, t, collapsed);
     // A rebuilt machine's spaces are the old core's: only its header, wide and on the rail.
     if (st.rebuilt) return { items: [cell(head)], active: -1 };
@@ -783,9 +884,10 @@ export default class Spaces extends View {
   }
 
   // kumi: what a machine's section needs to know of it.
+  /** @param {string | number} m */
   machineState(m) {
     const repair = this.reconnecting[m];
-    const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
+    const machine = this.machines.find((/** @type {any} */ k) => k.name === m) ?? repair?.machine;
     return {
       repair,
       machine,
@@ -799,6 +901,7 @@ export default class Spaces extends View {
 
   // On the rail there is no room for "rebuilt · Connect": the tooltip says it and a click
   // connects (Herdr's spaces 0.1.14 only folds there; widening the sidebar was the way).
+  /** @param {any} m */
   machineTip(m, { login, repair, rebuilt, connected, machine }) {
     if (!m) return "This computer";
     if (login) return `${m} needs a login: run ${login}. Click for Copy.`;
@@ -810,6 +913,7 @@ export default class Spaces extends View {
 
   // A machine header's click: on the rail, connect a rebuilt one or open a login's settings;
   // otherwise fold or unfold its spaces.
+  /** @param {any} m @param {any} collapsed @param {import("gpui-kit").Context} cx */
   machineClick(m, { rebuilt, login, folded, machine }, collapsed, cx) {
     if (collapsed && rebuilt) return this.reconnect(machine, cx);
     if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
@@ -819,6 +923,7 @@ export default class Spaces extends View {
   }
 
   // "rebuilt · Connect", or the last try's error: a click connects to the new core.
+  /** @param {any} m @param {any} t */
   rebuiltNote(m, { repair, machine }, t) {
     return h_flex().flex_none().gap(3).items_center()
       .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
@@ -829,6 +934,7 @@ export default class Spaces extends View {
         .child(repair?.busy ? "Connecting…" : "Connect"));
   }
 
+  /** @param {any} m @param {any} st @param {any} t @param {unknown} collapsed */
   machineHead(m, st, t, collapsed) {
     const { repair, machine, connected, rebuilt, login, folded } = st;
     const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
@@ -857,6 +963,7 @@ export default class Spaces extends View {
   }
 
   // "New space there": a machine without spaces.
+  /** @param {any} m @param {any} t @param {unknown} collapsed */
   machineEmpty(m, t, collapsed) {
     return h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center()
       .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -868,6 +975,7 @@ export default class Spaces extends View {
   }
 
   // A machine that needs a login: the command to run, and a button that copies it.
+  /** @param {any} m @param {any} login @param {any} t */
   loginNote(m, login, t) {
     const copyLabel = this.copiedLogin === login ? "Copied" : "Copy";
     return v_flex().id(`machine-login-${m}`).px(8).pb(6).gap(3).flex_none()
@@ -884,6 +992,7 @@ export default class Spaces extends View {
   // A worktree row has the branch icon on its left already. Null: nothing to show.
   // kumi: `ink`, the line's color: `muted` on a lit row, whose `selected` background leaves `dim`
   // too faint.
+  /** @param {any} g @param {any} tree @param {any} name @param {any} t @param {any} id */
   gitLine(g, tree, name, t, id, ink = t.dim) {
     const where = gitWhere(g, tree, name);
     if (where === null) return null;
@@ -905,11 +1014,12 @@ export default class Spaces extends View {
   // to it. Two or more: the quicklook on hover.
   // kumi: `resting`, the badge's ink while its agents all rest: `muted` on a lit row, whose
   // `selected` background leaves `dim` too faint.
+  /** @param {any} w @param {any} crew @param {any} t */
   crewBadge(w, crew, t, resting = t.dim) {
     const id = w.id;
     // kumi: the sub-agents' states count for its color and its tooltip (Orca's tally).
-    const subs = crew.flatMap((a) => subTree(this.kin.all, a.address)).map((s) => subStatus(s.t, this.kin.listed));
-    const { top, calm, n, tip } = badge(crew.map((a) => a.status), subs);
+    const subs = crew.flatMap((/** @type {any} */ a) => subTree(this.kin.all, a.address)).map((/** @type {any} */ s) => subStatus(s.t, this.kin.listed));
+    const { top, calm, n, tip } = badge(crew.map((/** @type {any} */ a) => a.status), subs);
     const color = calm ? resting : tone(t, top);
     const many = crew.length > 1;
     const pill = h_flex()
@@ -971,15 +1081,16 @@ export default class Spaces extends View {
 
   // The quicklook: the space's agents by tab, each tab with a map of its panes when the core
   // document has them all (pane-map.js); without, the same rows on a narrower card.
+  /** @param {any} w @param {any} crew @param {any} t */
   quickCard(w, crew, t) {
     const machine = w.machine ?? null;
     const groups = quicklook(crew, w.tabs, this.docs[machine ?? ""]?.value ?? null, machine);
     const maps = groups.some((g) => g.map);
-    const word = (s) => (s === "idle" ? t.dim : tone(t, s));
-    const dot = (s) => (s === "idle"
+    const word = (/** @type {string} */ s) => (s === "idle" ? t.dim : tone(t, s));
+    const dot = (/** @type {string} */ s) => (s === "idle"
       ? div().size(7).flex_none().border(1.5).border_color(t.idle ?? t.dim)
       : div().size(7).flex_none().bg(tone(t, s)));
-    const row = (a) => h_flex().id(`quick-row-${a.address}`).h(26).px(6).gap(8).items_center().cursor_pointer()
+    const row = (/** @type {any} */ a) => h_flex().id(`quick-row-${a.address}`).h(26).px(6).gap(8).items_center().cursor_pointer()
       .text_size(12).text_color(t.foreground)
       .when(this.lit === a.address, (el) => el.bg(t.hover))
       .hover((s) => s.bg(t.hover))
@@ -996,7 +1107,7 @@ export default class Spaces extends View {
     // Each child as wide (in a row) or high (in a column) as its weight, the frame fixed. Across
     // the axis every child fills its parent: h_flex centers its children, which would leave a
     // row's panes 0px high.
-    const tile = (n) => {
+    const tile = (/** @type {any} */ n) => {
       const flex = n.dir === "row" ? h_flex : v_flex;
       const el = (n.children ? flex().items_stretch().gap(2) : div())
         .flex_basis(0).flex_grow(n.weight).flex_shrink(1).min_w(0).min_h(0).self_stretch();
@@ -1009,9 +1120,9 @@ export default class Spaces extends View {
       }
       return n.mod ? el.border(1).border_color(t.selected) : el.bg(t.selected);
     };
-    const map = (g) => h_flex().w(60).h(40).flex_none().self_center().items_stretch().p(2).border(1).border_color(t.border)
+    const map = (/** @type {any[]} */ g) => h_flex().w(60).h(40).flex_none().self_center().items_stretch().p(2).border(1).border_color(t.border)
       .child(tile(g.map));
-    const section = (g, i) => v_flex().flex_none()
+    const section = (/** @type {any} */ g, /** @type {number} */ i) => v_flex().flex_none()
       .when(i > 0, (el) => el.child(div().h(1).mx(6).my(3).bg(t.border)))
       .child(h_flex().px(8).pt(7).pb(4).gap(8).text_size(11).text_color(t.dim)
         .child(div().flex_none().font_semibold().text_color(t.muted).child(String(g.index)))
@@ -1039,11 +1150,12 @@ export default class Spaces extends View {
 
   // What is listed under a space: its terminals' panes (and mod panes), by tab. A space with
   // one plain shell has nothing to tell, so it gets no rows.
+  /** @param {any} w @param {any} ps */
   under(w, ps) {
     const mode = props()?.panes ?? "all";
     if (mode === "none") return { list: [], kept: new Map() }; // kumi: under() also gives `kept`
     const out = [];
-    (w.tabs ?? []).forEach((tab, n) => {
+    (w.tabs ?? []).forEach((/** @type {any} */ tab, /** @type {number} */ n) => {
       for (const p of ps) {
         if (p.tab !== tab.id) continue;
         if (mode === "agents" && !p.program?.agent && !p.status) continue;
@@ -1053,13 +1165,14 @@ export default class Spaces extends View {
     // kumi: a sub-agent kept as a pane hangs under its parent's row (subRow), not on its own: `kept`
     // finds its pane row again (terminal -> row).
     const here = new Set(out.map((x) => x.p.terminal).filter(Boolean));
-    const nested = (x) => Boolean(x.p.terminal && here.has(this.kin.parentOf.get(x.p.terminal)));
+    const nested = (/** @type {any} */ x) => Boolean(x.p.terminal && here.has(this.kin.parentOf.get(x.p.terminal)));
     const kept = new Map(out.filter(nested).map((x) => [x.p.terminal, x]));
     const list = out.filter((x) => !nested(x));
     if (list.length === 1 && list[0].p.terminal && list[0].p.program?.shell && !list[0].p.status) return { list: [], kept };
     return { list, kept };
   }
 
+  /** @param {any} id @param {any} cx */
   unfold(id, cx) {
     if (this.shut.has(id)) this.shut.delete(id); else this.shut.add(id); // kumi: if, not a bare ternary
     const live = new Set(spaces().map((s) => s.id));
@@ -1071,6 +1184,7 @@ export default class Spaces extends View {
   // with its name. The tab's number in front when the space has more than one tab.
   // kumi: the row and, under it, its sub-agents' rows (subRow), unless folded. `kept`: under()'s.
   // EVA: a tree mark (└ on the `last` row, else ├), a square glyph box, the state's code at the end.
+  /** @param {any} w @param {any} t @param {number} tabs @param {Map<any, any>} kept @param {boolean} last */
   paneRow({ p, tab, n }, w, t, tabs, kept, last) {
     const s = sizes();
     const agent = Boolean(p.status) || Boolean(p.program?.agent);
@@ -1078,10 +1192,10 @@ export default class Spaces extends View {
     // and the selection when a kept one's pane is in front.
     const subs = p.terminal ? subTree(this.kin.all, p.terminal) : [];
     const folded = subs.length > 0 && this.subsShut(p.terminal);
-    const subSts = subs.map((x) => subStatus(x.t, this.kin.listed));
+    const subSts = subs.map((/** @type {any} */ x) => subStatus(x.t, this.kin.listed));
     const status = folded && subSts.includes("blocked") ? "blocked" : (p.status ?? null);
     // kumi: the pane in front (inFront), on the selected background; its quieter inks go to `muted`.
-    const hiddenFront = folded && subs.some((x) => kept.has(x.t.address) && inFront(w, kept.get(x.t.address)));
+    const hiddenFront = folded && subs.some((/** @type {any} */ x) => kept.has(x.t.address) && inFront(w, kept.get(x.t.address)));
     const here = inFront(w, { p, tab }) || hiddenFront;
     const quiet = here ? t.muted : t.dim;
     const label = paneLabel(p, this.titles, home());
@@ -1103,10 +1217,11 @@ export default class Spaces extends View {
       .child(this.paneEnd(p, agent, status, t, quiet))
       .when(subs.length > 0, (el) => el.child(this.subFold(p.terminal, subs.length, folded, mostUrgent(subSts), t)));
     if (folded) return [row];
-    return [row, ...subs.map((x) => this.subRow(x, w, t, tabs, kept))];
+    return [row, ...subs.map((/** @type {any} */ x) => this.subRow(x, w, t, tabs, kept))];
   }
 
   // kumi: a session's title leads the tooltip: the row often cuts it.
+  /** @param {any} p @param {boolean} agent @param {any} at @param {any} label */
   paneTip(p, agent, at, label) {
     const tip = [agent ? this.titles?.[p.terminal] : null, p.program?.name, p.cwd ? tilde(p.cwd) : null, at ? at.tip : p.branch];
     return tip.filter(Boolean).join(" · ") || label || "";
@@ -1114,6 +1229,7 @@ export default class Spaces extends View {
 
   // kumi: a pane row's end: an agent's state code (none at rest), a shell's program, another
   // program's folder; nothing for a mod's pane.
+  /** @param {any} p @param {boolean} agent @param {string} status @param {Record<string, `#${string}`>} t @param {import("gpui-kit").Color} quiet */
   paneEnd(p, agent, status, t, quiet) {
     if (agent && status && status !== "idle") return code(t, status, true);
     const side = agent ? null : paneSide(p, false, null);
@@ -1123,11 +1239,13 @@ export default class Spaces extends View {
 
   // kumi: whether an agent's sub-agents are folded: the `helpers` option's default, unless a fold
   // click made this one the exception (subsFolded keeps the exceptions).
+  /** @param {any} addr */
   subsShut(addr) {
     return (layoutOptions().helpers === "folded") !== this.subsFolded.has(addr);
   }
 
   // kumi: the sub-agents' chevron (Orca's); folded, their count in the most urgent one's color.
+  /** @param {any} addr @param {number} n @param {unknown} folded @param {any} top @param {any} t */
   subFold(addr, n, folded, top, t) {
     const s = sizes();
     const show = n === 1 ? "Show 1 sub-agent" : `Show ${n} sub-agents`;
@@ -1149,6 +1267,7 @@ export default class Spaces extends View {
 
   // kumi: a sub-agent under its parent's pane row (Orca's): tree marks under the parent's glyph, a
   // small glyph box, its name, its state's code. A click focuses its pane when it was kept, else peeks it.
+  /** @param {any} x @param {any} w @param {Record<string, `#${string}`>} t @param {number} tabs @param {any} kept */
   subRow(x, w, t, tabs, kept) {
     const s = sizes();
     const k = x.t;
@@ -1160,17 +1279,21 @@ export default class Spaces extends View {
       .text_size(s.text - 1).text_color(here || st === "blocked" ? t.foreground : t.muted)
       .when(here, (el) => el.font_medium().bg(t.selected).child(rail(t.accent)))
       .when(!here, (el) => el.hover((h) => h.bg(t.hover).text_color(t.foreground)))
-      .tooltip([name, pane ? null : "sub-agent without a pane: click to peek"].filter(Boolean).join(" · "))
+      .tooltip(subTip(k, name, pane))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(() => (pane ? run("pane.focus", { pane: pane.p.pane }) : run("terminal.peek", { terminal: k.address })))
+      .on_click(() => {
+        if (pane) return run("pane.focus", { pane: pane.p.pane });
+        return k.proc ? run("pane.focus", { terminal: k.parent }) : run("terminal.peek", { terminal: k.address });
+      })
       .when(tabs > 1, (el) => el.child(div().w(9).flex_none()))
       .child(div().w(10).flex_none())
-      .child(h_flex().flex_none().children(x.lines.map((l) => treeLine(l, t))))
+      .child(h_flex().flex_none().children(x.lines.map((/** @type {any} */ l) => treeLine(l, t))))
       .child(paneGlyph(t, k.program, here ? t.foreground : t.muted, s.glyph - 4))
       .child(div().flex_1().min_w(0).truncate().child(name))
       .when(Boolean(st) && st !== "idle", (el) => el.child(code(t, st, true)));
   }
 
+  /** @param {any} r @param {any} t @param {any} crew @param {string} tint @param {import("herdr").PaneInfo[]} ps */
   row(r, t, crew, tint, ps) {
     const w = r.w;
     const { list, kept } = this.under(w, ps);
@@ -1189,6 +1312,14 @@ export default class Spaces extends View {
   }
 
   // kumi: a square button at a space row's end (or the list's head); its press starts no drag.
+  /**
+   * @param {any} id
+   * @param {Record<string, `#${string}`>} t
+   * @param {import("gpui-kit").Color} ink
+   * @param {string} tip
+   * @param {string} name
+   * @param {any} act
+   */
   headButton(id, t, ink, tip, name, act) {
     const s = sizes();
     return div().id(id).size(s.row - 6).flex_none().flex().items_center().justify_center()
@@ -1201,6 +1332,7 @@ export default class Spaces extends View {
 
   // kumi: a space row's mark: a worktree's branch; else, after the `space_marks` option, a letter
   // tile in the space's color, or its color square and its number.
+  /** @param {any} w @param {number} i @param {any} tree @param {any} t @param {import("gpui-kit").Color} ink @param {any} tint */
   spaceMark(w, i, tree, t, ink, tint) {
     const s = sizes();
     if (tree) return svg("mods/workspace-chrome/branch.svg").size(s.mono + 1).flex_none().text_color(ink);
@@ -1216,6 +1348,7 @@ export default class Spaces extends View {
   // kumi: `lit`, the row carries the selected background and the accent rail (row() decides: only
   // when the pane in front isn't listed). Its secondary ink is then `muted`: `dim` is too faint on
   // `selected`. EVA: one line, the place (branch, folder) inline after the name.
+  /** @param {any} t @param {any} crew @param {any} tint @param {unknown} foldable */
   head({ w, i, g, tree, at }, t, crew, tint, foldable, lit = w.active) {
     const s = sizes();
     const ink = lit ? t.muted : t.dim;
@@ -1249,12 +1382,13 @@ export default class Spaces extends View {
         openOverlay({ mod: "kumi-new", kind: "popup", width: 240, height: 460, props: { space: w.id } });
       }))
       .when(foldable, (el) => el.child(this.headButton(`fold-${w.id}`, t, ink, shut ? "Show its panes" : "Hide its panes",
-        `chevron-${shut ? "right" : "down"}`, (cx) => this.unfold(w.id, cx)))),
+        `chevron-${shut ? "right" : "down"}`, (/** @type {any} */ cx) => this.unfold(w.id, cx)))),
     w.id, w.machine ?? null, () => run("space.select", { id: w.id }));
   }
 
   // kumi: on the rail, the space's number over its color (or its letter tile), lit like a row; a
   // corner square when one of its agents needs you or is done.
+  /** @param {any} t */
   compact({ w, i }, t) {
     const s = sizes();
     const fill = spaceFill(t, w.id);
@@ -1286,7 +1420,7 @@ export default class Spaces extends View {
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
+      const uses = (/** @type {string} */ c) => Object.values(kept).filter(v => v === c).length;
       kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
       changed = true;
     }

@@ -25,9 +25,12 @@ function slotWindows(limitId, limitName, slots) {
   return out;
 }
 
+// The main limit first, the others as they come.
+const codexFirst = (a, b) => Number(b === "codex") - Number(a === "codex");
+
 function fromRpc(result, now) {
   const byId = result.rateLimitsByLimitId ?? (result.rateLimits ? { [result.rateLimits.limitId ?? "codex"]: result.rateLimits } : {});
-  const ids = Object.keys(byId).sort((a, b) => (a === "codex" ? -1 : b === "codex" ? 1 : 0));
+  const ids = Object.keys(byId).sort(codexFirst);
   const windows = ids.flatMap((id) => {
     const r = byId[id];
     return slotWindows(id, r.limitName, [["primary", r.primary], ["secondary", r.secondary]]);

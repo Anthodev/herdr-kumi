@@ -33,7 +33,12 @@ the window, with quotas and machine stats on the bottom edge.
   available; they do not reorder the spaces. Click a space to select it or
   a pane to focus it. One shell alone needs only the space row. When the
   focused pane is listed, highlight it instead of the space; otherwise the
-  space row carries the highlight. Expand an agent's sub-agents as a tree.
+  space row carries the highlight. Expand an agent's sub-agents as a tree:
+  the terminals it started with `hc run`, and those without a terminal, where a click goes to
+  the parent's pane: on Linux the copies of its own program a pi agent runs as child processes
+  (read from `/proc` every 5 s, no process started), and Claude Code's and omp's, which run
+  inside their parent and are read from the transcripts beside its session (one listing every
+  5 s).
   A space's **+** opens a terminal or an installed agent in that space.
 - **Agents.** Group by space, then by state: **NEED** is a filled plate for
   blocked agents, **DONE** is colored text, **RUN** breathes while working,

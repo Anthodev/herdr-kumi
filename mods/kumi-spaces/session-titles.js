@@ -25,9 +25,9 @@ const TOOLS = ["claude", "codex", ...PI_LIKE];
 // A known session's title is read again after this long (pi's /name, Claude's ai-title).
 const REREAD_MS = 30_000;
 
-const expand = (p) => (p === "~" || p.startsWith("~/") ? home() + p.slice(1) : p);
-const basename = (p) => p.replace(/\/+$/, "").replace(/^.*\//, "") || p;
-const readJson = async (path) => {
+const expand = (/** @type {string} */ p) => (p === "~" || p.startsWith("~/") ? home() + p.slice(1) : p);
+const basename = (/** @type {string} */ p) => p.replace(/\/+$/, "").replace(/^.*\//, "") || p;
+const readJson = async (/** @type {string} */ path) => {
   try { return JSON.parse(await readTextFile(path)); } catch { return null; }
 };
 
@@ -43,7 +43,7 @@ async function homes() {
     const r = await exec("sh", ["-c", 'printf "%s\\n%s\\n%s" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$PI_CODING_AGENT_DIR"']);
     env = r.stdout.split("\n");
   } catch { /* the usual places */ }
-  const at = (name, fallback) => expand(cfg[name] ?? fallback).replace(/\/+$/, "");
+  const at = (/** @type {string} */ name, /** @type {string} */ fallback) => expand(cfg[name] ?? fallback).replace(/\/+$/, "");
   located = {
     claude: at("claude", env[0] || "~/.claude"),
     codex: at("codex", env[1] || "~/.codex"),
@@ -55,6 +55,7 @@ async function homes() {
 }
 
 // Which of the five tools an agent terminal runs, or null.
+/** @param {any} a */
 function harnessOf(a) {
   if (a.app === "claude-code") return "claude";
   for (const k of [a.program?.key, a.app]) if (TOOLS.includes(k)) return k;
@@ -62,6 +63,7 @@ function harnessOf(a) {
 }
 
 // The session id a command line resumes (file names carry the id).
+/** @param {string | any[]} argv */
 function resumedId(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = String(argv[i]);
@@ -72,10 +74,11 @@ function resumedId(argv) {
   return null;
 }
 
+/** @param {string} s */
 function unescape(s) {
   try { return JSON.parse(`"${s}"`); } catch { /* a cut escape: by hand */ }
-  return s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
-    .replace(/\\(.)/g, (_, c) => ({ n: "\n", t: "\t", r: "" })[c] ?? c)
+  return s.replace(/\\u([0-9a-fA-F]{4})/g, (/** @type {any} */ _, /** @type {string} */ h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\(.)/g, (/** @type {any} */ _, /** @type {string | number} */ c) => ({ n: "\n", t: "\t", r: "" })[c] ?? c)
     .replace(/\\u?[0-9a-fA-F]{0,3}$/, "");
 }
 
@@ -84,6 +87,7 @@ const SKIP = ["Another Claude session", "This session is being continued", "Stop
   "Caveat:", "[Request interrupted", "# AGENTS.md instructions",
   // kumi: what pi and its extensions inject, mirrored into Claude's transcript by pi-claude-bridge.
   "[Your context was compacted", "--- Current Memory ---", "[pi-lens automated", "[trail]", "[PI-JAR SUBAGENT]"];
+/** @param {any} text */
 function cleanPrompt(text) {
   let s = String(text ?? "").replace(/^\s+/, "");
   if (/^<command-(name|message)>/.test(s)) {
@@ -101,6 +105,7 @@ function cleanPrompt(text) {
 }
 
 // The first sentence of a prompt's first line with words, at most 80 characters.
+/** @param {any} text */
 function shortTitle(text) {
   let s = String(text);
   const own = s.replace(/<pasted_content[^>]*>[\s\S]*?(<\/pasted_content>|$)/g, " ");
@@ -117,6 +122,7 @@ function shortTitle(text) {
 const GLYPHS = /[\uE000-\uF8FF]|[\u{F0000}-\u{10FFFF}]/gu;
 
 // A title the tool or the person chose, unless it only repeats the folder ("api", "api (main)").
+/** @param {string} custom @param {any} cwd */
 function chosenTitle(custom, cwd) {
   if (!custom || !cwd) return custom || null;
   const b = basename(cwd);
@@ -124,23 +130,26 @@ function chosenTitle(custom, cwd) {
 }
 
 // The heading: the session's own title, else its first typed prompt, shortened. Null: none yet.
+/** @param {string} title @param {any[]} prompts */
 function headline(title, prompts) {
   const own = title ? title.replace(GLYPHS, "").replace(/\s+/g, " ").trim() : "";
   if (own) return own;
-  const kept = prompts.map((p) => cleanPrompt(unescape(p))).filter(Boolean);
-  const first = kept.find((p) => !p.command) ?? kept[0];
+  const kept = prompts.map((/** @type {any} */ p) => cleanPrompt(unescape(p))).filter(Boolean);
+  const first = kept.find((/** @type {any} */ p) => !p.command) ?? kept[0];
   if (!first) return null;
   return first.command ? first.text : shortTitle(first.raw.replace(/^(\[Image[^\]]*\]\s*)+/, "")) || null;
 }
 
 // What `patterns` match in `file` (grep -E -o), from at most `max` lines.
+/** @param {any} file @param {any[]} patterns @param {number} max */
 async function grepFile(file, patterns, max) {
-  const args = ["-o", "-E", "-s", "-m", String(max), ...patterns.flatMap((p) => ["-e", p]), "--", file];
+  const args = ["-o", "-E", "-s", "-m", String(max), ...patterns.flatMap((/** @type {any} */ p) => ["-e", p]), "--", file];
   const r = await exec("grep", args).catch(() => null);
   return r ? r.stdout.split("\n").filter(Boolean) : [];
 }
 
 // The session's file, found by its id (an id is hex and dashes: safe in a -name pattern).
+/** @param {string} tool @param {string} id @param {any} h */
 async function sessionFile(tool, id, h) {
   let args;
   if (tool === "claude") args = [`${h.claude}/projects`, "-mindepth", "2", "-maxdepth", "2", "-name", `${id}.jsonl`];
@@ -152,6 +161,7 @@ async function sessionFile(tool, id, h) {
 
 // omo, omp and pi: the name in `session_info` (omo, pi) or `title` / `title_change` (omp), the
 // newest winning; the prompts of `message` records.
+/** @param {any} file */
 async function piTitle(file) {
   const [heads, said] = await Promise.all([
     grepFile(file, [String.raw`^\{"type":"(session|session_info|title|title_change)",.*`], 10_000),
@@ -167,10 +177,11 @@ async function piTitle(file) {
     } else if (j.type === "session_info" && j.name) title = j.name;
     else if (j.title) title = j.title;
   }
-  return headline(chosenTitle(title, cwd), said.map((m) => m.replace(/^.*?"text":"/, "")));
+  return headline(chosenTitle(title, cwd), said.map((/** @type {string} */ m) => m.replace(/^.*?"text":"/, "")));
 }
 
 // Claude Code: its ai-title, a custom title that says more than the folder, or an old summary.
+/** @param {any} file @param {any} cwd */
 async function claudeTitle(file, cwd) {
   const [heads, said] = await Promise.all([
     grepFile(file, [String.raw`^\{"type":"(ai-title|custom-title|summary)","(aiTitle|customTitle|summary)":"${CH}*"`], 10_000),
@@ -182,10 +193,11 @@ async function claudeTitle(file, cwd) {
     const t = m.match(/^\{"type":"[a-z-]+","(aiTitle|customTitle|summary)":"(.*)"$/);
     if (t) got[t[1]] = unescape(t[2]);
   }
-  return headline(got.aiTitle || chosenTitle(got.customTitle, cwd) || got.summary, said.map((m) => m.replace(/^"role":"user","content":(\[\{"type":"text","text":)?"/, "")));
+  return headline(got.aiTitle || chosenTitle(got.customTitle, cwd) || got.summary, said.map((/** @type {string} */ m) => m.replace(/^"role":"user","content":(\[\{"type":"text","text":)?"/, "")));
 }
 
 // Codex: its thread name (session_index.jsonl, the newest last), else the first prompt.
+/** @param {any} file @param {string} id @param {any} h */
 async function codexTitle(file, id, h) {
   const index = await exec("tail", ["-c", "1000000", `${h.codex}/session_index.jsonl`]).catch(() => null);
   let name = null;
@@ -194,17 +206,28 @@ async function codexTitle(file, id, h) {
   }
   if (name) return headline(name, []);
   const said = await grepFile(file, [String.raw`"role":"user","content":\[\{"type":"input_text","text":"${CH}{0,240}`], 20);
-  return headline(null, said.map((m) => m.replace(/^.*?"text":"/, "")));
+  return headline(null, said.map((/** @type {string} */ m) => m.replace(/^.*?"text":"/, "")));
+}
+
+// kumi: omp names a working folder's sessions folder after its path from the home folder
+// (`-dev-api`, `-` for the home folder itself), or its whole path outside it (`-tmp`).
+/** @param {string} cwd */
+function ompSlug(cwd) {
+  const h = home().replace(/\/+$/, "");
+  const rel = cwd === h || cwd.startsWith(`${h}/`) ? cwd.slice(h.length + 1) : cwd.replace(/^[/\\]/, "");
+  return `-${rel.replace(/[/\\:]/g, "-")}`;
 }
 
 // pi-like, from its folder: the id of the newest transcript in `<agent dir>/sessions/<slug>/`
 // (pi's slug: the folder, `/` `\` `:` as `-`, between `--`) written since the process started.
 // Only while the tool itself is in front (its name, or a word of its command line): a shell left
 // after it quit would otherwise get the last session run there.
+/** @param {string} tool @param {any} fg @param {any} h */
 async function newestPiLike(tool, fg, h) {
-  const front = fg.name === tool || (fg.argv ?? []).some((w) => basename(String(w)) === tool);
+  const front = fg.name === tool || (fg.argv ?? []).some((/** @type {any} */ w) => basename(String(w)) === tool);
   if (!front || !fg.cwd || !fg.pid) return null;
-  const dir = `${h[tool]}/sessions/--${fg.cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+  const slug = tool === "omp" ? ompSlug(fg.cwd) : `--${fg.cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+  const dir = `${h[tool]}/sessions/${slug}`;
   const script = 'up=$(ps -o etimes= -p "$2" | tr -d " ") && [ -n "$up" ] && start=$(( $(date +%s) - up )) && ' +
     'find "$1" -maxdepth 1 -name "*.jsonl" -type f -newermt "@$start" -printf "%T@ %f\\n" 2>/dev/null | sort -rn | head -1';
   const r = await exec("sh", ["-c", script, "sh", dir, String(fg.pid)]).catch(() => null);
@@ -213,6 +236,7 @@ async function newestPiLike(tool, fg, h) {
 
 // The id of the session a local agent terminal runs, or null. `alone`: no other agent of this
 // tool works in its folder (the pi-like fallback can't tell two apart).
+/** @param {any} a @param {string} tool @param {any} fg @param {any} h @param {any} alone */
 async function sessionId(a, tool, fg, h, alone) {
   let id = resumedId((fg.argv ?? []).map(String));
   if (tool === "pi" && fg.pid) {
@@ -228,6 +252,13 @@ async function sessionId(a, tool, fg, h, alone) {
 
 // One terminal's title. `memo` keeps, per terminal, the session last seen: its key (tool and id),
 // file, title and when it was read; the file is looked for once per session.
+/**
+ * @param {import("herdr").AgentInfo} a
+ * @param {any} fg
+ * @param {Record<string, string>} h
+ * @param {Record<string, any>} memo
+ * @param {boolean} alone
+ */
 async function titleOf(a, fg, h, memo, alone) {
   const tool = harnessOf(a);
   if (!tool || !fg) return null;
@@ -264,7 +295,7 @@ export async function lookSessions(memo) {
     try { return JSON.parse(r.stdout).foreground ?? null; } catch { return null; }
   }));
   // How many agents of each tool work in each folder.
-  const folder = (a, i) => `${harnessOf(a)}\u0000${fgs[i]?.cwd ?? ""}`;
+  const folder = (/** @type {import("herdr").AgentInfo} */ a, /** @type {number} */ i) => `${harnessOf(a)}\u0000${fgs[i]?.cwd ?? ""}`;
   const count = {};
   local.forEach((a, i) => { count[folder(a, i)] = (count[folder(a, i)] ?? 0) + 1; });
   await Promise.all(local.map(async (a, i) => {
