@@ -5,8 +5,9 @@
 // Symbols icons and git state (each path's status, folders' counts, +/− lines, a branch
 // row), a switch between all files and the changed ones, search across folders not yet
 // opened, keyboard navigation, a context menu, and bounded read-only previews. A click on a
-// file selects it, a double-click shows it in roundup-preview's floating window, a
-// Cmd-double-click (Ctrl off macOS) or Enter in a tab of its own; Space opens and closes the window.
+// file selects it, a double-click opens it in the tab's editor (kumi: the `file-editor` mod;
+// upstream showed roundup-preview's floating window), a Cmd-double-click (Ctrl off macOS) or
+// Enter in a preview tab of its own; Space opens and closes the floating window.
 //
 // Modified from Herdr's shipped `files` mod (Apache-2.0): adapted from 0.1.13; Herdr's mod was
 // unchanged in 0.1.14, the version mod.json's cloned_from names. Parts follow
@@ -15,7 +16,7 @@
 // keys, the context menu as a popup of this mod. See THIRD_PARTY_NOTICES.md.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, Popup, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run } from "herdr";
+import { appHome, spaces, panes, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run } from "herdr";
 import { newPace, due, changed as changeDue, started, ended } from "./pace.js";
 import { iconFor } from "./icon.js";
 import { listDir, buildIndex, diskSearch, kinds, prunedName, realPath, homeOf } from "./disk.js";
@@ -55,6 +56,8 @@ const SOURCES = ["git", "disk"];
 // Shared: what the context menu (a popup copy of this mod) asks the panel to do. `from` names
 // the panel copy that opened it: every shown copy reads the request, only that one runs it.
 const REQUEST = `${NAME}.request`;
+// kumi: the mod a double-click opens a file in; it takes the file from shared `file-editor.open`.
+const EDITOR = "file-editor";
 
 const message = (e) => String(e?.message ?? e);
 // kumi: what input.js needs of the density: a row's and a menu entry's height, the indent per
@@ -83,6 +86,7 @@ export default class Files extends View {
     this.width = 368; this.measuredWidth = null; this.query = ""; this.hits = null; this.searchSeq = 0; this.shown = [];
     this.seenRequest = /** @type {any} */ (shared(REQUEST))?.n ?? 0;
     this.uid = newToken();
+    this.hasEditor = null;
     // A floating window can outlive this copy's start (the mod reloaded); one gone with a restart,
     // a layout switch or a crash leaves FLOAT behind, as FLOAT is saved: askFloat tells them apart.
     if (shared(FLOAT)) this.askFloat(cx);
@@ -538,8 +542,8 @@ export default class Files extends View {
 
   // A click on a row, `n` the presses in a row, `tab` with Cmd (Ctrl off macOS) held. A folder
   // opens or closes on the first; a file gets the cursor (and the floating window, when it is
-  // open, follows), the second shows it in the floating window. With `tab` the first only
-  // selects and the second opens a tab (closing the window if it shows that file).
+  // open, follows), the second opens it in the tab's editor. With `tab` the first only
+  // selects and the second opens a preview tab (either closes the window if it shows that file).
   // input.js's clickAction decides.
   click(r, n, cx, tab = false) {
     if (!r) return;
@@ -551,7 +555,7 @@ export default class Files extends View {
       stopFollow: () => this.stopFollow(),
       closeFloat: () => this.closeFloat(),
       openPreview: () => this.openPreview(r.rel, cx),
-      openFloat: () => this.openFloat(r.rel),
+      openEditor: () => { cx.spawn(async () => this.openEditor(r.rel)); },
     };
     for (const step of clickAction(r, n, tab, (rel) => this.floats(rel))) if (Object.hasOwn(steps, step)) steps[step]();
   }
@@ -626,6 +630,20 @@ export default class Files extends View {
   // recorded (shared OPEN) so the next click on the file finds it (open-file.js's openTab).
   openPreview(rel, cx) {
     openTab({ panes, run, shared, setShared }, join(this.root, rel), this.on ?? null, timerOf(cx));
+  }
+
+  // kumi: a file in the shown tab's editor, as go-to-file and editor-links open it: the request
+  // in shared state, then the tab's editor pane focused, or one split in beside the focused
+  // pane. Without the file-editor mod, the floating window as upstream.
+  async openEditor(rel) {
+    const path = join(this.root, rel), on = this.on ?? null, tab = focused()?.tab;
+    this.hasEditor ??= await readTextFile(`${appHome()}/mods/${EDITOR}/mod.json`).then((text) => text != null, () => false);
+    const here = panes().filter((p) => p.tab === tab), editor = here.find((p) => p.mod === EDITOR);
+    const beside = here.find((p) => p.focused) ?? here[0];
+    if (!this.hasEditor || (!editor && !beside)) { this.openFloat(rel); return; }
+    setShared(`${EDITOR}.open`, { tab, path, on, at: Date.now(), select: null });
+    if (editor) run("pane.focus", { pane: editor.pane });
+    else run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR, props: { tab } });
   }
 
   // ── context menu ─────────────────────────────────────────────────────────────────────
@@ -706,6 +724,7 @@ export default class Files extends View {
   request(req, cx) {
     const abs = join(this.root, req.rel);
     if (req.action === "preview") { this.cursor = req.rel; this.showInRender(req.rel, cx); return; }
+    if (req.action === "edit") { this.cursor = req.rel; cx.spawn(async () => this.openEditor(req.rel)); return; }
     if (req.action === "float") { this.cursor = req.rel; cx.spawn(async () => this.openFloat(req.rel)); return; }
     if (req.action === "tab") { this.cursor = req.rel; cx.spawn(async (cx) => this.openPreview(req.rel, cx)); return; }
     cx.spawn(async (cx) => {

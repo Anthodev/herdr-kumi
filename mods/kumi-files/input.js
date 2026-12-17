@@ -11,7 +11,8 @@ export const ROUNDUP = Object.freeze({ row: 26, item: 28, indent: 14, pad: 12, f
 // The context menu's entries for one path, in groups. `local`: on this computer.
 export function menuItems(m, mac) {
   return [
-    [!m.dir && !m.gone && ["float", "Quick look"],
+    [!m.dir && !m.gone && ["edit", "Open in editor"],
+      !m.dir && !m.gone && ["float", "Quick look"],
       !m.dir && !m.gone && ["tab", "Open in tab"],
       !m.dir && !m.gone && ["preview", "Preview in panel"],
       m.local && !m.dir && !m.gone && ["open", "Open with default app"],
@@ -63,15 +64,16 @@ export function moveIndex(count, at, delta) {
 // What a click on row r asks for, `n` the presses in a row, `tab` with Cmd (Ctrl off macOS)
 // held, `floats(rel)` whether the floating window shows that file now. A folder opens or
 // closes on the first; a file gets the cursor (and the floating window, when it is open,
-// follows), the second shows it in the floating window. With `tab` the first only selects
-// and the second opens a tab (closing the window if it shows that file). In order, of:
-// "activate", "follow", "stopFollow", "closeFloat", "openPreview", "openFloat".
+// follows), the second opens it in the tab's editor (kumi; upstream: the floating window, which
+// Space and the menu still open). With `tab` the first only selects and the second opens a
+// preview tab. Either second press closes the window if it shows that file. In order, of:
+// "activate", "follow", "stopFollow", "closeFloat", "openPreview", "openEditor".
 export function clickAction(r, n, tab, floats) {
   if (r.dir || r.gone) return n === 1 ? ["activate"] : [];
   if (n === 1) return [tab ? "stopFollow" : "follow"];
-  if (n === 2 && tab) return floats(r.rel) ? ["closeFloat", "openPreview"] : ["openPreview"];
-  if (n === 2) return floats(r.rel) ? [] : ["openFloat"];
-  return [];
+  if (n !== 2) return [];
+  const open = tab ? "openPreview" : "openEditor";
+  return floats(r.rel) ? ["closeFloat", open] : [open];
 }
 
 // The path a script command (`tab:<rel>`, `float:<rel>`) names, or null: one relative to the
