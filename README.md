@@ -2,7 +2,7 @@
 <p align="center"><b>A compact Herdr App layout for shells and agents.</b><br>
 Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 <p align="center">
-  <a href="VERSION"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-555"></a>
+  <a href="VERSION"><img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-555"></a>
   <a href="https://herdr.dev/"><img alt="Herdr App" src="https://img.shields.io/badge/Herdr%20app-layout-555"></a>
   <a href="layouts/herdr-kumi-glass.json"><img alt="Glass, made for macOS" src="https://img.shields.io/badge/Glass-made%20for%20macOS-625a9e"></a>
 </p>

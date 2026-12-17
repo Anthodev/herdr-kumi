@@ -5,6 +5,29 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
+This release introduces **live sub-agent conversation viewing** through the new `kumi-subagent` mod, and tracks in-process Pi sub-agents from `@tintinweb/pi-subagents` alongside child-process and transcript-based sub-agents.
+
+### Highlight: live sub-agent transcript viewer
+
+Click any terminal-less sub-agent in **Spaces** (`kumi-spaces`) or **Agents** (`kumi-agents`) to open its live conversation in a floating window:
+
+- **Float or tab**: inspect updates without leaving your workspace (`Esc` to close), or click **`TAB`** to promote the conversation into a dedicated, deduplicated tab that keeps a **`PARENT`** button to jump back to the parent terminal.
+- **Structured conversation view**: displays prompts, assistant replies, collapsible tool-call cards, optional thinking blocks (`THINK`), metadata (model, message/tool counts, copyable transcript path), and auto-scroll when following the bottom.
+- **Multi-agent support**: reads Pi (`@tintinweb/pi-subagents` session files and `.output` streams, plus `pi-jar` / headless Pi child sessions via `pi-context.js` sidecars), Claude Code, and OMP transcripts. Live updates refresh via folder watching (under `$HOME`) and polling.
+- **Upgrading**: run `./link.sh` after updating to link `mods/kumi-subagent`, and run `/reload` in already-open Pi sessions so `pi-context.js` reports in-process sub-agents and their transcript paths.
+
+### Features
+
+- feat(subagent): add floating and tabbed transcript viewer ([`e45013a4ac5c`](https://github.com/Anthodev/herdr-kumi/commit/e45013a4ac5cea298e62012d305c5177179574a93306efb4a68e20155e562331))
+
+### Fixes
+
+- fix(spaces,agents): track in-process Pi subagents via pi-context ([`95ed4146a71c`](https://github.com/Anthodev/herdr-kumi/commit/95ed4146a71cc282177b4931a4f29ab579347987a75b4d532b82f14a2c30920f))
+
+**Full changelog**: [v1.0.0...v1.1.0](https://github.com/Anthodev/herdr-kumi/compare/v1.0.0...v1.1.0)
+
 ## [1.0.0] - 2026-12-17
 
 First release of Kumi, a compact Herdr App layout for shells and agents, drawn in the style of EVA-UI's Modern variant. Kumi is made of ten mods, all named `kumi-*`. The screenshots below use fictional projects and agents.
