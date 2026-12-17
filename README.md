@@ -73,7 +73,6 @@ The repository is [`Anthodev/herdr-kumi`](https://github.com/Anthodev/herdr-kumi
 | Project | Mods |
 | --- | --- |
 | [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools) at `4201bca` | `hide-names`, `toast-names`, `pane-menu`, `machine-stats`, `back-and-forward`, `quick-actions`, `project-search`, `go-to`, `go-to-file`, `editor-links`, `file-editor`, `agent-usage`, `powertools-settings` |
-| [Herdr Roundup](https://github.com/carstenlucke/herdr-roundup) 0.12.0 | `roundup-preview` |
 
 The GitLab panel uses [Herdr GitLab Reviews](https://github.com/Anthodev/herdr-gitlab-reviews), which the installer does not suggest.
 
@@ -187,7 +186,8 @@ CI runs these checks on every push to `develop` and every pull request. To relea
 | [`kumi-new`](mods/kumi-new) | A space's **+** menu: terminal or installed agent |
 | [`kumi-stats`](mods/kumi-stats) | Status-bar stats and the hover card, using data from `machine-stats` |
 | [`kumi-quota`](mods/kumi-quota) | Claude Code, Codex, OpenCode Go and Antigravity quotas |
-| [`kumi-files`](mods/kumi-files) | Files side panel in the EVA look: tree, git or Jujutsu state, search; previews open in `roundup-preview` |
+| [`kumi-files`](mods/kumi-files) | Files side panel in the EVA look: tree, git or Jujutsu state, search; previews open in `kumi-preview` |
+| [`kumi-preview`](mods/kumi-preview) | File preview (Markdown, code, JSON, CSV/TSV, images, PDF) in a tab, a split or the floating Quick look, whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection) |
 | [`kumi-sessions`](mods/kumi-sessions) | Sessions side panel with automatic refresh for new conversations and a manual Refresh button |
 | [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons |
 | [`kumi-pane`](mods/kumi-pane) | Pane headers and agent context meter |
@@ -197,7 +197,7 @@ CI runs these checks on every push to `develop` and every pull request. To relea
 ## Acknowledgements
 
 - **[Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools)** by Stefano Ginella — the base layout, tab and pane headers, sidebar chrome, and machine-stats row and card.
-- **[Herdr Roundup](https://github.com/carstenlucke/herdr-roundup)** by Carsten Lucke — the spaces, agents and files mods, plus the context meter from `roundup-pane`.
+- **[Herdr Roundup](https://github.com/carstenlucke/herdr-roundup)** by Carsten Lucke — the spaces, agents, files and preview mods, plus the context meter from `roundup-pane`. Its `roundup-preview`, the base of `kumi-preview`, comes from the `file-preview` mod of [gsydler's herdr-cria](https://github.com/gsydler/herdr-cria).
 - **[Herdr Orca](https://github.com/VladTemp27/herdr-orca)** by VladTemp27 — panes under each space, status-bar quotas, and sub-agent trees from its `better-sidebar`, itself based on [Tawsif Aqib's Better Sidebar](https://github.com/munza/herdr-mods).
 - **[Herdr](https://herdr.dev/)** — the bundled `sessions`, `sheet-tabs`, and `spaces` mods.
 - **[EVA-UI](https://www.ff.bio/ui/evangelion)** — the colors and shapes of its Modern variant. Kumi does not use its code.

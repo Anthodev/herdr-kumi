@@ -130,8 +130,9 @@ test("suggests the missing companions by upstream project and leaves them uninst
   const report = run();
   assert.match(report, /Missing companion mods/);
   assert.match(report, /Herdr Power Tools.*https:\/\/github\.com\/stefanoginella\/herdr-powertools.*\n.*toast-names/);
-  assert.match(report, /Herdr Roundup.*https:\/\/github\.com\/carstenlucke\/herdr-roundup.*\n.*roundup-preview/);
-  assert.doesNotMatch(report, /\b(?:hide-names|herdr-jj|gitlab-reviews)\b/);
+  // The preview is Kumi's own clone (kumi-preview), linked like the other mods: no Roundup companion.
+  assert.doesNotMatch(report, /\b(?:hide-names|herdr-jj|gitlab-reviews|roundup-preview)\b|Herdr Roundup/);
+  assert.equal(readlinkSync(join(home, "mods", "kumi-preview")), join(root, "mods", "kumi-preview"));
   assert.throws(() => readFileSync(join(home, "mods", "roundup-preview", "mod.json")), { code: "ENOENT" });
   for (const [file, title] of [["herdr-kumi.json", "kumi"], ["herdr-kumi-glass.json", "kumi Glass"]]) {
     const base = join(home, "kumi", "base", file);
@@ -144,7 +145,7 @@ test("suggests the missing companions by upstream project and leaves them uninst
 
 test("does not suggest anything when all companions are installed, without suggesting the Jujutsu or GitLab panels", t => {
   const { home, install, run } = fixture(t);
-  install(...powerTools, "roundup-preview");
+  install(...powerTools);
   writeFileSync(join(home, "keys.json"), "existing keys");
   assert.doesNotMatch(run(), /Missing companion mods|herdr-jj|gitlab-reviews/);
   assert.equal(readFileSync(join(home, "keys.json"), "utf8"), "existing keys");

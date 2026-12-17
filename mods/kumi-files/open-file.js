@@ -1,4 +1,4 @@
-// How a file opens in roundup-preview: a new tab, or a split beside the focused
+// How a file opens in kumi-preview: a new tab, or a split beside the focused
 // pane, or the pane already showing it, or the floating window. No Herdr imports: openTab
 // gets Herdr's functions passed in, so tests/open-file.test.mjs runs it in node.
 import { pathKey, samePath } from "./paths.js";
@@ -8,8 +8,8 @@ import { pathKey, samePath } from "./paths.js";
 // MOVED: token -> the file that preview shows now, once it followed a link or went Back.
 // ".v3": before, OPEN was previewId(file, on) -> { pane, token }, which found a tab only by the
 // file it opened with; ".v2" before that: "<on>:<file>" -> pane and "<on>:<file>" -> file.
-export const OPEN = "roundup-preview.open.v3", MOVED = "roundup-preview.moved.v2";
-export const OPEN_V2 = "roundup-preview.open.v2";
+export const OPEN = "kumi-preview.open.v3", MOVED = "kumi-preview.moved.v2";
+export const OPEN_V2 = "kumi-preview.open.v2";
 /** One key per file and machine, whichever way the path is written (C:\x and c:/X are one). */
 export const previewId = (file, on) => JSON.stringify([on ?? null, pathKey(file)]);
 /** A token unique enough to tell one open, window or panel copy from another. */
@@ -57,11 +57,11 @@ export function remember(open, moved, file, on, pane, token, alive) {
 }
 
 // Opens in flight. run() doesn't name the pane it made, so an open takes the one new
-// roundup-preview pane; when another open overlapped it in time, that pane may be the other's,
+// kumi-preview pane; when another open overlapped it in time, that pane may be the other's,
 // and it records none: the next click opens another tab rather than focusing a wrong one.
 // OPENING: token -> { since, until }; until stays null while it waits, and for an open that
 // never saw its pane, which may still come. Entries go SPAN ms after they ended.
-export const OPENING = "roundup-preview.opening";
+export const OPENING = "kumi-preview.opening";
 const SPAN = 10000;
 
 /** OPENING with `token` set to `entry` (none: removed), entries older than SPAN dropped. */
@@ -78,7 +78,7 @@ export function madePane(opening, token, before, now) {
   if (!mine) return {};
   const end = (e) => e.until ?? Infinity;
   if (Object.entries(opening).some(([k, e]) => k !== token && e.since < end(mine) && end(e) > mine.since)) return {};
-  const made = now.filter((p) => !before.has(p.pane) && p.mod === "roundup-preview");
+  const made = now.filter((p) => !before.has(p.pane) && p.mod === "kumi-preview");
   // kumi: an early return rather than a nested ternary (startFile() too).
   if (made.length === 1) return { pane: made[0].pane };
   return made.length ? {} : { wait: true };
@@ -89,7 +89,7 @@ export const timerOf = (cx) => (ms, fn) => cx.timer.after(ms, (cx) => fn(timerOf
 
 const TRIES = 5, STEP = 200;
 
-/** Shows `file` in roundup-preview: the pane already showing it comes to the front, else a new
+/** Shows `file` in kumi-preview: the pane already showing it comes to the front, else a new
  *  tab (in `space`, else the current one), recorded in OPEN once madePane can tell it. `api`:
  *  Herdr's { panes, run, shared, setShared }; `wait`: timerOf(cx); `done()` once it is settled. */
 export function openTab(api, file, on, wait, done = () => {}, space = null) {
@@ -119,10 +119,10 @@ export function openTab(api, file, on, wait, done = () => {}, space = null) {
 // none is; the token tells the window's own copy that it is still the one FLOAT names, copy the
 // window's running copy. FLOAT is saved and outlives the window (a restart, a layout switch, a
 // crash): a panel copy that starts while it is set asks with a fresh `probe`, the window's copy
-// answers with `alive` = that probe, and an unanswered probe clears FLOAT (roundup-files main.js).
-export const FLOAT = "roundup-preview.float";
+// answers with `alive` = that probe, and an unanswered probe clears FLOAT (kumi-files main.js).
+export const FLOAT = "kumi-preview.float";
 export function floatSpec({ file, on = null, token }) {
-  return { kind: "window", key: "roundup-preview", mod: "roundup-preview", width: 0.6, height: 0.75, props: { file, on, float: token } };
+  return { kind: "window", key: "kumi-preview", mod: "kumi-preview", width: 0.6, height: 0.75, props: { file, on, float: token } };
 }
 
 /** Whether FLOAT `f` names a window to follow: written fresh (no probe), or its probe answered. */
@@ -168,11 +168,11 @@ export function answered(f, token, copy) {
  *  A newer probe (another panel copy asked since), or a window written since, isn't this one's. */
 export const unanswered = (f, probe) => Boolean(f) && f.probe === probe && f.alive !== probe;
 
-/** The app command, as [name, args], that shows `file` (on machine `on`) in roundup-preview. */
+/** The app command, as [name, args], that shows `file` (on machine `on`) in kumi-preview. */
 export function openCommand({ file, on = null, mode = "tab", token = null, space = null }) {
   const props = { file, on, token };
   if (mode === "split-right" || mode === "split-down") {
-    return ["pane.split", { direction: mode === "split-down" ? "down" : "right", mod: "roundup-preview", props }];
+    return ["pane.split", { direction: mode === "split-down" ? "down" : "right", mod: "kumi-preview", props }];
   }
-  return ["tab.new", { name: file.split(/[\\/]/).pop(), mod: "roundup-preview", props, ...(space ? { space } : {}) }];
+  return ["tab.new", { name: file.split(/[\\/]/).pop(), mod: "kumi-preview", props, ...(space ? { space } : {}) }];
 }

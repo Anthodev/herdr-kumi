@@ -6,7 +6,7 @@
 // row), a switch between all files and the changed ones, search across folders not yet
 // opened, keyboard navigation, a context menu, and bounded read-only previews. A click on a
 // file selects it, a double-click opens it in the tab's editor (kumi: the `file-editor` mod;
-// upstream showed roundup-preview's floating window), a Cmd-double-click (Ctrl off macOS) or
+// upstream showed the preview's floating window), a Cmd-double-click (Ctrl off macOS) or
 // Enter in a preview tab of its own; Space opens and closes the floating window.
 //
 // Modified from Herdr's shipped `files` mod (Apache-2.0): adapted from 0.1.13; Herdr's mod was
@@ -31,8 +31,9 @@ import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from 
 import { location } from "./location.js";
 import { menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, scriptRel } from "./input.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
-// A copy of roundup-preview's: how it opens and which pane already shows a file.
-// kumi: roundup-preview stays a dependency; open-file.js and paths.js must match its copies.
+// A copy of kumi-preview's: how it opens and which pane already shows a file.
+// kumi: previews open in kumi-preview (Kumi's clone of roundup-preview), under its own shared
+// keys (kumi-preview.*); open-file.js and paths.js must match its copies.
 import { FLOAT, openTab, timerOf, floatSpec, newToken, isOpen, unanswered, placed, floatShows } from "./open-file.js";
 
 // kumi: the EVA look (eva.js): sizes after the `density` option, the head's label and kanji,
@@ -96,7 +97,7 @@ export default class Files extends View {
     this.input.on("change", (_e, cx) => { const v = this.input.value(); if (v !== this.query) this.search(v, cx); });
     this.input.on("submit", (_e, cx) => {
       const r = this.shown.find((x) => x.rel === this.cursor) ?? this.shown[0];
-      // A file opens in a roundup-preview tab: the list takes the keyboard back from the field, so
+      // A file opens in a kumi-preview tab: the list takes the keyboard back from the field, so
       // the panel's keys (Space, Esc, arrows) apply when it comes back.
       if (r && !r.dir) this.handle.focus();
       this.activate(r, cx);
@@ -131,7 +132,7 @@ export default class Files extends View {
     if (c.startsWith("source:")) { this.setSource(c.slice(7), cx); return; }
     if (c === "menu") { const r = this.shown.find((x) => x.rel === this.cursor); if (r && !this.file) this.openKeyMenu(r); return; }
     // For scripts (scripts/smoke.sh), with a path below the shown folder: what Enter on a
-    // file does (its tab in roundup-preview) and what a double-click does (the floating window).
+    // file does (its tab in kumi-preview) and what a double-click does (the floating window).
     // Every shown panel gets them: a script shows one panel, already on the right folder.
     if (c.startsWith("tab:") || c.startsWith("float:")) this.scriptOpen(c, cx);
   }
@@ -616,7 +617,7 @@ export default class Files extends View {
     this.following = null;
   }
 
-  // Enter, a click on a folder: a file opens in roundup-preview's tab, a folder opens or closes;
+  // Enter, a click on a folder: a file opens in kumi-preview's tab, a folder opens or closes;
   // neither when it is gone.
   activate(r, cx) {
     if (!r) return;
@@ -626,7 +627,7 @@ export default class Files extends View {
     else this.openPreview(r.rel, cx);
   }
 
-  // A file in roundup-preview: the pane already showing it comes to the front, else a new tab,
+  // A file in kumi-preview: the pane already showing it comes to the front, else a new tab,
   // recorded (shared OPEN) so the next click on the file finds it (open-file.js's openTab).
   openPreview(rel, cx) {
     openTab({ panes, run, shared, setShared }, join(this.root, rel), this.on ?? null, timerOf(cx));

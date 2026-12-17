@@ -225,5 +225,3 @@ reported_missing=
 suggest_mods "Herdr Power Tools (4201bca)" "https://github.com/stefanoginella/herdr-powertools/tree/4201bca" \
   hide-names toast-names pane-menu machine-stats back-and-forward quick-actions \
   project-search go-to go-to-file editor-links file-editor agent-usage powertools-settings
-suggest_mods "Herdr Roundup (0.12.0)" "https://github.com/carstenlucke/herdr-roundup/tree/v0.12.0" \
-  roundup-preview
