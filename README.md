@@ -168,7 +168,7 @@ CI runs these checks on every push to `develop` and every pull request. To relea
 | [`kumi-new`](mods/kumi-new) | A space's **+** menu: terminal or installed agent |
 | [`kumi-stats`](mods/kumi-stats) | Status-bar stats and the hover card, using data from `machine-stats` |
 | [`kumi-quota`](mods/kumi-quota) | Claude Code, Codex, OpenCode Go and Antigravity quotas |
-| [`kumi-sessions`](mods/kumi-sessions) | Sessions side panel |
+| [`kumi-sessions`](mods/kumi-sessions) | Sessions side panel with automatic refresh for new conversations and a manual Refresh button |
 | [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons |
 | [`kumi-pane`](mods/kumi-pane) | Pane headers and agent context meter |
 | [`kumi-side`](mods/kumi-side) | Sidebar header, footer, and Layout panel |

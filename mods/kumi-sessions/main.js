@@ -3,7 +3,7 @@
 // terminals' folders, their repos, and what is under them), "all" lists every session.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, closeOverlay, focused, home, knownAgents, nextCommand, notify, panes, props, run, settings, spaces, theme } from "herdr";
+import { agents, closeOverlay, focused, home, knownAgents, nextCommand, notify, panes, props, run, settings, spaces, theme, watchFolder } from "herdr";
 import * as data from "./sessions.js";
 // kumi: the EVA look (eva.js): sizes after the `density` option, headings, state codes.
 import { code, heading, monoFont, rail, sizes } from "./eva.js";
@@ -74,6 +74,10 @@ export default class Sessions extends View {
     this.query = "";
     this.at = 0;
     this.all = null;   // every session, newest first
+    this.refreshing = false;
+    this.refreshQueued = false;
+    this.refreshPending = false;
+    this.unwatched = new Set();
     this.tops = {};    // folder -> its repo's top level, once asked
     this.folders = spaceFolders();
     this.rows = null;  // what the query shows
@@ -94,18 +98,8 @@ export default class Sessions extends View {
     this.input.on("submit", (e, cx) => this.submit(submitMode(e?.secondary, e?.shift), cx));
     this.input.focus();
     cx.timer.after(400, () => this.input.focus());
-    cx.spawn(async (cx) => {
-      try {
-        const cache = await data.cached();
-        if (cache) { this.all = data.visible(cache.sessions); this.update(cx); }
-        this.liveIds = await data.live().catch(() => ({}));
-        const loaded = await data.load(cache); // kumi: awaited apart
-        this.all = loaded.sessions;
-      } catch (e) {
-        this.error = String(/** @type {any} */ (e)?.message ?? e) /* kumi: `any` */;
-      }
-      this.update(cx);
-    });
+    this.watchSessions(cx);
+    this.refresh(cx);
     this.raise(cx);
     cx.timer.every(500, (cx) => this.raise(cx));
     // Agents start and stop while the popup is open.
@@ -123,6 +117,81 @@ export default class Sessions extends View {
         act(this, cx);
         cx.notify();
       }
+    });
+  }
+
+  watchSessions(cx) {
+    cx.spawn(async (cx) => {
+      for (const { agent, root } of await data.sessionDirectories()) {
+        cx.spawn(async (cx) => {
+          try {
+            for (;;) {
+              const paths = await watchFolder(root);
+              if (!paths.length) return;
+              if (this.newTranscript(paths, agent, root)) this.queueRefresh(cx);
+            }
+          } catch {
+            this.unwatched.add(agent);
+          }
+        });
+      }
+    });
+    // Missing folders and trees too large to watch fall back to scanning for active local agents.
+    cx.timer.every(12000, (cx) => {
+      if (agents().some((a) => !a.address.includes("/") && this.unwatched.has(data.harnessOf(a)))) {
+        this.queueRefresh(cx);
+      }
+    });
+  }
+
+  newTranscript(paths, agent, root) {
+    const indexed = new Set(this.all?.map((s) => s.path));
+    return paths.some((path) => {
+      if (path === root) return true;
+      if (!path.startsWith(`${root}/`) || indexed.has(path)) return false;
+      const parts = path.slice(root.length + 1).split("/");
+      // A file written immediately in a new directory can predate its recursive watch.
+      if (!path.endsWith(".jsonl")) return parts.length <= (agent === "codex" ? 3 : 1);
+      return agent === "codex" ? parts.at(-1)?.startsWith("rollout-") : parts.length === 2;
+    });
+  }
+
+  queueRefresh(cx) {
+    if (this.refreshQueued) return;
+    this.refreshQueued = true;
+    cx.timer.after(750, (cx) => {
+      this.refreshQueued = false;
+      if (this.refreshing) this.refreshPending = true;
+      else this.refresh(cx);
+    });
+  }
+
+  refresh(cx) {
+    if (this.refreshing) return;
+    this.refreshing = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const cache = await data.cached();
+        if (this.all === null) {
+          if (cache) { this.all = data.visible(cache.sessions); this.update(cx); }
+          this.liveIds = await data.live().catch(() => ({}));
+        }
+        const loaded = await data.load(cache);
+        this.all = loaded.sessions;
+        this.error = null;
+      } catch (e) {
+        this.error = String(/** @type {any} */ (e)?.message ?? e) /* kumi: `any` */;
+        cx.notify();
+        return;
+      } finally {
+        this.refreshing = false;
+        if (this.refreshPending) {
+          this.refreshPending = false;
+          this.queueRefresh(cx);
+        }
+      }
+      this.update(cx);
     });
   }
 
@@ -449,7 +518,8 @@ export default class Sessions extends View {
         .child(heading(t, text ? "Transcripts" : "Sessions", text ? "全文" : "記録"))
         .when(live > 0, (el) => el.child(code(t, "working")).child(div().font_family(monoFont()).text_size(z.mono).text_color(t.muted).child(String(live))))
         .child(div().flex_1())
-        .child(div().font_family(monoFont()).text_size(z.mono).text_color(t.dim).child(this.all ? `${rows.length}/${this.count ?? 0}` : "")))
+        .child(div().font_family(monoFont()).text_size(z.mono).text_color(t.dim).child(this.all ? `${rows.length}/${this.count ?? 0}` : ""))
+        .child(this.button("sessions-refresh", this.refreshing ? "Refreshing…" : "Refresh", t, (cx) => this.refresh(cx), this.refreshing)))
       .child(h_flex().h(z.row + 2).flex_none().mx(z.pad).my(6).px(8).gap(8).items_center().border_1().border_color(t.raised)
         .border_b(2).border_color(t.accent).bg(t.background)
         .child(svg(ICON(text ? "text-search" : "search")).size(13).flex_none().text_color(t.muted))

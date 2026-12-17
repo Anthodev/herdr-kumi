@@ -65,7 +65,7 @@ active tab. Below it, `status-row` draws the meters, not the collectors.
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
 | Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows (`block: "agents", max: 420`). |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
-| Right panel | `roundup-files`, `project-search`, `kumi-sessions` and `gitlab-reviews`. The zero-height `gitlab-probe` block (`part: "probe"`) supplies the button state as `gitlab-reviews.here`. |
+| Right panel | `roundup-files`, `project-search`, `kumi-sessions` and `gitlab-reviews`. The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The zero-height `gitlab-probe` block (`part: "probe"`) supplies the button state as `gitlab-reviews.here`. |
 | Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `machine-stats` block. `hide-names`, `back-and-forward` and `quick-actions` (`part: "status"`) complete the row. |
 
 Use `space.select`, `pane.focus` and `tab.new` for navigation and launch.

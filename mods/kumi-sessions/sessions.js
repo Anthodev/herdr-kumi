@@ -51,6 +51,13 @@ export async function homes() {
   return located;
 }
 
+const sessionRoots = (h) => [`${h.claude}/projects`, ...AGENTS.slice(1).map((a) => `${h[a]}/sessions`)];
+
+export async function sessionDirectories() {
+  const roots = sessionRoots(await homes());
+  return AGENTS.map((agent, i) => ({ agent, root: roots[i] }));
+}
+
 // Every transcript with its mtime and size, from one `find` and `stat`. Claude Code keeps
 // `projects/<folder-slug>/<id>.jsonl` (sub-agents live a level deeper, in `<id>/subagents/`,
 // and are left out); Codex keeps `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`; omo, omp
@@ -68,8 +75,7 @@ async function listFiles(h) {
       [ -d "$d" ] && find "$d" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -exec stat "$f" "$s" {} +
     done
     true`;
-  const r = await exec("sh", ["-c", script, "sh", `${h.claude}/projects`, `${h.codex}/sessions`,
-    ...PI_LIKE.map((a) => `${h[a]}/sessions`)]);
+  const r = await exec("sh", ["-c", script, "sh", ...sessionRoots(h)]);
   const files = [];
   let agent = "claude";
   for (const line of r.stdout.split("\n")) {
