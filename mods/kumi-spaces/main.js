@@ -18,7 +18,7 @@ import { lookWhere, AGENT_WHERE } from "./agent-where.js";
 // kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
 import { lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
-import { kidsDir, lookSessionKids, parseListing } from "./session-kids.js";
+import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { code, heading, monoFont, rail, sizes, veil } from "./eva.js";
 
 // kumi: a place key (`where()`, the JSON of [machine, folder]) back to its parts. A broken one,
@@ -75,13 +75,16 @@ const subName = (/** @type {any} */ k) => k.name || k.template || k.program?.nam
 // omp's: their sub-agents come from their transcripts (session-kids.js), and a child process
 // under their own name is a helper (omp's JS worker).
 const INSIDE = new Set(["claude", "claude-code", "omp"]);
-function agentProcs() {
+/** @param {(a: import("herdr").AgentInfo) => boolean} keep */
+function localAgents(keep) {
   const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
-  return agents().filter((a) => !a.address.includes("/") && !INSIDE.has(a.app) && !INSIDE.has(a.program?.key)).map((a) => {
+  return agents().filter((a) => !a.address.includes("/") && keep(a)).map((a) => {
     const k = byAddress.get(a.address);
     return { address: a.address, pid: k?.foreground?.pid, program: k?.program };
   }).filter((p) => p.pid);
 }
+const agentProcs = () => localAgents((a) => !INSIDE.has(a.app) && !INSIDE.has(a.program?.key));
+const piProcs = () => localAgents((a) => a.app === "pi" || a.program?.key === "pi");
 // kumi: each agent's sub-agent folder (session-kids.js), from the session file session-titles.js
 // found for it (its memo: `{ address: { key: "<tool>:<id>", file } }`).
 /** @param {any} memo */
@@ -102,9 +105,12 @@ const LIST_KIDS = 'if stat -c %Y / >/dev/null 2>&1; then find "$@" -maxdepth 1 -
 /** @param {{}} sessionMemo @param {Record<string, any>} memo */
 async function sessionKids(sessionMemo, memo) {
   const sessions = agentSessions(sessionMemo);
-  if (sessions.length === 0) return lookSessionKids([], [], readTextFile, memo);
-  const r = await exec("sh", ["-c", LIST_KIDS, "sh", ...sessions.map((s) => s.dir)]).catch(() => null);
-  return lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo);
+  const fromFiles = sessions.length === 0
+    ? lookSessionKids([], [], readTextFile, memo)
+    : exec("sh", ["-c", LIST_KIDS, "sh", ...sessions.map((s) => s.dir)]).catch(() => null)
+        .then((r) => lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo));
+  const fromPi = lookPiKids(piProcs(), `${home()}/.cache/herdr-roundup/context/pi`, readTextFile);
+  return [...(await fromFiles), ...(await fromPi)];
 }
 // kumi: a sub-agent row's hint: one without a terminal (proc-kids.js) has nothing to peek.
 /** @param {any} k @param {any} name @param {any} pane */
@@ -1287,7 +1293,7 @@ export default class Spaces extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => {
         if (pane) return run("pane.focus", { pane: pane.p.pane });
-        return k.proc ? run("pane.focus", { terminal: k.parent }) : run("terminal.peek", { terminal: k.address });
+        return k.proc ? run("pane.focus", { terminal: k.root ?? k.parent }) : run("terminal.peek", { terminal: k.address });
       })
       .when(tabs > 1, (el) => el.child(div().w(9).flex_none()))
       .child(div().w(10).flex_none())

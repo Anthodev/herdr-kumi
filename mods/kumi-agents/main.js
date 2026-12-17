@@ -293,7 +293,7 @@ export default class Agents extends View {
       .when(!on, (el) => el.hover((h) => h.bg(t.hover)))
       .on_click(() => {
         if (this.listed.has(k.address)) return run("pane.focus", { terminal: k.address });
-        return k.proc ? run("pane.focus", { terminal: k.parent }) : this.peek(k.address);
+        return k.proc ? run("pane.focus", { terminal: k.root ?? k.parent }) : this.peek(k.address);
       })
       .children(x.lines.map((/** @type {string | number} */ l) => div().w(Math.round(s.mono * 1.25)).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(TREE[l] ?? "")))
       .child(agentGlyph(t, k.program, on, s.glyph - 4))

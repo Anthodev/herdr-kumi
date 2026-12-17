@@ -83,18 +83,116 @@ export function removeOwn(dir, terminal, pid) {
   } catch {}
 }
 
+// kumi: active in-process sub-agents (@tintinweb/pi-subagents public pi.events contract),
+// merged into the same terminal file so kumi-spaces and kumi-agents list them without /proc.
+const LIST_RPC = "subagents:rpc:list";
+const LIVE_STATUS = new Set(["queued", "running"]);
+
+function subagentEntry(info) {
+  if (!info || typeof info.id !== "string" || !info.id || !LIVE_STATUS.has(info.status)) return null;
+  const name = text(() => info.description) || text(() => info.type);
+  const parent = text(() => info.parentAgentId);
+  return {
+    id: info.id,
+    name,
+    status: info.status === "queued" ? "idle" : "working",
+    ...(parent && parent !== info.id ? { parent } : {}),
+  };
+}
+
+function trackSubagents(pi, onChange) {
+  const active = new Map();
+  let gen = 0;
+  let seq = 0;
+  let unsub = null;
+  const cancel = () => {
+    try { unsub?.(); } catch {}
+    unsub = null;
+  };
+  const listen = (event, handler) => {
+    try { pi?.events?.on?.(event, handler); } catch {}
+  };
+  const upsert = (info) => {
+    const entry = subagentEntry(info);
+    if (!entry) return;
+    gen += 1;
+    const prev = active.get(entry.id);
+    if (prev && JSON.stringify(prev) === JSON.stringify(entry)) return;
+    active.set(entry.id, entry);
+    onChange();
+  };
+  const drop = (info) => {
+    const id = typeof info?.id === "string" ? info.id : null;
+    if (!id) return;
+    gen += 1;
+    if (active.delete(id)) onChange();
+  };
+  // Reconciles against the manager (e.g. a queued agent aborted before starting emits no `failed`).
+  const sync = () => {
+    if (!pi?.events?.on || !pi?.events?.emit) return;
+    cancel();
+    const reqGen = gen;
+    const requestId = `kumi-${++seq}`;
+    try {
+      const stop = pi.events.on(`${LIST_RPC}:reply:${requestId}`, (reply) => {
+        if (unsub === stop) unsub = null;
+        try { stop?.(); } catch {}
+        if (gen !== reqGen || !reply?.success || !Array.isArray(reply.data?.agents)) return;
+        const next = new Map();
+        for (const info of reply.data.agents) {
+          const entry = subagentEntry(info);
+          if (entry) next.set(entry.id, entry);
+        }
+        if (JSON.stringify([...active.values()]) === JSON.stringify([...next.values()])) return;
+        active.clear();
+        for (const [id, entry] of next) active.set(id, entry);
+        onChange();
+      });
+      unsub = typeof stop === "function" ? stop : null;
+      pi.events.emit(LIST_RPC, { requestId });
+    } catch { cancel(); }
+  };
+  listen("subagents:created", upsert);
+  listen("subagents:started", upsert);
+  listen("subagents:completed", drop);
+  listen("subagents:failed", drop);
+  listen("subagents:disposed", () => {
+    gen += 1;
+    if (active.size === 0) return;
+    active.clear();
+    onChange();
+  });
+  listen("subagents:ready", sync);
+  return {
+    list: () => [...active.values()],
+    size: () => active.size,
+    clear: () => { cancel(); gen += 1; active.clear(); },
+    sync,
+  };
+}
+
 export default function roundupContext(pi, { env = process.env, pid = process.pid, now = () => Date.now() } = {}) {
   const terminal = env.HC_TERMINAL_ID;
   if (typeof terminal !== "string" || !TERMINAL.test(terminal)) return;
   const dir = contextDir(env);
   let tui = false;
+  let base = null; // last context snapshot, reused when only sub-agents change
   let last = null; // what was written last, without its time
+  const flush = () => {
+    try {
+      if (!tui || !base) return;
+      const kids = subs.list();
+      const content = { ...base, at: now(), ...(kids.length ? { subagents: kids } : {}) };
+      const key = JSON.stringify({ ...content, at: 0 });
+      if (key !== last && writeAtomic(dir, content)) last = key;
+    } catch {}
+  };
+  const subs = trackSubagents(pi, flush);
   const write = (ctx) => {
     try {
       if (!tui) return;
-      const content = record(ctx, { terminal, pid, now: now() });
-      const key = JSON.stringify({ ...content, at: 0 });
-      if (key !== last && writeAtomic(dir, content)) last = key;
+      base = record(ctx, { terminal, pid, now: now() });
+      flush();
     } catch {}
   };
   const on = (event, handler) => {
@@ -103,12 +201,23 @@ export default function roundupContext(pi, { env = process.env, pid = process.pi
   // /new, /resume, /fork and /reload end the old session and start the next in the same process.
   on("session_start", (_event, ctx) => {
     tui = ctx?.mode === "tui";
+    base = null;
     last = null;
+    subs.clear();
     write(ctx);
+    if (tui) subs.sync();
   });
-  for (const event of EVENTS) on(event, (_event, ctx) => write(ctx));
+  for (const event of EVENTS) {
+    on(event, (_event, ctx) => {
+      write(ctx);
+      if (tui && subs.size() > 0) subs.sync();
+    });
+  }
   on("session_shutdown", () => {
+    subs.clear();
     if (tui) removeOwn(dir, terminal, pid);
+    base = null;
     last = null;
+    tui = false;
   });
 }

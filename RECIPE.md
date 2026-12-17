@@ -36,9 +36,10 @@ the window, with quotas and machine stats on the bottom edge.
   space row carries the highlight. Expand an agent's sub-agents as a tree:
   the terminals it started with `hc run`, and those without a terminal, where a click goes to
   the parent's pane: on Linux the copies of its own program a pi agent runs as child processes
-  (read from `/proc` every 5 s, no process started), and Claude Code's and omp's, which run
-  inside their parent and are read from the transcripts beside its session (one listing every
-  5 s).
+  (read from `/proc` every 5 s, no process started), pi's in-process sub-agents (reported by
+  `pi-context.js` from `pi.events` into its terminal cache file), and Claude Code's and omp's,
+  which run inside their parent and are read from the transcripts beside its session (one
+  listing every 5 s).
   A space's **+** opens a terminal or an installed agent in that space.
 - **Agents.** Group by space, then by state: **NEED** is a filled plate for
   blocked agents, **DONE** is colored text, **RUN** breathes while working,

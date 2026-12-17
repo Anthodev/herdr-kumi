@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { kidsDir, lookSessionKids, parseListing } from "../lib/session-kids.js";
+import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "../lib/session-kids.js";
 
 const NOW = 10_000_000;
 const claude = { address: "t1", tool: "claude", dir: "/c/p/abc/subagents", program: { name: "Claude" } };
@@ -77,4 +77,30 @@ test("keeps each session's files apart and forgets sessions that are gone", asyn
   assert.ok(memo[meta]);
   await lookSessionKids([omp], files, reader({}), memo, NOW);
   assert.deepEqual(Object.keys(memo), []);
+});
+
+test("lists in-process pi sub-agents from the terminal context file, nesting children under their parent", async () => {
+  const pi = { address: "t5", pid: 42, program: { name: "pi" } };
+  const other = { address: "t6", pid: 99, program: { name: "pi" } };
+  const disk = {
+    "/ctx/t5.json": JSON.stringify({
+      v: 1,
+      terminal: "t5",
+      pid: 42,
+      subagents: [
+        { id: "a", name: "Map auth", status: "working" },
+        { id: "b", name: "Read docs", status: "idle", parent: "a" },
+        { id: "c", name: "Orphan", status: "working", parent: "missing" },
+        { id: "d", name: "Self", status: "working", parent: "d" },
+      ],
+    }),
+    "/ctx/t6.json": JSON.stringify({ v: 1, terminal: "t6", pid: 100, subagents: [{ id: "stale", status: "working" }] }),
+  };
+  const rows = await lookPiKids([pi, other], "/ctx", reader(disk));
+  assert.deepEqual(rows.map((r) => [r.address, r.parent, r.root, r.name, r.status]), [
+    ["pi:t5:a", "t5", "t5", "Map auth", "working"],
+    ["pi:t5:b", "pi:t5:a", "t5", "Read docs", "idle"],
+    ["pi:t5:c", "t5", "t5", "Orphan", "working"],
+    ["pi:t5:d", "t5", "t5", "Self", "working"],
+  ]);
 });
