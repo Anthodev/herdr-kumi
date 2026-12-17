@@ -1210,6 +1210,10 @@ export default class Spaces extends View {
       .tooltip(this.paneTip(p, agent, at, label))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => run("pane.focus", { pane: p.pane }))
+      // kumi: a middle click closes the pane (the tab with it when it is its last), on release
+      // over the row it was pressed on, as on a tab in kumi-tabs.
+      .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.midPress = p.pane; })
+      .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.midPress === p.pane) run("pane.close", { pane: p.pane }); this.midPress = null; })
       .when(tabs > 1, (el) => el.child(div().w(9).flex_none().font_family(monoFont()).text_size(s.mono - 1).text_color(quiet).child(String(n))))
       .child(treeMark(last ? "└" : "├", t))
       .child(paneGlyph(t, p.program, here ? t.foreground : t.muted, s.glyph))

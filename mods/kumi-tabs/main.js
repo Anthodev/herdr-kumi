@@ -533,6 +533,9 @@ export default class Tabs extends View {
       // names: the drop lands at the gap drawn (release()), not on the tab released over.
       .on_mouse_up("left", (_e, cx) => this.release(c, v.shown, cx))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: v.space.id } } }); })
+      // kumi: a middle click closes the tab, on release over the tab it was pressed on.
+      .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.middle = c.id; })
+      .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.middle === c.id) run("tab.close", { id: c.id }); this.middle = null; })
       .when(!squeeze, el => el.child(div().flex_none().font_family(monoFont()).text_size(s.mono).font_normal()
         .text_color(c.active ? t.muted : t.dim).child(two(i + 1))))
       .when(Boolean(lead), el => el.child(paneGlyph(t, lead?.program, ink, s.glyph)))
