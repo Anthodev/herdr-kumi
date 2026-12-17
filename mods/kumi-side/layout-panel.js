@@ -45,6 +45,7 @@ const OPTIONS = [
   { key: "sidebar_button", label: "Sidebar button", jp: "収納", choices: [["rail", "Rail"], ["hide", "Hide"]] },
   { key: "space_marks", label: "Space marks", jp: "標識", choices: [["color", "Color"], ["letter", "Letter"]] },
   { key: "helpers", label: "Helpers", jp: "補助", choices: [["show", "Show"], ["folded", "Folded"]] },
+  { key: "git_line", label: "Git line", jp: "分岐", choices: [["inline", "Inline"], ["below", "Below"]] },
 ];
 
 const settingsPath = () => `${appHome()}/settings.json`;

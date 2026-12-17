@@ -51,7 +51,7 @@ the window, with quotas and machine stats on the bottom edge.
 - **Details and controls.** Hover over quota or machine stats for details.
   Open **Layout** in the sidebar or choose **Layout settings** in the
   palette to change theme, accent, density, kanji, pane gaps, the sidebar
-  button, space marks or helpers. See [Shortcuts](README.md#usage) and
+  button, space marks, helpers or the git line. See [Shortcuts](README.md#usage) and
   [`keys.json`](keys.json) for the bindings; the layout keys live under
   `layout:herdr-kumi`.
 

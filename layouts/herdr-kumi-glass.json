@@ -313,6 +313,22 @@
           "label": "Folded"
         }
       ]
+    },
+    "git_line": {
+      "kind": "choice",
+      "label": "Git line",
+      "description": "A space's branch and changes: beside its name, or under it with its folder beside the name.",
+      "default": "inline",
+      "choices": [
+        {
+          "value": "inline",
+          "label": "Inline"
+        },
+        {
+          "value": "below",
+          "label": "Below"
+        }
+      ]
     }
   },
   "type": "row",

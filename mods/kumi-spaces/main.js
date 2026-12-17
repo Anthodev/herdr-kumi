@@ -1028,7 +1028,8 @@ export default class Spaces extends View {
       .font_family(monoFont())
       .text_size(sizes().mono)
       .text_color(ink)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+      // kumi: cut at the start: a branch's end (its topic) says more than its prefix (feature/).
+      .when(Boolean(where), (el) => el.child(div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_start().child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.muted).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.muted).child(`\u2193${g.behind}`)))
       .when(g.dirty > 0, (el) => el.child(div().id(`dirty-${id}`).flex_none().tooltip(changesTip(g.dirty)).child(`\u00b1${g.dirty}`)));
@@ -1375,23 +1376,45 @@ export default class Spaces extends View {
       .child(div().w(s.mono * 1.3).flex_none().font_family(monoFont()).text_size(s.mono).text_color(ink).child(two(i + 1)));
   }
 
+  // kumi: what follows a space's name. Inline (the default): a repo's branch and changes, else its
+  // folder unless the name says it. Below (the `git_line` option): the folder beside the name, the
+  // branch and changes on a line under it.
+  /** @param {any} t @param {import("gpui-kit").Color} ink */
+  placeLines({ w, g, tree, at }, t, ink) {
+    const s = sizes();
+    const folderEl = (/** @type {string} */ text) => div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_start()
+      .font_family(monoFont()).text_size(s.mono).text_color(ink).child(text);
+    const gitEl = g ? this.gitLine(g, tree, w.name, t, w.id, ink) : null;
+    if (layoutOptions().git_line === "below") {
+      const shown = at && tilde(at) !== w.name ? tilde(at) : null;
+      return { beside: shown ? folderEl(shown) : null, under: gitEl };
+    }
+    if (g) return { beside: gitEl, under: null };
+    const folder = at && base(at) !== w.name && tilde(at) !== w.name ? tilde(at) : null;
+    return { beside: folder ? folderEl(folder) : null, under: null };
+  }
+
   // kumi: `lit`, the row carries the selected background and the accent rail (row() decides: only
   // when the pane in front isn't listed). Its secondary ink is then `muted`: `dim` is too faint on
-  // `selected`. EVA: one line, the place (branch, folder) inline after the name.
+  // `selected`. EVA: one line, the place inline after the name (placeLines; two with `git_line` below).
   /** @param {any} t @param {any} crew @param {any} tint @param {unknown} foldable */
   head({ w, i, g, tree, at }, t, crew, tint, foldable, lit = w.active) {
     const s = sizes();
     const ink = lit ? t.muted : t.dim;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(sp => sp.id === this.pressed);
-    // A repo says its branch; any other place says its folder, unless the name already does.
-    const folder = !g && at && base(at) !== w.name && tilde(at) !== w.name ? tilde(at) : null;
-    // kumi: the place as if/else, not nested ternaries.
-    let line = null;
-    if (g) line = this.gitLine(g, tree, w.name, t, w.id, ink);
-    else if (folder) line = div().min_w(0).truncate().font_family(monoFont()).text_size(s.mono).text_color(ink).child(folder);
+    const { beside, under } = this.placeLines({ w, g, tree, at }, t, ink);
     const shut = this.shut.has(w.id);
+    // kumi: the name goes before the place: it keeps its width (up to 60%), the place truncates first.
+    const title = h_flex().min_w(0).gap(6).items_center()
+      .child(div().flex_shrink_0().max_w("60%").min_w(0).truncate().font_semibold().text_color(t.foreground).child(w.name))
+      .when(Boolean(beside), (el) => el.child(beside));
+    // kumi: on two lines, the mark, the badge and the buttons stay on the name's line, not centred.
+    const lineH = s.row - 6;
+    const onTitle = (/** @type {any} */ el) => (under ? h_flex().h(lineH).flex_none().items_center().child(el) : el);
     return this.draggable(h_flex()
-      .relative().id(`space-${w.id}`).h(s.row).flex_none().pl(tree ? s.pad + 10 : s.pad).pr(s.pad - 6).gap(6).items_center()
+      .relative().id(`space-${w.id}`).h(under ? s.row + s.row2 - 6 : s.row).flex_none().pl(tree ? s.pad + 10 : s.pad).pr(s.pad - 6).gap(6)
+      .when(Boolean(under), (el) => el.items_start())
+      .when(!under, (el) => el.items_center())
       .when(lit, (el) => el.bg(t.selected).child(rail(t.accent)))
       .when(!lit, (el) => el.hover((h) => h.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id && this.cards?.[w.id]?.[0] !== w.id, (el) => el.opacity(0.5))
@@ -1401,18 +1424,16 @@ export default class Spaces extends View {
           .when(fromIndex > i, bar => bar.top(0)),
       ))
       .on_mouse_down("right", (_e, cx) => this.menu(w, cx))
-      .child(this.spaceMark(w, i, tree, t, ink, tint))
-      .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).child(w.name))
-        .when(Boolean(line), (el) => el.child(line)))
-      .when(crew.length > 0, (el) => el.child(this.crewBadge(w, crew, t, ink)))
+      .child(onTitle(this.spaceMark(w, i, tree, t, ink, tint)))
+      .child(under ? v_flex().flex_1().min_w(0).child(title.h(lineH)).child(under) : title.flex_1())
+      .when(crew.length > 0, (el) => el.child(onTitle(this.crewBadge(w, crew, t, ink))))
       // A terminal or an agent in this space (kumi-new).
-      .child(this.headButton(`add-${w.id}`, t, ink, "New terminal or agent here", "plus", () => {
+      .child(onTitle(this.headButton(`add-${w.id}`, t, ink, "New terminal or agent here", "plus", () => {
         this.endHover();
         openOverlay({ mod: "kumi-new", kind: "popup", width: 240, height: 460, props: { space: w.id } });
-      }))
-      .when(foldable, (el) => el.child(this.headButton(`fold-${w.id}`, t, ink, shut ? "Show its panes" : "Hide its panes",
-        `chevron-${shut ? "right" : "down"}`, (/** @type {any} */ cx) => this.unfold(w.id, cx)))),
+      })))
+      .when(foldable, (el) => el.child(onTitle(this.headButton(`fold-${w.id}`, t, ink, shut ? "Show its panes" : "Hide its panes",
+        `chevron-${shut ? "right" : "down"}`, (/** @type {any} */ cx) => this.unfold(w.id, cx))))),
     w.id, w.machine ?? null, () => run("space.select", { id: w.id }));
   }
 

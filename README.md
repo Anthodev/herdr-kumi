@@ -131,7 +131,7 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 | Theme | Dark (default), Light, or Catppuccin Mocha with any of its 14 accents (lavender by default). Glass Dark and Glass Light, made for macOS. |
 | Glass opacity (Linux) | Default or Custom (0–100%). Type a percentage and press Enter or click Custom. Changes the Glass background and sidebar, not the text or the compositor’s blur. |
 | Density | Normal (default) or Compact |
-| Layout options | Kanji, Pane gaps, Sidebar button, Space marks, and Helpers |
+| Layout options | Kanji, Pane gaps, Sidebar button, Space marks, Helpers, and Git line (a space's branch and changes beside its name, or under it with its folder beside the name) |
 | Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), and their order |
 
 The panel writes to Herdr App’s `settings.json`. Changing the Catppuccin accent generates an untracked `themes/kumi-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity likewise generates theme variants in the Herdr App config without modifying the originals.
