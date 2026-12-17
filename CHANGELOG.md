@@ -5,6 +5,26 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
+This release lets you choose **what a space's row shows**: its branch and changes beside its name or on a line under it, with the folder beside the name, from a new Git section in Layout settings. The settings panel also gets lighter: a theme's own settings show only while that theme is chosen. It fixes sub-agents, session titles and live sessions missing for agents started in a space created while Herdr was open, and shows `main` and `master` like any other branch.
+
+### Features
+
+- feat(spaces): add a Git line layout option and keep the space name first ([`a47bfad10ea4`](https://github.com/Anthodev/herdr-kumi/commit/a47bfad10ea4dfcba30b913d33d9fadf1958567be03f81eac7eadea8956064ec))
+  - **Git line**: Inline (the default) keeps the branch and changes beside the name; Below puts the folder beside the name and the branch or bookmark with its changes under it, the space's mark, badge and buttons staying on the name's line.
+  - The name keeps its width (up to 60%) and what follows it is cut at its start, so a branch's end shows.
+- feat(layout): group the Git options and show theme settings with their theme ([`c4b3486bdd4c`](https://github.com/Anthodev/herdr-kumi/commit/c4b3486bdd4c74483f1edf22bb0d81e03aaafb9eff3ac8601c8ab009db14264b))
+  - A Git section holds Git line and, while it is inline, **Beside name**: a repo space's branch and changes, or its folder.
+  - The Catppuccin accent shows only while Catppuccin is chosen, the Glass opacity only while a Glass theme is.
+
+### Fixes
+
+- fix(spaces,sessions): find sub-agents of agents started by a launcher shell ([`51bbce3ce91b`](https://github.com/Anthodev/herdr-kumi/commit/51bbce3ce91bf0a308da5669f47443d56492108962235784ac200ccd081ca20e)): an agent started in a new space runs under its shell, whose pid Herdr reports; Kumi now finds the agent's own process.
+- fix(spaces): show main and master in a space's git line ([`a7c0ef1a8ddb`](https://github.com/Anthodev/herdr-kumi/commit/a7c0ef1a8ddb8e1e7500a45884096f8494e2a67843919cd18540feb8c39e96a1))
+
+**Full changelog**: [v1.2.0...v1.3.0](https://github.com/Anthodev/herdr-kumi/compare/v1.2.0...v1.3.0)
+
 ## [1.2.0] - 2026-12-17
 
 This release lets **`kumi-side` integrate external mods as side panels**: any mod you have already installed that has a view can now get its own button in Kumi's tab bar and open in the side panel, next to Files, Search, Sessions and GitLab. You choose these panels, their order and their icons from the Layout panel, without editing the layout JSON by hand. It also brings the file preview into Kumi as **`kumi-preview`**, whose Quick look can now copy text, and fixes the sub-agent tree marks and the branch shown in colocated Jujutsu repos.
