@@ -152,7 +152,8 @@ function swatch(tc, s, glass) {
       .child(div().flex_1()).child(states));
 }
 
-// The popup's size: eva.js's openLayoutPanel(), which any kumi mod can call.
+// The popup's size: eva.js's openLayoutPanel(), which any kumi mod can call; a section added to
+// render() needs its height there too.
 export class LayoutPanel {
   constructor(cx) {
     this.version = "";

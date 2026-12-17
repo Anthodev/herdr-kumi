@@ -39,7 +39,9 @@ export function openLayoutPanel() {
   const glassOpacity = window()?.platform === "linux" ? 2 * line + 4 : 0;
   const density = 16 + 2 * line + 4;
   const options = 16 + 4 * line + 3 * 4; // the layout's four other options
-  const height = s.sec + theme + glassOpacity + density + options + s.row + 2 + 20;
+  const panels = 16 + line;
+  // One term per section of LayoutPanel.render(), head and foot included: a new section adds one here.
+  const height = s.sec + theme + glassOpacity + density + options + panels + s.row + 2 + 20;
   openOverlay({ mod: "kumi-side", kind: "popup", frame: "none", width: s.compact ? 300 : 332, height,
     at: { x: 6, y: s.top + 4 }, props: { menu: "layout" } });
 }
