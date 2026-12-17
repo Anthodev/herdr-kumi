@@ -47,7 +47,8 @@ export const spaceAvatar = (name) => EMOJI.exec(name)?.[0] ?? ([...name][0]?.toU
 
 // The git line's "repo · branch" for git answer `g` under the space `name`: the repo goes when
 // the name already says it (and in a worktree, `tree`, whose card names it); the branch when
-// the space is named after it (a worktree is), and master/main: nearly every space is on one.
+// the space is named after it (a worktree is).
+// kumi: main and master show like any branch: the row then says the folder is a repo.
 // "" when only ↑ ↓ ± are left to show; null when nothing is.
 export function gitWhere(g, tree, name) {
   const raw = g.branch ?? "detached";
@@ -55,7 +56,7 @@ export function gitWhere(g, tree, name) {
   const full = name.toLowerCase(), emoji = EMOJI.exec(name)?.[0];
   const label = emoji ? name.slice(emoji.length).trim().toLowerCase() : full;
   const same = (a) => a.toLowerCase() === full || a.toLowerCase() === label;
-  const branch = same(raw) || raw === "main" || raw === "master" ? "" : raw;
+  const branch = same(raw) ? "" : raw;
   const repo = tree || same(g.name) ? "" : g.name;
   const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
   return !where && !g.ahead && !g.behind && !g.dirty ? null : where;
