@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, HoverCard, ScrollHandle } from "gpui-base";
 import { place, alpha, badge, gitWhere, changesTip, spaceAvatar, rebuilt as isRebuilt } from "./space-text.js";
 import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, checking, props, home, readTextFile } from "herdr";
-import { parseStatus, parseRevParse } from "./git-parse.js";
+import { parseStatus, parseRevParse, parseJjLog, JJ_REVS, JJ_TEMPLATE } from "./git-parse.js";
 import { docValue, quicklook, fingerprint } from "./pane-map.js";
 // kumi: the agents' session titles, for the pane rows and kumi-agents (shared SESSION_TITLES).
 import { lookSessions } from "./session-titles.js";
@@ -175,6 +175,13 @@ const FALLBACK = 60000;
 // the app's open files (256 when started from the Dock on macOS) or past a machine core's 16
 // running execs, and those spaces wait for FALLBACK. A place runs its two gits one after the other.
 const AT_ONCE = 6;
+// kumi: a detached HEAD asks jj (git-parse.js's parseJjLog); null when jj isn't there or isn't the
+// repo's. `--ignore-working-copy`: a look never snapshots, so it writes nothing the watch would see.
+async function jjBranch(cwd, on) {
+  const args = ["--no-pager", "--color=never", "--ignore-working-copy", "log", "--no-graph", "-r", JJ_REVS, "-T", JJ_TEMPLATE];
+  const r = await exec("jj", args, { cwd, on }).catch(() => null);
+  return r?.code === 0 ? parseJjLog(r.stdout) : null;
+}
 // The space in front, more often: a quick command in its shell (`echo x >> f`)
 // ends between two looks at its pane, and Herdr tells no shell's command end.
 const ACTIVE = 10000;
@@ -522,6 +529,7 @@ export default class Spaces extends View {
       const rp = await exec("git", ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"], { cwd, on });
       const { repo, name, linked } = parseRevParse(rp.stdout, rp.code);
       const info = { name, ...parseStatus(r.stdout), repo: JSON.stringify([on, repo]), linked };
+      if (info.branch === "(detached)") info.branch = (await jjBranch(cwd, on)) ?? info.branch;
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
@@ -531,7 +539,8 @@ export default class Spaces extends View {
     }
   }
 
-  // A repo's git folder is watched while a shown place is in it: `watching` keeps the pending
+  // A repo's git folder is watched while a shown place is in it: (jj's colocated operations
+  // rewrite its HEAD and refs, so a jj repo's place follows too.) `watching` keeps the pending
   // watch, so due() can cancel it (a FolderWatch, Herdr 0.1.16) once no place is.
   // An answer with no paths that isn't due()'s cancel is a watch Herdr reclaimed (it keeps 64 at
   // most): no git, and no new watch at once, which would reclaim another repo's and start a ring.

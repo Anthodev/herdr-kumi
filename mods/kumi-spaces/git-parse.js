@@ -20,6 +20,27 @@ export function parseStatus(stdout) {
   return info;
 }
 
+// jj, for a git left on a detached HEAD: a colocated repository (jj and git in one folder) always
+// is, so only jj tells where it is. `jj log -r JJ_REVS -T JJ_TEMPLATE` prints one line per revision,
+// its local bookmarks, a tab, and the change id on `@`'s line only.
+export const JJ_REVS = "@ | heads(::@ & bookmarks())";
+export const JJ_TEMPLATE = 'local_bookmarks.map(|b| b.name()).join(" ") ++ "\\t" ++ if(current_working_copy, change_id.shortest(8)) ++ "\\n"';
+
+// That output as the branch's place: the nearest bookmarks (two at most), else `@` and the change
+// id (as agent-where.js says it); null when jj said neither.
+export function parseJjLog(stdout) {
+  const marks = [];
+  let change = "";
+  for (const line of stdout.split("\n")) {
+    const [names = "", id = ""] = line.split("\t");
+    for (const n of names.split(" ")) if (n && !marks.includes(n)) marks.push(n);
+    if (id.trim()) change = id.trim();
+  }
+  if (marks.length > 2) return `${marks.slice(0, 2).join(", ")}, …`;
+  if (marks.length) return marks.join(", ");
+  return change ? `@ ${change}` : null;
+}
+
 // A repo's name from its git folder: the folder holding .git, a bare repo's own name without
 // ".git", or the folder holding a hidden bare repo (<project>/.bare; Herdr's spaces 0.1.17).
 export function repoName(common) {
