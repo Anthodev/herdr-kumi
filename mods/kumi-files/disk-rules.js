@@ -5,7 +5,7 @@
 export const PER_FOLDER = 500;
 export const INDEX_DIRS = 20000, INDEX_PATHS = 40000;
 // Search: folders it never enters.
-export const PRUNE = [".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".nuxt", ".cache", ".gradle", ".idea", "vendor", "Pods", ".tox", ".mypy_cache", ".pytest_cache", "coverage"];
+export const PRUNE = [".git", ".jj", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".nuxt", ".cache", ".gradle", ".idea", "vendor", "Pods", ".tox", ".mypy_cache", ".pytest_cache", "coverage"];
 export const HOME_PRUNE = ["Library", "AppData", ".Trash"];
 
 export const psQuote = (s) => "'" + s.replace(/['‘’‚‛]/g, "$&$&") + "'";

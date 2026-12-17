@@ -45,6 +45,8 @@ export const emptyGit = (known = false) => ({
   diff: new Map(), // rel (file or folder, "" the whole) → [added, deleted] lines against HEAD
   counts: new Map(), // folder ("" the whole) → [new, modified, deleted]
   records: 0, // lines of git status, without the branch line
+  jj: false, // kumi: read from jj (jj.js); the branch then holds its bookmarks and `change`
+  pre: [], // kumi: the git arguments that reach the repo from here (jj's git repo; [] for git's own)
 });
 
 // git status --porcelain=v2 --branch: its headers don't follow the user's language (v1's
@@ -108,12 +110,19 @@ function fieldsOf(rec) {
 }
 function markChange(git, rel, { kind, xy, raw }) {
   const conflict = kind === "u" || /U/.test(xy) || xy === "AA" || xy === "DD";
-  const change = changeOf(xy, conflict), letter = letterOf(xy, conflict);
   if (xy === "??" && raw.endsWith("/")) git.untracked.add(rel);
+  mark(git, rel, letterOf(xy, conflict), changeOf(xy, conflict));
+}
+// kumi: one path's letter and change, on it and the folders above; jj-parse.js marks with it too.
+export function mark(git, rel, letter, change) {
   git.files.set(rel, git.files.has(rel) ? Math.max(git.files.get(rel), change) : change);
   up(rel, (d) => { const c = git.counts.get(d) ?? [0, 0, 0]; c[change]++; git.counts.set(d, c); });
   git.status.set(rel, stronger(git.status.get(rel), letter));
   up(rel, (d) => git.status.set(d, stronger(git.status.get(d), letter)));
+}
+// kumi: a file's +/− lines, on it, the folders above and the whole (jj-parse.js too).
+export function addLines(git, rel, add, del) {
+  for (const d of [rel, ...ancestors(rel), ""]) { const v = git.diff.get(d) ?? [0, 0]; git.diff.set(d, [v[0] + add, v[1] + del]); }
 }
 // Git lists a file it doesn't track and that is there as new, unless it lists the folder
 // above as a whole or leaves it out as ignored: then only the disk can tell.
@@ -157,7 +166,6 @@ export function parseNumstat(stdout, git) {
   for (const rec of stdout.split("\0")) {
     const m = /^(-|\d+)\t(-|\d+)\t(.+)$/s.exec(rec);
     if (!m || !m[3].startsWith(git.prefix)) continue;
-    const rel = m[3].slice(git.prefix.length), add = Number(m[1]) || 0, del = Number(m[2]) || 0;
-    for (const d of [rel, ...ancestors(rel), ""]) { const v = git.diff.get(d) ?? [0, 0]; git.diff.set(d, [v[0] + add, v[1] + del]); }
+    addLines(git, m[3].slice(git.prefix.length), Number(m[1]) || 0, Number(m[2]) || 0);
   }
 }

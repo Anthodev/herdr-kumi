@@ -64,8 +64,12 @@ export const gitMeta = (rel) => {
 // there is no repo. .git isn't ignored: a commit or `git add` refreshes, and outside a repo
 // a `git init` in the shown folder does. A tracked file an ignore rule matches isn't ignored
 // either (isIgnored), so its edits show at once. The 10s timer still catches what this misses.
+const JJ_OPERATION = /^\.jj\/repo\/op_heads\/heads\/[0-9a-f]+$/;
 export function unseen(rel, g, folders) {
   if (!rel || !g.known) return false;
+  // kumi: every jj read locks under .jj, and a snapshot writes there: only a new operation (a
+  // commit, a rebase, the snapshot itself) refreshes, or the panel's own reads would loop.
+  if (g.jj && (rel === ".jj" || rel.startsWith(".jj/"))) return !JJ_OPERATION.test(rel);
   const dir = dirOf(rel);
   if (!dir || folders.has(dir)) return false;
   if (!g.repo) return !rel.startsWith(".git/");
@@ -86,7 +90,7 @@ export function placeable(index, rel) {
 // may be a file, which the disk index holds: classify leaves that to recheck.
 export function unindexed(rel, fromGit, g, root, home) {
   if (!rel) return false;
-  if (rel.split("/").includes(".git")) return true;
+  if (rel.split("/").includes(".git") || rel === ".jj" || rel.startsWith(".jj/")) return true;
   return fromGit ? isIgnored(g, rel) : prunedAbove(root, rel, home) || rel.split("/").length > indexDepth(root, home);
 }
 
@@ -135,7 +139,7 @@ export function classify(paths, s) {
   for (const abs of paths) {
     const rel = relTo(root, abs) ?? relTo(real, abs);
     if (rel === null) { shown = true; continue; }
-    if (rel === ".git") drops++;
+    if (rel === ".git" || rel === ".jj") drops++;
     if (!shown && !unseen(rel, git, folders)) shown = true;
     // Either source may end up read from the other (ensureIndex): both rules are kept.
     const meta = gitMeta(rel);

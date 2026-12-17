@@ -23,7 +23,9 @@ const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.a
 const WINDOWS_GITS = () => ["C:\\Program Files\\Git\\cmd\\git.exe", `${home()}\\AppData\\Local\\Programs\\Git\\cmd\\git.exe`];
 const gits = new Map();
 // Runs git; rejects when no git starts (not installed, or the folder is gone).
-export async function runGit(args, root, on) {
+// kumi: `pre`: arguments before the command, which name the repo where git can't find it (jj.js).
+export async function runGit(rest, root, on, pre = []) {
+  const args = [...pre, ...rest];
   const key = on ?? "";
   const known = gits.get(key);
   if (known) return exec(known, [...READ, ...args], { cwd: root, on });
@@ -110,8 +112,8 @@ export async function readGit(root, on, base) {
 // Whether git ignores root: root is ignored or lies in an ignored folder, also when that
 // folder holds a tracked file (status lists the file then and doesn't name the folder). The
 // one test for it: readGit's rootIgnored and listFiles both use it. Null when git can't tell.
-export async function ignoresRoot(root, on) {
-  const r = await runGit(["check-ignore", "-q", "--no-index", "--", "./"], root, on).catch(() => null);
+export async function ignoresRoot(root, on, pre) {
+  const r = await runGit(["check-ignore", "-q", "--no-index", "--", "./"], root, on, pre).catch(() => null);
   if (r?.code === 0) return true;
   return r?.code === 1 ? false : null;
 }
@@ -121,15 +123,15 @@ export async function ignoresRoot(root, on) {
 // a repo, without git, or when git ignores root (it would list little or nothing there): the
 // caller reads the disk then. `paths` (relative to root): only those, and what is below them.
 // `ignored`: whether git ignores root, when the caller knows (readGit's rootIgnored).
-export async function listFiles(root, on, limit, paths, ignored) {
+export async function listFiles(root, on, limit, paths, ignored, pre) {
   let r, skip;
   const specs = paths ? paths.map((p) => `:(literal)${p}`) : ["."];
   // -s: tracked entries come as "<mode> <object> <stage>\t<path>" (a submodule's mode is
   // 160000, a folder), new ones as their bare path.
   try {
     [r, skip] = await Promise.all([
-      runGit(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "-s", "--abbrev=4", "--", ...specs], root, on),
-      paths || ignored !== undefined ? ignored : ignoresRoot(root, on),
+      runGit(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "-s", "--abbrev=4", "--", ...specs], root, on, pre),
+      paths || ignored !== undefined ? ignored : ignoresRoot(root, on, pre),
     ]);
   } catch { return null; }
   if (r.code !== 0 || skip) return null;
@@ -140,6 +142,8 @@ export async function listFiles(root, on, limit, paths, ignored) {
   const links = [];
   for (const rec of r.stdout.split("\0")) {
     const staged = /^(\d{6}) [0-9a-f]+ \d\t(.*)$/s.exec(rec), entry = staged ? staged[2] : rec;
+    // kumi: jj's own folder, which only a colocated repo ignores.
+    if (entry === ".jj" || entry.startsWith(".jj/")) continue;
     if (staged?.[1] === "160000") { addDir(entry); continue; }
     if (staged?.[1] === "120000" && !files.has(entry)) links.push(entry);
     // An untracked repo inside this one comes as a whole folder ("nested/").

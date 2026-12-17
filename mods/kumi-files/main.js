@@ -1,4 +1,6 @@
 // From Herdr Roundup's roundup-files 0.12.0; see licenses/.
+// kumi: in a Jujutsu repo the state comes from jj (jj.js): the bookmarks and change id of `@`
+// on the branch row, each path's status against its parent.
 // kumi-files: the side panel's file browser. The focused pane's folder as a tree with
 // Symbols icons and git state (each path's status, folders' counts, +/− lines, a branch
 // row), a switch between all files and the changed ones, search across folders not yet
@@ -18,7 +20,9 @@ import { newPace, due, changed as changeDue, started, ended } from "./pace.js";
 import { iconFor } from "./icon.js";
 import { listDir, buildIndex, diskSearch, kinds, prunedName, realPath, homeOf } from "./disk.js";
 import { INDEX_PATHS } from "./disk-rules.js";
-import { readGit, listFiles, emptyGit, NEW, MODIFIED, DELETED } from "./git.js";
+import { listFiles, emptyGit, NEW, MODIFIED, DELETED } from "./git.js";
+// kumi: the working copy's state from jj in a jj workspace, else from git.
+import { readVcs } from "./jj.js";
 import { openExternal, revealExternal, copy, sendToAgent } from "./actions.js";
 import { dirOf, baseOf, ancestors, join } from "./tree.js";
 import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
@@ -222,15 +226,15 @@ export default class Files extends View {
             if (this.current(ctx)) { this.folders.delete(path); this.entries.delete(path); }
             return false;
           }))),
-          readGit(ctx.root, ctx.on, ctx.base),
+          readVcs(ctx.root, ctx.on, ctx.base),
         ]);
         if (!this.current(ctx)) return;
         // Where the repo is: rev-parse runs once per folder shown (readGit's `base`).
         // Not after a failed status: the next read asks rev-parse again, rather than status twice.
-        if (ctx.drops === drops) ctx.base = git.repo && !git.failed ? { top: git.top, prefix: git.prefix } : null;
+        if (ctx.drops === drops) ctx.base = git.repo && !git.failed ? { jj: git.jj, top: git.top, prefix: git.prefix, pre: git.pre } : null;
         const limited = more.some(Boolean), prev = this.git;
         this.git = git; this.limited = limited; this.error = null;
-        if (git.known && (!prev.known || prev.repo !== git.repo || prev.rootIgnored !== git.rootIgnored)) this.regit(cx);
+        if (git.known && (!prev.known || prev.repo !== git.repo || prev.jj !== git.jj || prev.rootIgnored !== git.rootIgnored)) this.regit(cx);
         this.watch(cx);
       } catch (e) { if (this.current(ctx)) { this.error = message(e); this.git = emptyGit(true); this.entries = new Map(); } }
       finally {
@@ -350,7 +354,7 @@ export default class Files extends View {
     let files = [], dirs = [];
     try {
       if (index.from === "git") {
-        const r = await listFiles(ctx.root, ctx.on, INDEX_PATHS, rels);
+        const r = await listFiles(ctx.root, ctx.on, INDEX_PATHS, rels, undefined, this.git.pre);
         if (!r || !r.full) return "stale";
         files = [...r.files]; dirs = [...r.dirs];
       } else {
@@ -460,7 +464,7 @@ export default class Files extends View {
   // kumi: ensureIndex()'s build, as a method (the complexity limit).
   async readIndex(ctx, job, source) {
     const g = this.git, ignored = g.known && g.repo ? g.rootIgnored : undefined;
-    const files = () => (g.known && (!g.repo || g.rootIgnored) ? null : listFiles(ctx.root, ctx.on, INDEX_PATHS, undefined, ignored));
+    const files = () => (g.known && (!g.repo || g.rootIgnored) ? null : listFiles(ctx.root, ctx.on, INDEX_PATHS, undefined, ignored, g.pre));
     let fromGit = source === "git" ? await files() : null, built = /** @type {any} */ (fromGit);
     if (!built) {
       try { built = await buildIndex(ctx.root, ctx.on); }
@@ -855,10 +859,13 @@ export default class Files extends View {
     const parts = [MODIFIED, NEW, DELETED].filter((i) => c[i] > 0);
     const legend = 26 * parts.length, room = Math.max(40, this.width - 2 * z.pad - legend - parts.length);
     const num = (text) => div().flex_none().font_family(mono).text_size(z.mono).text_color(t.muted).child(text);
+    const barHeight = z.compact ? 8 : 10;
     return box
       .child(h_flex().gap(6).items_center()
         .child(svg(ICON("branch")).size(12).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().font_family(mono).text_size(z.mono).font_medium().child(b?.detached ? "HEAD (detached)" : b?.head ?? "…"))
+        // kumi: in a jj repo, the change id of `@` after its bookmarks.
+        .when(Boolean(b?.change), (el) => el.child(num(b.change)))
         .when(Boolean(b?.ahead), (el) => el.child(num(`↑${b.ahead}`)))
         .when(Boolean(b?.behind), (el) => el.child(num(`↓${b.behind}`)))
         .when(Boolean(b?.gone), (el) => el.child(label("upstream gone", t.dim, z.label - 1)))
@@ -866,7 +873,7 @@ export default class Files extends View {
         .when(!total, (el) => el.child(label("clean", t.dim, z.label - 1)))
         .children(this.delta(t, lines, z.mono)))
       .child(total
-        ? h_flex().h(z.compact ? 8 : 10).gap(1).items_center()
+        ? h_flex().h(barHeight).gap(1).items_center()
           .children(parts.map((i) => div().h(4).w(Math.max(3, (room * c[i]) / total)).bg(colors[i])))
           .child(div().flex_1())
           .children(parts.map((i) => div().flex_none().w(24).text_right().font_family(mono).text_size(z.label - 0.5).text_color(colors[i]).child(String(c[i]))))
