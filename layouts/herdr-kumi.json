@@ -107,7 +107,11 @@
           "panel": {
             "background": "background",
             "corners": null,
-            "padding": 0
+            "padding": 0,
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
           },
           "work-body": {
             "padding": 4
@@ -163,7 +167,11 @@
           "panel": {
             "background": "background",
             "corners": null,
-            "padding": 0
+            "padding": 0,
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
           },
           "work-body": {
             "padding": 8
@@ -219,7 +227,11 @@
           "panel": {
             "background": "background",
             "corners": null,
-            "padding": 0
+            "padding": 0,
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
           },
           "work-body": {
             "padding": 12
@@ -485,7 +497,7 @@
                           "id": "files",
                           "type": "block",
                           "content": {
-                            "mod": "roundup-files"
+                            "mod": "kumi-files"
                           }
                         },
                         {

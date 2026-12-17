@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Files",
+  "focusable": true,
+  "cloned_from": {
+    "name": "roundup-files",
+    "version": "0.12.0"
+  }
+}

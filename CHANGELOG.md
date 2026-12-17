@@ -10,6 +10,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 - Sub-agents an agent runs as child processes, without a terminal (pi delegation packages such as pi-jar), appear under it in the spaces and agents lists. Linux only.
 - Claude Code's and omp's sub-agents, which run inside their parent's process, appear under it too, read from their transcripts.
 
+### Changed
+
+- The Files panel is now Kumi's own mod, `kumi-files`, cloned from Herdr Roundup's `roundup-files` 0.12.0. It draws the EVA look and follows the density option. `roundup-preview` stays a companion mod.
+
 ### Fixed
 
 - An omp agent's session title is found without `--session` on its command line: omp names its sessions folder after the path from the home folder.
