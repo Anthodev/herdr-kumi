@@ -1377,18 +1377,18 @@ export default class Spaces extends View {
   }
 
   // kumi: what follows a space's name. Inline (the default): a repo's branch and changes, else its
-  // folder unless the name says it. Below (the `git_line` option): the folder beside the name, the
-  // branch and changes on a line under it.
+  // folder unless the name says it; a repo's folder instead with `inline_place` on folder. Below (the
+  // `git_line` option): the folder beside the name, the branch and changes on a line under it.
   /** @param {any} t @param {import("gpui-kit").Color} ink */
   placeLines({ w, g, tree, at }, t, ink) {
     const s = sizes();
     const folderEl = (/** @type {string} */ text) => div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_start()
       .font_family(monoFont()).text_size(s.mono).text_color(ink).child(text);
     const gitEl = g ? this.gitLine(g, tree, w.name, t, w.id, ink) : null;
-    if (layoutOptions().git_line === "below") {
-      const shown = at && tilde(at) !== w.name ? tilde(at) : null;
-      return { beside: shown ? folderEl(shown) : null, under: gitEl };
-    }
+    const opts = layoutOptions();
+    const shown = at && tilde(at) !== w.name ? tilde(at) : null;
+    if (opts.git_line === "below") return { beside: shown ? folderEl(shown) : null, under: gitEl };
+    if (g && opts.inline_place === "folder") return { beside: shown ? folderEl(shown) : null, under: null };
     if (g) return { beside: gitEl, under: null };
     const folder = at && base(at) !== w.name && tilde(at) !== w.name ? tilde(at) : null;
     return { beside: folder ? folderEl(folder) : null, under: null };

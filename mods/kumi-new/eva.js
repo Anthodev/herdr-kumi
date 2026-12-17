@@ -35,13 +35,18 @@ export function openLayoutPanel() {
   const s = sizes();
   const line = s.row - 2;
   const card = s.row + 16 + 5 + s.label + 14;
+  // The Catppuccin accent and the Glass opacity show only with their theme; their room is kept, a
+  // theme can be picked while the panel is open.
   const theme = 16 + line + 4 + card + 4 + line + 4 + 16 + 4 + line + 4 + card + 4 + line;
   const glassOpacity = window()?.platform === "linux" ? 2 * line + 4 : 0;
   const density = 16 + 2 * line + 4;
-  const options = 16 + 5 * line + 4 * 4; // the layout's five other options
+  const options = 16 + 4 * line + 3 * 4; // the layout's four other options
+  // Its two options; Beside name hides while the git line is below, its room kept should it come
+  // back while the panel is open.
+  const git = 16 + 2 * line + 4;
   const panels = 16 + line;
   // One term per section of LayoutPanel.render(), head and foot included: a new section adds one here.
-  const height = s.sec + theme + glassOpacity + density + options + panels + s.row + 2 + 20;
+  const height = s.sec + theme + glassOpacity + density + options + git + panels + s.row + 2 + 20;
   openOverlay({ mod: "kumi-side", kind: "popup", frame: "none", width: s.compact ? 300 : 332, height,
     at: { x: 6, y: s.top + 4 }, props: { menu: "layout" } });
 }

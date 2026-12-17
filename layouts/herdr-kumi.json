@@ -329,6 +329,22 @@
           "label": "Below"
         }
       ]
+    },
+    "inline_place": {
+      "kind": "choice",
+      "label": "Beside name",
+      "description": "With the Git line inline: what follows a repo space's name, its branch or bookmark and changes, or its folder.",
+      "default": "branch",
+      "choices": [
+        {
+          "value": "branch",
+          "label": "Branch"
+        },
+        {
+          "value": "folder",
+          "label": "Folder"
+        }
+      ]
     }
   },
   "type": "row",

@@ -45,11 +45,23 @@ const OPTIONS = [
   { key: "sidebar_button", label: "Sidebar button", jp: "収納", choices: [["rail", "Rail"], ["hide", "Hide"]] },
   { key: "space_marks", label: "Space marks", jp: "標識", choices: [["color", "Color"], ["letter", "Letter"]] },
   { key: "helpers", label: "Helpers", jp: "補助", choices: [["show", "Show"], ["folded", "Folded"]] },
-  { key: "git_line", label: "Git line", jp: "分岐", choices: [["inline", "Inline"], ["below", "Below"]] },
 ];
+// The Git section: where a space's branch goes.
+const GIT_OPTIONS = [
+  { key: "git_line", label: "Git line", jp: "分岐", choices: [["inline", "Inline"], ["below", "Below"]] },
+  // Only while the git line is inline: below, the folder and the branch both show.
+  { key: "inline_place", label: "Beside name", jp: "併記", choices: [["branch", "Branch"], ["folder", "Folder"]],
+    shown: () => layoutOptions().git_line !== "below" },
+];
+/** @param {any[]} list */
+const declaredOptions = list => {
+  const declared = /** @type {{ options?: Record<string, unknown> }} */ (layout() ?? {}).options ?? {};
+  return list.filter(o => o.key in declared && (!o.shown || o.shown()));
+};
 
 const settingsPath = () => `${appHome()}/settings.json`;
 const isCatppuccin = name => name === CATPPUCCIN || name === CATPPUCCIN_BASE;
+const isGlass = name => GLASS.some(entry => entry.theme === name);
 
 /** The chosen Catppuccin accent (shared `kumi.accent`), lavender by default. */
 export function currentAccent() {
@@ -317,7 +329,7 @@ export class LayoutPanel {
       div().id(`accent-${name}`).flex_1().h(16).bg(/** @type {Color} */ (c)).border(1)
         .border_color(name === accent ? t.foreground : veil(t.foreground, "00"))
         .tooltip(name).cursor_pointer().on_click((_e, cx) => this.accent(name, cx))));
-    return v_flex().flex_none().gap(4).when(!isCatppuccin(v.current), el => el.opacity(0.45))
+    return v_flex().flex_none().gap(4)
       .child(this.row(v, "Accent", "強調", label(accent, t.dim, s.label)))
       .child(swatches);
   }
@@ -329,10 +341,10 @@ export class LayoutPanel {
     const note = div().flex_1().min_w(0).text_size(s.mono - 1).text_color(t.dim)
       .child(v.mac ? "Desktop shows through, blurred" : "Blur depends on your compositor");
     return v_flex().flex_none().gap(4)
-      .child(this.row(v, "Glass", "硝子", label("for macOS", t.dim, s.label - 1)))
+      .child(this.row(v, "Glass", "硝子", null))
       .child(h_flex().flex_none().gap(6).items_center()
         .children(GLASS.map(entry => this.card(v, entry))).child(note))
-      .when(v.linux, el => el.child(this.glassOpacityRow(v)));
+      .when(v.linux && isGlass(v.current), el => el.child(this.glassOpacityRow(v)));
   }
 
   glassOpacityRow(v) {
@@ -360,7 +372,8 @@ export class LayoutPanel {
     return this.section(v)
       .child(this.row(v, "Theme", "配色", null))
       .child(h_flex().flex_none().gap(6).children(THEMES.map(entry => this.card(v, entry))))
-      .child(this.accentRow(v))
+      // kumi: a theme's own settings show only while it is chosen.
+      .when(isCatppuccin(v.current), el => el.child(this.accentRow(v)))
       .child(this.glassRow(v))
       .child(h_flex().id("layout-follow").flex_none().w_full().cursor_pointer().tooltip("Light by day, your dark theme by night")
         .on_click((_e, cx) => this.follow(cx)).child(div().flex_1().child(this.row(v, "Follow system", "自動", followRight))));
@@ -384,8 +397,13 @@ export class LayoutPanel {
   }
 
   optionSection(v) {
-    const declared = /** @type {{ options?: Record<string, unknown> }} */ (layout() ?? {}).options ?? {};
-    return this.section(v).children(OPTIONS.filter(o => o.key in declared).map(o => this.optionRow(v, o)));
+    return this.section(v).children(declaredOptions(OPTIONS).map(o => this.optionRow(v, o)));
+  }
+
+  gitSection(v) {
+    const rows = declaredOptions(GIT_OPTIONS);
+    if (rows.length === 0) return null;
+    return this.section(v).children(rows.map(o => this.optionRow(v, o)));
   }
 
   // kumi: one quiet Panels line — how many panels are shown and how many externals added,
@@ -434,9 +452,11 @@ export class LayoutPanel {
       t, s, linux, mac: platform === "macos", opacity: linux ? glassOpacity(shared(GLASS_OPACITY)) : null, follow: this.appearance === null,
       current: String(st.theme ?? ""), day: String(st.theme_light ?? ""), night: String(st.theme_dark ?? ""),
     };
+    const git = this.gitSection(v);
     return v_flex().id("kumi-layout").size_full().bg(t.popover).border(1).border_color(t.raised)
       .text_size(s.text).text_color(t.foreground).overflow_y_scrollbar()
       .child(this.head(v)).child(this.themeSection(v)).child(this.densitySection(v))
-      .child(this.optionSection(v)).child(this.panelsSection(v)).child(this.foot(v));
+      .child(this.optionSection(v)).when(Boolean(git), el => el.child(git))
+      .child(this.panelsSection(v)).child(this.foot(v));
   }
 }
