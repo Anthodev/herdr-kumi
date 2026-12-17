@@ -57,7 +57,7 @@ the window, with quotas and machine stats on the bottom edge.
 
 ## Built from
 
-[`layouts/herdr-kumi.json`](layouts/herdr-kumi.json) is the source. The root row contains
+[`layouts/herdr-kumi.json`](layouts/herdr-kumi.json) is the base (the Glass base is generated from it). The installed layouts are real files generated from the bases linked at `kumi/base/` — never edit them directly; `./link.sh` migrates an old layout link once (backup under `~/.config/herdr-app-backups/<date>-kumi-layouts/`) and `./link.sh --repair-layouts` rewrites them from the base if Kumi falls back to `main`. The root row contains
 `sidebar` and `work` columns. The `work-body` holds the sheet and `panel`;
 `panel-body` is a stack that starts on `files`. The main block shows the
 active tab. Below it, `status-row` draws the meters, not the collectors.
@@ -78,7 +78,12 @@ Panel buttons call `layout.select` on `panel-body`, then `layout.show` or
 
 Read colors from Herdr's `theme()` and density from
 [`lib/eva.js`](lib/eva.js). This helper is copied locally to each consuming
-mod. The Layout panel writes settings and generates the Catppuccin theme
+mod; [`lib/panel-settings.js`](lib/panel-settings.js) likewise (edit the
+`lib/` source, then run `sh scripts/sync-panels.sh`). Lucide's icons are vendored in
+`icons/lucide/` (one svg each and `index.json`, their names and tags) by
+`node scripts/vendor-lucide.mjs` from a pinned `lucide-static`, and `./link.sh` links
+`icons/` at `kumi/icons`; a panel's chosen icon is stored as `kumi/icons/lucide/<name>.svg`.
+The Layout panel writes settings and generates the Catppuccin theme
 from the chosen accent. The Glass variant is generated from the source
 layout. Upstream mods and their versions are listed in
 [Requirements](README.md#requirements).
@@ -102,6 +107,18 @@ not by the layout's tab bar.
   `lib/eva.js`, not the per-mod copies.
 - The Layout panel reads `VERSION` through the `kumi-version` link installed
   by `./link.sh`. Rerun the linker after updating an existing checkout.
+- Panel choices live in shared `kumi.panelSettings` (shared by both variants); the tab bar
+  turns them into buttons only for blocks present in the layout, and kumi-tabs regenerates
+  managed installed layouts from the bases to add checked externals. With unmanaged layouts
+  (a link or a foreign file), no external block appears and no button shows for it.
+  Verify a rebuild with `sh scripts/sync-panels.sh --check` after editing `lib/panel-settings.js`.
+- `icons/lucide/` is generated: never edit it by hand. To change Lucide's release, set the
+  version and integrity at the top of `scripts/vendor-lucide.mjs`, run
+  `node scripts/vendor-lucide.mjs` (it downloads, checks and only reads the package), then
+  `node scripts/vendor-lucide.mjs --check`, which also runs offline in the checks.
+- The icon grid is a virtual list: its rows take no click handler, so a pick is the list's
+  `on_item_click` row plus the column of the press, and the search field gets the keyboard
+  only once it is drawn.
 - Hot reload does not follow edits through a mod symlink. After changing a
   linked mod, touch the symlink with `touch -h` before checking it in Herdr.
 - A gallery preview should be captured from demo data, not a live workspace.
@@ -119,6 +136,16 @@ not by the layout's tab bar.
   hover. Theme and density changes keep sidebar, tab bar, headers and status
   bar in step. Test Glass on macOS and the Glass opacity control on Linux,
   including switching appearance and returning to Default.
+- From Layout settings' Panels line, **Manage…** opens the Panels dialog (Escape or a click
+  beside it closes it); toggling and reordering there are reflected in the tab bar's
+  buttons and order; a checked external mod gets its button once the generated layout
+  carries its block, an unchecked shown panel closes without its per-space choice being
+  forgotten, and Search's shortcut still opens search with its button hidden. Clicking the
+  icon of a checked panel, Kumi's own or an added external, opens a search field, focused,
+  over a grid that scrolls inside the dialog: its default, its mod's SVGs, Kumi's and
+  Lucide's; typing filters every group by
+  name and Lucide tags (“git”), Escape clears the search, then closes the grid, then the
+  dialog, and a picked icon shows on its tab-bar button.
 - Run the [generated-file checks and tests](README.md#development), check
   each mod with `herdr-app check`, and verify `herdr-app status` reports
   `herdr-kumi` with no errors. Check the rendered zones in a screenshot.
@@ -129,8 +156,11 @@ The repository is [`Anthodev/herdr-kumi`](https://github.com/Anthodev/herdr-kumi
 the layout's switch name in Herdr is `herdr-kumi`.
 
 Read Herdr App's `AGENTS.md` and the [installation instructions](README.md#install).
-Keep the checkout in place and run `./link.sh`. It links Kumi into
-`${HERDR_APP_HOME:-$HOME/.config/herdr-app}` without replacing existing files.
+Keep the checkout in place and run `./link.sh`. It links Kumi's mods, themes and icons into
+`${HERDR_APP_HOME:-$HOME/.config/herdr-app}` and generates the installed layouts as real
+files from the bases (migrating an old layout link with a backup on first run), without
+replacing foreign existing files. If Kumi does not appear afterwards, run
+`./link.sh --repair-layouts`.
 
 Show the user any missing companion mods reported by the script. Suggest them
 by upstream project, say what each proposed mod runs or accesses, and ask before

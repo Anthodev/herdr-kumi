@@ -294,7 +294,8 @@ export default class Sessions extends View {
   }
 
   close() {
-    closeOverlay(props()?.overlay);
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
   }
 
   // how: "tab", "right", "fork" (a new tab branching from the session) or "copy".

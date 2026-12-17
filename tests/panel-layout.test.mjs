@@ -1,0 +1,309 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  composePanelLayout, InvalidPanelLayout, LayoutWriteConflict, reconcile,
+} from "../mods/kumi-tabs/panel-layout.js";
+
+const home = "/app";
+const variant = "herdr-kumi";
+const glass = "herdr-kumi-glass";
+const layout = (v = variant) => `${home}/layouts/${v}.json`;
+const marker = (v = variant) => `${home}/kumi/managed/${v}.json`;
+const last = (v = variant) => `${home}/kumi/managed/${v}.last.json`;
+const source = (v = variant) => `/repo/layouts/${v}.json`;
+const baseLink = (v = variant) => `${home}/kumi/base/${v}.json`;
+const modDir = `${home}/mods`;
+
+function baseTree(active = "files") {
+  return {
+    id: "root", type: "row", custom: { opacity: 0.8 }, children: [{
+      id: "column", type: "column", children: [{
+        id: "panel-body", type: "stack", active, hidden: false,
+        children: [{ id: "files", type: "block", content: { mod: "kumi-files", props: { x: 1 } } }],
+      }],
+    }],
+  };
+}
+
+const base = JSON.stringify(baseTree(), null, "\t") + "\n";
+const body = tree => tree.children[0].children[0];
+const external = name => ({ id: `ext-${name}`, type: "block", hidden: true, content: { mod: name } });
+const settings = (...ids) => ({ v: 1, items: ids.map(id => ({ id, enabled: true })) });
+const catalog = [{ name: "one", eligible: true }, { name: "two", eligible: true }, { name: "bad", eligible: false }];
+const enabled = settings("ext-one");
+
+test("no retained external leaves the original bytes, including whitespace and builtins", () => {
+  const withWhitespace = " \n" + base + "\n";
+  const raw = settings("ext-bad", "ext-gone");
+  raw.items.push({ id: "files", enabled: false }, { id: "ext-one", enabled: false });
+  assert.equal(composePanelLayout(withWhitespace, raw, catalog), withWhitespace);
+});
+
+test("appends only eligible installed externals, in settings order, with hidden:true", () => {
+  const actual = composePanelLayout(base, settings("ext-two", "ext-gone", "ext-bad", "ext-one"), catalog);
+  const expected = baseTree();
+  body(expected).children.push(external("two"), external("one"));
+  assert.equal(actual, JSON.stringify(expected, null, "\t") + "\n");
+  assert.equal(composePanelLayout(base, settings("ext-two", "ext-gone", "ext-bad", "ext-one"), catalog), actual);
+});
+
+test("repairs an invalid base active even if it matches a newly appended child", () => {
+  const actual = composePanelLayout(JSON.stringify(baseTree("ext-one")), enabled, catalog);
+  assert.equal(body(JSON.parse(actual)).active, "files");
+  assert.equal(actual.endsWith("\n"), false);
+  assert.match(actual, /^\{\n  "id"/);
+});
+
+test("invalid JSON and an absent or malformed stack are typed errors even with no externals", () => {
+  for (const invalid of ["{", "null", '{"children":[]}', '{"id":"panel-body","type":"stack"}']) {
+    assert.throws(() => composePanelLayout(invalid, null, catalog), InvalidPanelLayout);
+  }
+});
+
+function fixture(...variants) {
+  const files = new Map([
+    [`${modDir}/one/mod.json`, '{"title":"One","place":"none"}'],
+    [`${modDir}/one/main.js`, 'export default class {}'],
+  ]);
+  const writes = [];
+  const reads = [];
+  const io = {
+    readDir: async dir => [...new Set([...files.keys()]
+      .filter(path => path.startsWith(dir + "/"))
+      .map(path => path.slice(dir.length + 1).split("/")[0]))],
+    readText: async path => {
+      reads.push(path);
+      return files.get(path) ?? null;
+    },
+    writeText: async (path, text, expected) => {
+      writes.push({ path, text, expected });
+      if ((files.get(path) ?? null) !== expected) throw new LayoutWriteConflict();
+      files.set(path, text);
+    },
+  };
+  for (const v of variants) {
+    files.set(marker(v), JSON.stringify({
+      v: 1, layout: `layouts/${v}.json`, base: `kumi/base/${v}.json`, source: source(v),
+    }));
+    files.set(source(v), base);
+    files.set(layout(v), base);
+    files.set(last(v), base);
+  }
+  return { files, writes, reads, io };
+}
+
+const pass = (f, settingsRaw = enabled) => reconcile(f.io, { appHome: home, settingsRaw });
+const statuses = results => Object.fromEntries(results.map(({ variant, status }) => [variant, status]));
+
+test("regenerates both managed variants, then does not write again for the same input", async () => {
+  const f = fixture(variant, glass);
+  f.files.set(source(glass), base.replace("0.8", "0.5"));
+  assert.deepEqual(statuses(await pass(f)), { [variant]: "written", [glass]: "written" });
+  for (const v of [variant, glass]) {
+    const expected = composePanelLayout(f.files.get(source(v)), enabled, catalog);
+    assert.equal(f.files.get(layout(v)), expected);
+    assert.equal(f.files.get(last(v)), expected);
+    assert.equal(f.writes.find(write => write.path === layout(v)).expected, base);
+    assert.equal(f.writes.find(write => write.path === last(v)).expected, base);
+  }
+  f.writes.length = 0;
+  assert.deepEqual(statuses(await pass(f)), { [variant]: "unchanged", [glass]: "unchanged" });
+  assert.deepEqual(f.writes, []);
+});
+
+test("uses the linked base when the source path is unavailable", async () => {
+  const f = fixture(variant);
+  f.files.delete(source());
+  f.files.set(baseLink(), base.replace("0.8", "0.4"));
+  assert.equal(statuses(await pass(f))[variant], "written");
+  assert.equal(JSON.parse(f.files.get(layout())).custom.opacity, 0.4);
+});
+
+test("no marker or an invalid marker leaves an installed layout and the catalog untouched", async () => {
+  const f = fixture();
+  f.files.set(layout(), base);
+  f.files.set(marker(glass), '{"v":1,"layout":"layouts/herdr-kumi-glass.json","base":"../../elsewhere"}');
+  const results = await reconcile({ ...f.io, readDir: () => assert.fail("catalog read") }, {
+    appHome: home, settingsRaw: enabled,
+  });
+  assert.deepEqual(statuses(results), { [variant]: "unmanaged", [glass]: "unmanaged" });
+  assert.deepEqual(f.reads, [marker(), marker(glass)]);
+  assert.deepEqual(f.writes, []);
+});
+
+test("malformed bases keep the last valid install without any write", async () => {
+  const f = fixture(variant);
+  for (const broken of [
+    "{broken",
+    '{"id":"panel-body","type":"stack","children":[null]}',
+    '{"id":"panel-body","type":"stack","children":[{"type":"mystery"}]}',
+    '{"id":"panel-body","type":"stack","children":[{"id":42,"type":"block"}]}',
+    '{"id":"panel-body","type":"stack","children":[{"id":"panel-body","type":"block"}]}',
+    '{"id":"panel-body","type":"stack","children":[{"type":"row","children":{}}]}',
+    '{"id":"panel-body","type":"stack","children":[{"type":"column"}]}',
+  ]) {
+    f.files.set(source(), broken);
+    assert.equal(statuses(await pass(f))[variant], "invalid-base", broken);
+    assert.equal(f.files.get(layout()), base);
+    assert.deepEqual(f.writes, []);
+  }
+});
+
+test("a failed mods listing leaves generated panels intact; a confirmed empty listing removes them", async () => {
+  const f = fixture(variant);
+  await pass(f);
+  const old = f.files.get(layout());
+  const readDir = f.io.readDir;
+  f.writes.length = 0;
+  f.io.readDir = async dir => {
+    if (dir === modDir) throw new Error("temporarily unreadable");
+    return readDir(dir);
+  };
+  await assert.rejects(reconcile(f.io, {
+    appHome: home, settingsRaw: enabled, onCatalog: () => assert.fail("published a partial catalog"),
+  }), /temporarily unreadable/);
+  assert.deepEqual(f.writes, []);
+  assert.equal(f.files.get(layout()), old);
+  f.io.readDir = async () => [];
+  assert.equal(statuses(await pass(f))[variant], "written");
+  assert.equal(f.files.get(layout()), base);
+});
+
+test("a competing writer cannot erase an intent before the interrupted layout is recorded", async () => {
+  const f = fixture(variant);
+  const secondRuntime = await import("../mods/kumi-tabs/panel-layout.js?second-runtime");
+  const alternate = base.replace("0.8", "0.5");
+  const write = f.io.writeText;
+  let letFirstWrite;
+  let firstReady;
+  let letSecondWrite;
+  let secondReady;
+  const firstGate = new Promise(resolve => { letFirstWrite = resolve; });
+  const firstPaused = new Promise(resolve => { firstReady = resolve; });
+  const secondGate = new Promise(resolve => { letSecondWrite = resolve; });
+  const secondPaused = new Promise(resolve => { secondReady = resolve; });
+  f.io.writeText = async (path, text, expected) => {
+    if (path === layout()) {
+      firstReady();
+      await firstGate;
+    }
+    if (path === last()) throw new Error("first writer interrupted");
+    return write(path, text, expected);
+  };
+  const first = assert.rejects(pass(f), /first writer interrupted/);
+  await firstPaused;
+  f.files.set(source(), alternate);
+  const competingIO = { ...f.io, writeText: async (path, text, expected) => {
+    if (path === layout()) {
+      secondReady();
+      await secondGate;
+    }
+    try {
+      return await write(path, text, expected);
+    } catch (error) {
+      if (error instanceof LayoutWriteConflict) throw new secondRuntime.LayoutWriteConflict();
+      throw error;
+    }
+  } };
+  const second = secondRuntime.reconcile(competingIO, { appHome: home, settingsRaw: null });
+  await secondPaused;
+  letFirstWrite();
+  await first;
+  letSecondWrite();
+  assert.equal(statuses(await second)[variant], "written");
+  assert.equal(f.files.get(layout()), alternate);
+  assert.equal(f.files.get(last()), alternate);
+});
+
+test("a missing or edited installed file is foreign, even if the edit matches the desired text", async () => {
+  const f = fixture(variant, glass);
+  f.files.delete(layout());
+  f.files.set(layout(glass), composePanelLayout(base, enabled, catalog));
+  assert.deepEqual(statuses(await pass(f)), { [variant]: "foreign", [glass]: "foreign" });
+  assert.deepEqual(f.writes, []);
+});
+
+test("a layout CAS conflict retries from a fresh read and never overwrites a concurrent manual edit", async () => {
+  const f = fixture(variant);
+  const write = f.io.writeText;
+  const manual = base.replace("0.8", "0.1");
+  f.io.writeText = async (path, text, expected) => {
+    if (path === layout()) f.files.set(path, manual);
+    return write(path, text, expected);
+  };
+  assert.equal(statuses(await pass(f))[variant], "foreign");
+  assert.equal(f.files.get(layout()), manual);
+  assert.equal(f.files.get(last()), base);
+  assert.equal(f.reads.filter(path => path === layout()).length, 2);
+});
+
+test("conflicts that leave an intact install get at most three write attempts", async () => {
+  const f = fixture(variant);
+  const write = f.io.writeText;
+  let attempts = 0;
+  f.io.writeText = async (path, text, expected) => {
+    if (path === layout()) {
+      attempts += 1;
+      throw new LayoutWriteConflict();
+    }
+    return write(path, text, expected);
+  };
+  await assert.rejects(pass(f), LayoutWriteConflict);
+  assert.equal(attempts, 3);
+  assert.equal(f.files.get(layout()), base);
+});
+
+test("recovers a .last CAS conflict without writing the installed layout twice", async () => {
+  const f = fixture(variant);
+  const write = f.io.writeText;
+  let failed = false;
+  f.io.writeText = async (path, text, expected) => {
+    if (path === last() && !failed) {
+      failed = true;
+      throw new LayoutWriteConflict();
+    }
+    return write(path, text, expected);
+  };
+  await pass(f);
+  assert.equal(f.files.get(last()), f.files.get(layout()));
+  assert.equal(f.writes.filter(write => write.path === layout()).length, 1);
+});
+
+test("a fresh pass recovers a failed .last write, even if the desired composition changed", async () => {
+  const f = fixture(variant);
+  const write = f.io.writeText;
+  f.io.writeText = async (path, text, expected) => {
+    if (path === last()) throw new Error("temporary I/O failure");
+    return write(path, text, expected);
+  };
+  await assert.rejects(pass(f), /temporary I\/O failure/);
+  const installed = f.files.get(layout());
+  assert.equal(installed, composePanelLayout(base, enabled, catalog));
+  assert.equal(f.files.get(last()), base);
+  f.io = { ...f.io, writeText: write };
+  assert.equal(statuses(await pass(f, null))[variant], "written");
+  assert.equal(f.files.get(layout()), base);
+  assert.equal(f.files.get(last()), base);
+  f.writes.length = 0;
+  assert.equal(statuses(await pass(f, null))[variant], "unchanged");
+  assert.deepEqual(f.writes, []);
+});
+
+test("an edit before recovery is foreign and a removed mod drops its generated block", async () => {
+  const f = fixture(variant, glass);
+  const write = f.io.writeText;
+  f.io.writeText = async (path, text, expected) => {
+    if (path === last(glass)) throw new Error("unavailable");
+    return write(path, text, expected);
+  };
+  await assert.rejects(pass(f), /unavailable/);
+  const manual = f.files.get(layout(glass)).replace("0.8", "0.9");
+  f.files.set(layout(glass), manual);
+  f.files.delete(`${modDir}/one/mod.json`);
+  f.files.delete(`${modDir}/one/main.js`);
+  f.io.writeText = write;
+  assert.deepEqual(statuses(await pass(f)), { [variant]: "written", [glass]: "foreign" });
+  assert.equal(f.files.get(layout()), base);
+  assert.equal(f.files.get(layout(glass)), manual);
+});

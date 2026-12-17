@@ -8,6 +8,7 @@ import { checking, layout, nextCommand, openOverlay, props, run, shared, spaces,
 import * as alias from "./alias.js";
 import { SidebarMenu, icon } from "./menus.js";
 import { LayoutPanel } from "./layout-panel.js";
+import { PanelsPanel } from "./panels-panel.js";
 import { kanji, kanjiOn, label, monoFont, openLayoutPanel, sizes } from "./eva.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
@@ -19,6 +20,8 @@ export default class SheetSide extends View {
   init(_props, cx) {
     const options = props();
     if (options?.menu === "layout") { this.panel = new LayoutPanel(cx); return; }
+    // kumi: the Panels dialog, opened as an overlay from the Layout panel's Panels line.
+    if (options?.panels) { this.panels = new PanelsPanel(cx); return; }
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
     // kumi: `top` or `foot`; any other part draws nothing.
     this.part = options?.part ?? "top";
@@ -96,6 +99,7 @@ export default class SheetSide extends View {
   render() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     if (this.panel) return this.panel.render(t);
+    if (this.panels) return this.panels.render(t);
     if (this.menu) return this.menu.render(t);
     const root = layout();
     const node = findNode(root, SIDEBAR.id);

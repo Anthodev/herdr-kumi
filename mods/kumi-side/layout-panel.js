@@ -6,8 +6,9 @@
 // accent), then runs app.theme, which records the choice in the layout's root `theme`.
 import { div, Background } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, closeOverlay, layout, layoutOptions, props, readTextFile, run, settings, setShared, shared, themes, window, writeTextFile } from "herdr";
+import { appHome, closeOverlay, layout, layoutOptions, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, window, writeTextFile } from "herdr";
 import { heading, kanji, kanjiOn, label, monoFont, paint, segment, sizes, toggle, veil } from "./eva.js";
+import { PANEL_SETTINGS_KEY, panelEntries } from "./panel-settings.js";
 import { glassOpacity, parseGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
 import { icon } from "./menus.js";
 
@@ -385,6 +386,32 @@ export class LayoutPanel {
     return this.section(v).children(OPTIONS.filter(o => o.key in declared).map(o => this.optionRow(v, o)));
   }
 
+  // kumi: one quiet Panels line — how many panels are shown and how many externals added,
+  // from the settings alone (no catalog read here) — and a button to the managing dialog,
+  // where the catalog is discovered as that panel opens.
+  panelsSection(v) {
+    const { t, s } = v;
+    let shown = 0, added = 0;
+    for (const entry of panelEntries(shared(PANEL_SETTINGS_KEY), [])) {
+      if (!entry.enabled) continue;
+      if (entry.kind === "builtin") shown++;
+      else added++;
+    }
+    let summary = `${shown} shown`;
+    if (added) summary += ` · ${added} added`;
+    const manage = segment(t, "Manage…", false, s.row - 8).id("panels-manage")
+      .on_click(() => this.openPanels());
+    const right = h_flex().flex_none().gap(6).items_center()
+      .child(label(summary, t.dim, s.label - 1)).child(manage);
+    return this.section(v).child(this.row(v, "Panels", "面", right));
+  }
+
+  openPanels() {
+    const s = sizes();
+    openOverlay({ mod: "kumi-side", kind: "dialog", frame: "none",
+      width: s.compact ? 384 : 448, height: s.compact ? 480 : 560, props: { panels: true } });
+  }
+
   foot(v) {
     const { t, s } = v;
     return h_flex().flex_none().h(s.row + 2).px(10).gap(6).items_center()
@@ -408,6 +435,6 @@ export class LayoutPanel {
     return v_flex().id("kumi-layout").size_full().bg(t.popover).border(1).border_color(t.raised)
       .text_size(s.text).text_color(t.foreground).overflow_y_scrollbar()
       .child(this.head(v)).child(this.themeSection(v)).child(this.densitySection(v))
-      .child(this.optionSection(v)).child(this.foot(v));
+      .child(this.optionSection(v)).child(this.panelsSection(v)).child(this.foot(v));
   }
 }

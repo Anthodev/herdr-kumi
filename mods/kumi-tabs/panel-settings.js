@@ -1,0 +1,430 @@
+// kumi: source for the synced panel-settings helper. Edit here, then run scripts/sync-panels.sh.
+// Pure and I/O-free (no "herdr" import): callers pass shared() values and injected
+// readDir/readText, so the same module runs under Herdr and under Node tests.
+
+/** The shared key holding the settings: `shared(PANEL_SETTINGS_KEY)`. One key for both layouts. */
+export const PANEL_SETTINGS_KEY = "kumi.panelSettings";
+
+/**
+ * The integrated panels of the layout's `panel-body` stack, in their current order.
+ * `icon` is the button's predefined icon, until the user chooses another (without a
+ * choice, GitLab keeps its colour variant in the UI).
+ * @typedef {{ id: string, mod: string, title: string, icon: string | null }} BuiltinPanel
+ */
+export const BUILTIN_PANELS = Object.freeze([
+  { id: "files", mod: "kumi-files", title: "Files", icon: null },
+  { id: "search", mod: "project-search", title: "Search", icon: "mods/kumi-files/search.svg" },
+  { id: "sessions", mod: "kumi-sessions", title: "Sessions", icon: "mods/kumi-sessions/clock.svg" },
+  { id: "gitlab", mod: "gitlab-reviews", title: "GitLab", icon: "mods/gitlab-reviews/gitlab.svg" },
+].map((panel) => Object.freeze(panel)));
+
+/** The integrated panel ids, in panel-body order. */
+export const BUILTIN_PANEL_IDS = Object.freeze(BUILTIN_PANELS.map((panel) => panel.id));
+
+/** @type {Map<string, BuiltinPanel>} */
+const BUILTIN_BY_ID = new Map(BUILTIN_PANELS.map((panel) => [panel.id, panel]));
+/** The builtin panels by the folder name of their mod. @type {Map<string, BuiltinPanel>} */
+const BUILTIN_BY_MOD = new Map(BUILTIN_PANELS.map((panel) => [panel.mod, panel]));
+const MOD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ICON_PATH = /^mods\/[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*\.svg$/;
+/** Kumi's vendored Lucide icons, linked at `kumi/icons` by link.sh: `${LUCIDE_ICONS}/<name>.svg`. */
+export const LUCIDE_ICONS = "kumi/icons/lucide";
+const LUCIDE_PATH = /^kumi\/icons\/lucide\/[a-z0-9-]+\.svg$/;
+const EXT_PREFIX = "ext-";
+/** At most this many svgs per mod in the catalog, and in the icon picker's Kumi group. */
+const SVG_LIMIT = 48;
+
+/**
+ * @typedef {{ id: string, enabled: boolean, icon?: string }} PanelSettingItem
+ * @typedef {{ v: 1, items: PanelSettingItem[] }} PanelSettings
+ * @typedef {{ name: string, title: string, place: string | null, overlay: boolean,
+ *   icon: string | null, svgs: string[], eligible: boolean, reason: string | null }} DiscoveredPanelMod
+ * @typedef {{ id: string, kind: "builtin" | "external", name: string, title: string,
+ *   icon: string | null, iconSource: "user" | "mod" | null, enabled: boolean,
+ *   installed: boolean, eligible: boolean, overlay: boolean }} PanelEntry
+ */
+
+/** @returns {value is Record<string, any>} */
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validModName(name) {
+  if (typeof name !== "string") return false;
+  return MOD_NAME.test(name);
+}
+
+/** An appHome-relative `mods/<folder>/<file>.svg` of safe names, as `svg()` takes it. */
+function validIconPath(path) {
+  if (typeof path !== "string" || path.length > 200) return false;
+  return ICON_PATH.test(path) && !path.includes("..");
+}
+
+/** What a user may choose: a mod's svg, or a Lucide icon (`kumi/icons/lucide/<name>.svg`). */
+function validIconChoice(path) {
+  if (typeof path === "string" && path.length <= 200 && LUCIDE_PATH.test(path)) return true;
+  return validIconPath(path);
+}
+
+/** The panel id of an external mod folder: `extId("foo") === "ext-foo"`, else null. */
+export function extId(name) {
+  if (!validModName(name)) return null;
+  return `${EXT_PREFIX}${name}`;
+}
+
+/** The mod folder name of an external panel id, else null (builtins included). */
+export function extName(id) {
+  if (typeof id !== "string") return null;
+  if (!id.startsWith(EXT_PREFIX)) return null;
+  const name = id.slice(EXT_PREFIX.length);
+  if (!validModName(name)) return null;
+  return name;
+}
+
+/** A name from a catalog entry: a string, `{ name }`, or `{ id: "ext-…" }`. */
+function catalogName(entry) {
+  if (typeof entry === "string") return entry;
+  if (!isRecord(entry)) return null;
+  if (typeof entry.name === "string") return entry.name;
+  return extName(entry.id);
+}
+
+/** Whether a catalog entry may become a panel: a real external mod, not ineligible. */
+function catalogAppendable(entry, name) {
+  if (!validModName(name)) return false;
+  if (BUILTIN_BY_MOD.has(name)) return false;
+  if (name.startsWith("kumi-")) return false;
+  if (isRecord(entry) && entry.eligible === false) return false;
+  return true;
+}
+
+/** Appends catalog externals missing from `items` as disabled, in catalog order. */
+function appendCatalogExternals(items, catalog) {
+  if (!Array.isArray(catalog)) return items;
+  const seen = new Set(items.map((item) => item.id));
+  for (const entry of catalog) {
+    const name = catalogName(entry);
+    if (name === null || !catalogAppendable(entry, name)) continue;
+    const id = extId(name);
+    if (id === null || seen.has(id)) continue;
+    items.push({ id, enabled: false });
+    seen.add(id);
+  }
+  return items;
+}
+
+/** @returns {PanelSettingItem | null} */
+function validPanelItem(entry) {
+  if (!isRecord(entry)) return null;
+  if (typeof entry.id !== "string") return null;
+  const id = entry.id;
+  if (!BUILTIN_BY_ID.has(id) && extName(id) === null) return null;
+  let enabled = true;
+  if (entry.enabled !== undefined) {
+    if (typeof entry.enabled !== "boolean") return null;
+    enabled = entry.enabled;
+  }
+  if (!validIconChoice(entry.icon)) return { id, enabled };
+  return { id, enabled, icon: entry.icon };
+}
+
+/** Inserts each missing builtin after the last already-present builtin before it. */
+function insertMissingBuiltins(items) {
+  const present = new Set(items.map((item) => item.id));
+  for (const panel of BUILTIN_PANELS) {
+    if (present.has(panel.id)) continue;
+    let at = 0;
+    const before = BUILTIN_PANEL_IDS.slice(0, BUILTIN_PANEL_IDS.indexOf(panel.id));
+    for (const id of before) {
+      const index = items.findIndex((item) => item.id === id);
+      if (index >= 0) at = index + 1;
+    }
+    items.splice(at, 0, { id: panel.id, enabled: true });
+    present.add(panel.id);
+  }
+  return items;
+}
+
+function defaultItems(catalog) {
+  const items = BUILTIN_PANELS.map((panel) => ({ id: panel.id, enabled: true }));
+  return appendCatalogExternals(items, catalog);
+}
+
+/**
+ * Always returns a valid `{ v: 1, items }`, never mutating `raw`.
+ * Absent/invalid input (not a record, `v !== 1`, or `items` not an array) yields the
+ * builtins enabled in panel-body order. Otherwise: user order is kept, the first of
+ * any duplicates wins, entries with a non-string id, an unknown non-`ext-` id, an
+ * invalid mod name or a non-boolean `enabled` are dropped (a missing `enabled`
+ * means true), and missing builtins are added enabled at their default place.
+ * A panel's optional `icon`, a builtin's or an external's, is kept when it is a
+ * `mods/<folder>/<file>.svg` path of safe names (no `..`) or a `kumi/icons/lucide/<name>.svg`
+ * (`[a-z0-9-]` name), even while an external's mod is absent; any other value is dropped.
+ * Externals absent from the settings are disabled: when `catalog` is given they are
+ * appended listed with `enabled: false` (eligible ones only, in catalog order);
+ * without a catalog they stay unlisted. Choices for mods not currently installed
+ * are kept, so they reappear when the mod returns.
+ * @param {unknown} raw
+ * @param {unknown} [catalog] entries as from discoverPanelMods (or bare names)
+ * @returns {PanelSettings}
+ */
+export function normalizePanelSettings(raw, catalog) {
+  if (!isRecord(raw) || raw.v !== 1 || !Array.isArray(raw.items)) {
+    return { v: 1, items: defaultItems(catalog) };
+  }
+  const items = [];
+  const seen = new Set();
+  for (const entry of raw.items) {
+    const item = validPanelItem(entry);
+    if (item === null || seen.has(item.id)) continue;
+    seen.add(item.id);
+    items.push(item);
+  }
+  insertMissingBuiltins(items);
+  appendCatalogExternals(items, catalog);
+  return { v: 1, items };
+}
+
+function joinPath(base, ...parts) {
+  return [String(base).replace(/\/+$/, ""), ...parts].join("/");
+}
+
+async function safeReadText(readText, path) {
+  try {
+    const text = await readText(path);
+    if (typeof text === "string") return text;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function safeReadDir(readDir, path) {
+  try {
+    const entries = await readDir(path);
+    if (!Array.isArray(entries)) return null;
+    return entries.filter((entry) => typeof entry === "string");
+  } catch {
+    return null;
+  }
+}
+
+function parseManifest(text) {
+  try {
+    const parsed = JSON.parse(text);
+    if (isRecord(parsed)) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function manifestTitle(manifest, name) {
+  if (manifest === null) return name;
+  if (typeof manifest.title !== "string") return name;
+  if (!manifest.title.trim()) return name;
+  return manifest.title.trim();
+}
+
+function manifestPlace(manifest) {
+  if (manifest === null) return null;
+  if (typeof manifest.place !== "string") return null;
+  return manifest.place;
+}
+
+// A mod's other svgs are its own UI's icons (commit, trash…), never its identity: without
+// `icon.svg` or `<name>.svg` it has no icon, and the tab bar draws its initial.
+function pickIconFile(entries, name) {
+  if (entries === null) return null;
+  if (entries.includes("icon.svg")) return "icon.svg";
+  const named = `${name}.svg`;
+  if (entries.includes(named)) return named;
+  return null;
+}
+
+function svgPaths(entries, name) {
+  if (entries === null) return [];
+  const files = entries.filter((entry) => entry.endsWith(".svg")).sort();
+  return files.map((file) => `mods/${name}/${file}`).filter(validIconPath).slice(0, SVG_LIMIT);
+}
+
+/** Icon candidates probed by readText when no directory listing is available. */
+async function probeIconFile(readText, modDir, name) {
+  for (const file of ["icon.svg", `${name}.svg`]) {
+    const text = await safeReadText(readText, joinPath(modDir, file));
+    if (text !== null) return file;
+  }
+  return null;
+}
+
+function eligibilityReason(name, manifestValid, hasMain) {
+  if (!manifestValid) return "invalid";
+  if (BUILTIN_BY_MOD.has(name)) return "builtin";
+  if (name.startsWith("kumi-")) return "kumi";
+  if (!hasMain) return "no-view";
+  return null;
+}
+
+/**
+ * Lists the mods folder without ever running a mod. Only `mod.json` is read, plus a
+ * listing of each mod folder (or, failing that, `main.js`/`icon.svg` probes through
+ * `readText`). Folders without a readable `mod.json` are not mods and are skipped;
+ * an unreadable/invalid manifest gives `eligible: false, reason: "invalid"`.
+ * `reason` is null when eligible, else "no-view" (no `main.js`), "builtin" (already
+ * an integrated panel's mod) or "kumi" (Kumi infrastructure, any `kumi-*` folder).
+ * `overlay` only flags a display risk; it never affects eligibility, and neither
+ * does `place: "none"` on its own. `icon` is the appHome-relative path Herdr's
+ * `svg()` takes (`mods/<name>/<file>.svg`): `icon.svg`, else `<name>.svg`, else null.
+ * `svgs` lists the folder's `.svg` files the same way, sorted, at most 48, for the
+ * icon picker (empty without a directory listing).
+ * @param {{ modsDir?: string, readDir: (path: string) => Promise<string[]> | string[],
+ *   readText: (path: string) => Promise<string | null> | string | null }} options
+ * @returns {Promise<DiscoveredPanelMod[]>} sorted by name; rejects if mods/ cannot be listed
+ */
+export async function discoverPanelMods(options) {
+  const opts = isRecord(options) ? options : {};
+  const modsDir = typeof opts.modsDir === "string" && opts.modsDir ? opts.modsDir : "mods";
+  if (typeof opts.readDir !== "function" || typeof opts.readText !== "function") {
+    throw new TypeError("Panel discovery requires readDir and readText");
+  }
+  const rootEntries = await opts.readDir(modsDir);
+  if (!Array.isArray(rootEntries)) throw new TypeError(`Could not list ${modsDir}`);
+  const names = rootEntries.filter(validModName).sort();
+  const catalog = [];
+  for (const name of names) {
+    const modDir = joinPath(modsDir, name);
+    const text = await safeReadText(opts.readText, joinPath(modDir, "mod.json"));
+    if (text === null) continue;
+    const manifest = parseManifest(text);
+    const entries = await safeReadDir(opts.readDir, modDir);
+    let hasMain = entries !== null && entries.includes("main.js");
+    if (!hasMain && entries === null) {
+      hasMain = (await safeReadText(opts.readText, joinPath(modDir, "main.js"))) !== null;
+    }
+    let iconFile = pickIconFile(entries, name);
+    if (iconFile === null && entries === null) {
+      iconFile = await probeIconFile(opts.readText, modDir, name);
+    }
+    const reason = eligibilityReason(name, manifest !== null, hasMain);
+    catalog.push({
+      name,
+      title: manifestTitle(manifest, name),
+      place: manifestPlace(manifest),
+      overlay: manifest !== null && Boolean(manifest.overlay),
+      icon: iconFile === null ? null : `mods/${name}/${iconFile}`,
+      svgs: svgPaths(entries, name),
+      eligible: reason === null,
+      reason,
+    });
+  }
+  return catalog;
+}
+
+function catalogByName(catalog) {
+  const byName = new Map();
+  if (!Array.isArray(catalog)) return byName;
+  for (const entry of catalog) {
+    const name = catalogName(entry);
+    if (name === null || !validModName(name) || byName.has(name)) continue;
+    byName.set(name, entry);
+  }
+  return byName;
+}
+
+/**
+ * The user's icon, else `fallback.icon`: a builtin's predefined one, an external mod's own.
+ * @returns {{ icon: string | null, iconSource: "user" | "mod" | null }}
+ */
+function entryIcon(item, fallback) {
+  if (typeof item.icon === "string") return { icon: item.icon, iconSource: "user" };
+  if (typeof fallback.icon === "string" && fallback.icon) return { icon: fallback.icon, iconSource: "mod" };
+  return { icon: null, iconSource: null };
+}
+
+/** @returns {PanelEntry} */
+function externalEntry(item, name, catalogEntry) {
+  const { id, enabled } = item;
+  if (catalogEntry === undefined) {
+    return { id, kind: "external", name, title: name, ...entryIcon(item, {}), enabled,
+      installed: false, eligible: false, overlay: false };
+  }
+  const cat = isRecord(catalogEntry) ? catalogEntry : {};
+  let title = name;
+  if (typeof cat.title === "string" && cat.title.trim()) title = cat.title.trim();
+  let eligible = true;
+  if (cat.eligible !== undefined) eligible = Boolean(cat.eligible);
+  return { id, kind: "external", name, title, ...entryIcon(item, cat), enabled, installed: true,
+    eligible, overlay: Boolean(cat.overlay) };
+}
+
+/** @returns {PanelEntry} */
+function entryForItem(item, byName) {
+  const builtin = BUILTIN_BY_ID.get(item.id);
+  if (builtin !== undefined) {
+    return { id: item.id, kind: "builtin", name: builtin.mod, title: builtin.title,
+      ...entryIcon(item, builtin), enabled: item.enabled, installed: true, eligible: true, overlay: false };
+  }
+  const name = extName(item.id) ?? item.id;
+  return externalEntry(item, name, byName.get(name));
+}
+
+/**
+ * The effective panels in settings order, for the UI and the layout composition:
+ * filter on `enabled && installed && eligible` to compose. Builtins are always
+ * installed and eligible (`name` is their mod folder). An external with no catalog
+ * entry is `installed: false, eligible: false`, keeping its stored enabled choice;
+ * catalog externals missing from the settings join it as disabled (see
+ * normalizePanelSettings). `settings` may be raw shared() output. A panel's `icon` is the
+ * user's valid choice (`iconSource: "user"`), else a builtin's predefined icon or an
+ * external mod's own (`"mod"`), else null (its initial; Files has no predefined icon).
+ * @param {unknown} settings
+ * @param {unknown} [catalog] entries as from discoverPanelMods
+ * @returns {PanelEntry[]}
+ */
+export function panelEntries(settings, catalog) {
+  const normalized = normalizePanelSettings(settings, catalog);
+  const byName = catalogByName(catalog);
+  return normalized.items.map((item) => entryForItem(item, byName));
+}
+
+function catalogSvgs(entry) {
+  if (!isRecord(entry) || !Array.isArray(entry.svgs)) return [];
+  return entry.svgs.filter(validIconPath).slice(0, SVG_LIMIT);
+}
+
+function defaultIcon(name, entry) {
+  const builtin = BUILTIN_BY_MOD.get(name);
+  if (builtin !== undefined) return builtin.icon;
+  if (isRecord(entry) && typeof entry.icon === "string" && entry.icon) return entry.icon;
+  return null;
+}
+
+/**
+ * The icons the Panels dialog offers the panel of mod `name` (an external's folder, or a
+ * builtin's `BUILTIN_PANELS[].mod`): `modIcon`, its default (a builtin's predefined icon, an
+ * external's own; null: its initial), `own`, its folder's other svgs (none while that mod is
+ * not installed), and `kumi`, the `kumi-*` mods' svgs (installed with Kumi), one per file
+ * name, at most 48, without those already offered (the dialog keys a cell by its path).
+ * @param {string} name
+ * @param {unknown} catalog entries as from discoverPanelMods
+ * @returns {{ modIcon: string | null, own: string[], kumi: string[] }}
+ */
+export function panelIconChoices(name, catalog) {
+  const byName = catalogByName(catalog);
+  const entry = byName.get(name);
+  const modIcon = defaultIcon(name, entry);
+  const own = catalogSvgs(entry).filter((path) => path !== modIcon);
+  const offered = new Set([modIcon, ...own]);
+  const kumi = [];
+  const files = new Set();
+  for (const [folder, mod] of byName) {
+    if (!folder.startsWith("kumi-")) continue;
+    for (const path of catalogSvgs(mod)) {
+      const file = path.slice(path.lastIndexOf("/") + 1);
+      if (files.has(file)) continue;
+      files.add(file);
+      if (!offered.has(path)) kumi.push(path);
+    }
+  }
+  return { modIcon, own, kumi: kumi.slice(0, SVG_LIMIT) };
+}
