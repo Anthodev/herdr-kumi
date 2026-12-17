@@ -4,6 +4,16 @@ const SEGMENT_GAP = 2;
 const SEGMENT_PADDING = 4;
 export const TOOL_ICON_WIDTH = 24;
 
+/**
+ * kumi: whether a panel entry (panel-settings.js' panelEntries) may get a button: chosen, and its mod
+ * installed. A builtin whose mod folder is missing (GitLab without gitlab-reviews) gets none, so no
+ * click selects or shows a block whose mod Herdr cannot load.
+ * @param {{ enabled: boolean, installed: boolean }} entry
+ */
+export function panelHasButton(entry) {
+  return entry.enabled === true && entry.installed === true;
+}
+
 export function panelBecameUnavailable(previous, available, id) {
   return previous?.includes(id) === true && !available.includes(id);
 }

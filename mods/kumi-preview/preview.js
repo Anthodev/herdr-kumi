@@ -244,9 +244,9 @@ export class Preview {
 
   // kumi: the floating window's Copy button. A drag cannot select rendered Markdown there (see
   // key()), so it copies what is selected (the views' report, or Raw's editor), else the whole
-  // text the viewer shows. Lucide's copy icon, linked at kumi/icons by link.sh.
+  // text the viewer shows. Its icon is Lucide's copy (ISC), kept in this mod's folder (copy.svg).
   copyButton(t) {
-    return this.windowButton("copy", "kumi/icons/lucide/copy.svg", "Copy the selection, or the whole file", (cx) => this.copyShown(cx), t);
+    return this.windowButton("copy", "copy", "Copy the selection, or the whole file", (cx) => this.copyShown(cx), t);
   }
 
   /** What the Copy button copies, and its name: the selection, else the whole text; null if none. */

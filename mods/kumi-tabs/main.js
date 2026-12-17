@@ -11,10 +11,13 @@ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarM
 // names: made-up tab names while shared `names.hidden` is on.
 import * as alias from "./alias.js";
 import { code, glyph, monoFont, openLayoutPanel, sizes, veil } from "./eva.js";
-import { PANEL_SETTINGS_KEY, extName, panelEntries } from "./panel-settings.js";
-import { panelCatalog, startPanelSync } from "./panel-sync.js";
-import { morePanelWidth, panelBecameUnavailable, panelToolbar, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
+import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, extName, panelEntries } from "./panel-settings.js";
+import { panelCatalog, requestLayoutRepair, startPanelSync } from "./panel-sync.js";
+import { morePanelWidth, panelBecameUnavailable, panelHasButton, panelToolbar, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
 
+// kumi: Kumi's clone of File Editor; a builtin panel's mod comes from panel-settings.js.
+const EDITOR_MOD = "kumi-file-editor";
+const builtinMod = (id) => BUILTIN_PANELS.find(panel => panel.id === id)?.mod;
 
 // kumi: leave space for the bottom border.
 const tabH = () => sizes().top - 1;
@@ -122,12 +125,15 @@ export default class Tabs extends View {
     this.edges = { left: [], right: [] };
     if (!checking()) this.close = startPanelSync(cx);
     // names: Hide Names can also be installed without File Editor.
+    // kumi: File Editor and Project Search are Kumi's clones, kumi-file-editor and kumi-project-search.
     if (!checking()) cx.spawn(async cx => {
-      this.hasEditor = await readTextFile(`${appHome()}/mods/file-editor/mod.json`).then(text => text != null, () => false);
+      this.hasEditor = await readTextFile(`${appHome()}/mods/${EDITOR_MOD}/mod.json`).then(text => text != null, () => false);
       if (this.hasEditor) cx.notify();
       for (;;) {
         const command = await nextCommand();
-        if (command === "toggle-git") this.togglePanel("git", cx);
+        // kumi: the palette's "Kumi: Repair layouts" (mod.json), also a foreign-edit notice's action.
+        if (command === "repair-layouts") requestLayoutRepair();
+        else if (command === "toggle-git") this.togglePanel("git", cx);
         else if (this.hasEditor && (command === "toggle-editor" || command === "open-editor")) this.editorAction(focused()?.tab, command);
       }
     });
@@ -163,7 +169,7 @@ export default class Tabs extends View {
   // names: the editor restores its files from localStorage keyed by { tab }.
   editorAction(tab, command) {
     const here = panes().filter(p => p.tab === tab);
-    const editor = here.find(p => p.mod === "file-editor");
+    const editor = here.find(p => p.mod === EDITOR_MOD);
     if (editor) {
       if (command === "open-editor") return run("pane.focus", { pane: editor.pane });
       // Herdr closes the tab when its last pane closes. Keep its editor session reachable.
@@ -171,11 +177,11 @@ export default class Tabs extends View {
       return run("pane.close", { pane: editor.pane });
     }
     const beside = here.find(p => p.focused) ?? here[0];
-    if (beside) run("pane.split", { pane: beside.pane, direction: "right", mod: "file-editor", props: { tab } });
+    if (beside) run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR_MOD, props: { tab } });
   }
 
   // names: the toolbar and the Git shortcut use the same panel switch. Search opens
-  // through `project-search`, which takes the keyboard; Git is the Changes slot's `git-panel`.
+  // through `kumi-project-search`, which takes the keyboard; Git is the Changes slot's `git-panel`.
   // kumi: a panel with no button (unchecked in Layout settings, or absent from the layout) does
   // not open here; Search is the exception — its shortcut and command stay live, only its button
   // goes. Closing the shown panel always works.
@@ -189,7 +195,7 @@ export default class Tabs extends View {
     }
     const space = spaces().find(p => p.active);
     if (shownPanel(panel, body) === id) { this.choosePanel(space, null, cx); return; }
-    if (id === "search") { run("project-search.open"); return; }
+    if (id === "search") { run(`${builtinMod("search")}.open`); return; }
     const panels = this.panelDescriptors(body, enabled, this.panelFlags(body));
     if (!panels.some(p => p.id === id)) return;
     this.choosePanel(space, id, cx);
@@ -294,7 +300,7 @@ export default class Tabs extends View {
     if (!d.moving) return;
     if (this.keys.is_focused() && d.pane) {
       run("pane.focus", { pane: d.pane });
-      if (panes().some(p => p.pane === d.pane && p.mod === "file-editor")) run("file-editor.focus");
+      if (panes().some(p => p.pane === d.pane && p.mod === EDITOR_MOD)) run(`${EDITOR_MOD}.focus`);
     }
     cx.notify();
   }
@@ -507,12 +513,12 @@ export default class Tabs extends View {
   // kumi: what this layout's panel-body actually holds, by slot.
   panelFlags(body) {
     return {
-      search: findNode(body, "search")?.content?.mod === "project-search",
+      search: findNode(body, "search")?.content?.mod === builtinMod("search"),
       git: findNode(body, "changes")?.content?.mod === "git-panel",
       changes: Boolean(findNode(body, "changes")),
       jj: Boolean(findNode(body, "jj")),
       sessions: Boolean(findNode(body, "sessions")),
-      gitlab: findNode(body, "gitlab")?.content?.mod === "gitlab-reviews",
+      gitlab: findNode(body, "gitlab")?.content?.mod === builtinMod("gitlab"),
     };
   }
 
@@ -535,7 +541,8 @@ export default class Tabs extends View {
   }
 
   descriptorOf(entry, body, workspace, flags) {
-    if (!entry.enabled) return null;
+    // kumi: chosen and installed: a builtin whose mod folder is missing gets no button.
+    if (!panelHasButton(entry)) return null;
     if (entry.kind === "external") {
       return findNode(body, entry.id) ? { id: entry.id, kind: "external", label: entry.title, icon: entry.icon } : null;
     }
@@ -568,7 +575,7 @@ export default class Tabs extends View {
     const changes = enabled.includes("changes") && flags.changes;
     const panels = this.panelDescriptors(body, enabled, flags);
     const editor = Boolean(this.hasEditor && selected);
-    const editorOpen = editor && allPanes.some(p => p.tab === selected && p.mod === "file-editor");
+    const editorOpen = editor && allPanes.some(p => p.tab === selected && p.mod === EDITOR_MOD);
     const tools = [editor && "editor", ...panels.map(p => p.id === "changes" && flags.git ? "git" : p.id)].filter(Boolean);
     return { enabled, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.map(p => p.id) };
   }

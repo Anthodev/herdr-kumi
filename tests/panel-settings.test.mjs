@@ -15,7 +15,7 @@ test("builtin panels keep the panel-body order and the shared key", () => {
   assert.deepEqual(BUILTIN_PANEL_IDS, ["files", "search", "sessions", "gitlab"]);
   assert.deepEqual(BUILTIN_PANELS.map((panel) => [panel.id, panel.mod, panel.title]), [
     ["files", "kumi-files", "Files"],
-    ["search", "project-search", "Search"],
+    ["search", "kumi-project-search", "Search"],
     ["sessions", "kumi-sessions", "Sessions"],
     ["gitlab", "gitlab-reviews", "GitLab"],
   ]);
@@ -103,7 +103,7 @@ test("absent externals are unlisted without catalog, appended disabled with one"
     { name: "kumi-thing", eligible: true },
     { name: "alpha", eligible: false },
     "solo",
-    { name: "project-search", eligible: true },
+    { name: "gitlab-reviews", eligible: true },
     { id: "ext-beta", eligible: true },
   ];
   const withCatalog = normalizePanelSettings(undefined, catalog);
@@ -142,19 +142,22 @@ test("a panel keeps a well-formed icon choice; anything else is dropped", () => 
     { id: "ext-git", enabled: true, icon: "mods/kumi-files/branch.svg" },
     { id: "ext-gone", enabled: false, icon: "mods/gone/icon.svg" },
     { id: "files", enabled: true, icon: "mods/kumi-files/search.svg" },
-    { id: "gitlab", enabled: false, icon: "kumi/icons/lucide/gitlab.svg" },
+    { id: "gitlab", enabled: false, icon: "mods/kumi-side/icons/lucide/gitlab.svg" },
     { id: "search", enabled: true, icon: "mods/../x.svg" },
     { id: "ext-null", enabled: true, icon: null },
-    { id: "ext-lucide", enabled: true, icon: "kumi/icons/lucide/git-branch-plus.svg" },
+    { id: "ext-lucide", enabled: true, icon: "mods/kumi-side/icons/lucide/git-branch-plus.svg" },
   ] };
+  const lucide = "mods/kumi-side/icons/lucide";
   const bad = ["", "x", 42, {}, "/mods/a/b.svg", "mods/a/b.png", "mods/a/b/c.svg",
     "mods/../b.svg", "mods/a/../b.svg", "mods/a..b/c.svg", "mods/a/..svg", "mods/a/.svg",
     "mods//b.svg", "mods/a/b.svg/", "mods/a/b c.svg", "mods/a\\b/c.svg", "./mods/a/b.svg",
     "mods/a/b.SVG", `mods/a/${"x".repeat(200)}.svg`,
-    "kumi/icons/lucide/Git.svg", "kumi/icons/lucide/git_branch.svg", "kumi/icons/lucide/../x.svg",
-    "kumi/icons/lucide/.svg", "kumi/icons/lucide/a/b.svg", "kumi/icons/lucide/x.png", "kumi/icons/other/x.svg",
-    "/kumi/icons/lucide/x.svg", "icons/lucide/x.svg", "kumi/icons/lucide/x.svg/", "kumi/icons/lucide/a.b.svg",
-    `kumi/icons/lucide/${"x".repeat(200)}.svg`];
+    `${lucide}/Git.svg`, `${lucide}/git_branch.svg`, `${lucide}/../x.svg`, `${lucide}/.svg`, `${lucide}/a/b.svg`,
+    `${lucide}/x.png`, "mods/kumi-side/icons/other/x.svg", "mods/kumi-files/icons/lucide/x.svg", `/${lucide}/x.svg`,
+    "icons/lucide/x.svg", `${lucide}/x.svg/`, `${lucide}/a.b.svg`, `${lucide}/${"x".repeat(200)}.svg`,
+    "kumi/icons/lucide/Git.svg", "kumi/icons/lucide/../x.svg", "kumi/icons/other/x.svg", "/kumi/icons/lucide/x.svg",
+    "kumi/icons/lucide/x.svg/", `kumi/icons/lucide/${"x".repeat(200)}.svg`, "mods/project-search/../x.svg",
+    "mods/go-to/a/b.svg"];
   bad.forEach((icon, i) => raw.items.push({ id: `ext-bad${i}`, enabled: true, icon }));
 
   const { items } = normalizePanelSettings(raw, [{ name: "git", eligible: true }]);
@@ -162,17 +165,46 @@ test("a panel keeps a well-formed icon choice; anything else is dropped", () => 
   assert.deepEqual(byId.get("ext-git"), { id: "ext-git", enabled: true, icon: "mods/kumi-files/branch.svg" });
   assert.deepEqual(byId.get("ext-gone"), { id: "ext-gone", enabled: false, icon: "mods/gone/icon.svg" });
   assert.deepEqual(byId.get("files"), { id: "files", enabled: true, icon: "mods/kumi-files/search.svg" });
-  assert.deepEqual(byId.get("gitlab"), { id: "gitlab", enabled: false, icon: "kumi/icons/lucide/gitlab.svg" });
+  assert.deepEqual(byId.get("gitlab"), { id: "gitlab", enabled: false, icon: "mods/kumi-side/icons/lucide/gitlab.svg" });
   assert.deepEqual(byId.get("search"), { id: "search", enabled: true });
   assert.deepEqual(byId.get("sessions"), { id: "sessions", enabled: true });
   assert.deepEqual(byId.get("ext-null"), { id: "ext-null", enabled: true });
-  assert.deepEqual(byId.get("ext-lucide"), { id: "ext-lucide", enabled: true, icon: "kumi/icons/lucide/git-branch-plus.svg" });
+  assert.deepEqual(byId.get("ext-lucide"), { id: "ext-lucide", enabled: true, icon: "mods/kumi-side/icons/lucide/git-branch-plus.svg" });
   bad.forEach((icon, i) => {
     assert.deepEqual(items.find((item) => item.id === `ext-bad${i}`), { id: `ext-bad${i}`, enabled: true },
       String(icon));
   });
   const again = normalizePanelSettings({ v: 1, items }, [{ name: "git", eligible: true }]);
   assert.deepEqual(again.items, items);
+});
+
+test("an icon saved at an old place moves: link.sh's Lucide link, and the Power Tools mods Kumi now clones", () => {
+  const cloned = ["hide-names", "project-search", "machine-stats", "pane-menu", "editor-links", "toast-names",
+    "go-to", "go-to-file", "file-editor"];
+  const raw = { v: 1, items: [
+    // As the live install stores Files' icon.
+    { id: "files", enabled: true, icon: "kumi/icons/lucide/file-stack.svg" },
+    { id: "search", enabled: true, icon: "mods/project-search/refresh.svg" },
+    { id: "gitlab", enabled: false, icon: "mods/gitlab-reviews/gitlab-color.svg" },
+    { id: "ext-near", enabled: true, icon: "mods/go-to-files/icon.svg" },
+    { id: "ext-kumi", enabled: true, icon: "mods/kumi-go-to/icon.svg" },
+    { id: "ext-new", enabled: true, icon: "mods/kumi-side/icons/lucide/box.svg" },
+    ...cloned.map((name) => ({ id: `ext-was-${name}`, enabled: false, icon: `mods/${name}/icon.svg` })),
+  ] };
+  const { items } = normalizePanelSettings(raw);
+  const icon = (id) => items.find((item) => item.id === id).icon;
+  assert.equal(icon("files"), "mods/kumi-side/icons/lucide/file-stack.svg");
+  assert.equal(icon("search"), "mods/kumi-project-search/refresh.svg");
+  assert.equal(icon("gitlab"), "mods/gitlab-reviews/gitlab-color.svg", "a companion keeps its folder");
+  assert.equal(icon("ext-near"), "mods/go-to-files/icon.svg", "a whole folder name, not a prefix");
+  assert.equal(icon("ext-kumi"), "mods/kumi-go-to/icon.svg");
+  assert.equal(icon("ext-new"), "mods/kumi-side/icons/lucide/box.svg");
+  for (const name of cloned) assert.equal(icon(`ext-was-${name}`), `mods/kumi-${name}/icon.svg`, name);
+  assert.deepEqual(normalizePanelSettings({ v: 1, items }).items, items);
+
+  const files = panelEntries(raw).find((entry) => entry.id === "files");
+  assert.deepEqual([files.icon, files.iconSource], ["mods/kumi-side/icons/lucide/file-stack.svg", "user"]);
+  assert.deepEqual(raw.items[0], { id: "files", enabled: true, icon: "kumi/icons/lucide/file-stack.svg" });
 });
 
 test("panelEntries shows the user's icon, else the mod's, else none (the initial)", () => {
@@ -182,14 +214,14 @@ test("panelEntries shows the user's icon, else the mod's, else none (the initial
   ];
   const entries = panelEntries({ v: 1, items: [
     { id: "ext-own", enabled: true, icon: "mods/kumi-files/branch.svg" },
-    { id: "ext-bare", enabled: true, icon: "kumi/icons/lucide/box.svg" },
+    { id: "ext-bare", enabled: true, icon: "mods/kumi-side/icons/lucide/box.svg" },
     { id: "ext-away", enabled: true, icon: "mods/kumi-sessions/clock.svg" },
     { id: "search", enabled: true, icon: "mods/kumi-files/branch.svg" },
   ] }, catalog);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const icons = (id) => [byId.get(id).icon, byId.get(id).iconSource];
   assert.deepEqual(icons("ext-own"), ["mods/kumi-files/branch.svg", "user"]);
-  assert.deepEqual(icons("ext-bare"), ["kumi/icons/lucide/box.svg", "user"]);
+  assert.deepEqual(icons("ext-bare"), ["mods/kumi-side/icons/lucide/box.svg", "user"]);
   assert.deepEqual(icons("ext-away"), ["mods/kumi-sessions/clock.svg", "user"]);
   assert.deepEqual(icons("search"), ["mods/kumi-files/branch.svg", "user"]);
   assert.deepEqual(icons("sessions"), ["mods/kumi-sessions/clock.svg", "mod"]);
@@ -244,7 +276,7 @@ test("a builtin's picker offers its predefined icon, its mod's svgs, then Kumi's
     modIcon: null, own: ["mods/kumi-files/branch.svg", "mods/kumi-files/search.svg"],
     kumi: ["mods/kumi-sessions/clock.svg"],
   });
-  assert.deepEqual(panelIconChoices("project-search", catalog), {
+  assert.deepEqual(panelIconChoices("kumi-project-search", catalog), {
     modIcon: "mods/kumi-files/search.svg", own: [],
     kumi: ["mods/kumi-files/branch.svg", "mods/kumi-sessions/clock.svg"],
   });
@@ -285,6 +317,8 @@ test("discovery classifies mods, sorts by name and takes only an identity icon",
     "kumi-thing": { manifest: { title: "Thing" }, main: true, files: ["icon.svg"] },
     "kumi-files": { manifest: { title: "Files" }, main: true },
     "kumi-sessions": { manifest: { title: "Sessions" }, main: true },
+    "kumi-project-search": { manifest: { title: "Search" }, main: true },
+    // Power Tools' own Search, which Kumi no longer uses: an ordinary external.
     "project-search": { manifest: { title: "Search" }, main: true },
     "gitlab-reviews": { manifest: { title: "GitLab" }, main: true },
     "broken": { manifestText: "{not json", main: true, files: ["icon.svg"] },
@@ -295,7 +329,7 @@ test("discovery classifies mods, sorts by name and takes only an identity icon",
   const catalog = await discoverPanelMods(io);
   assert.deepEqual(catalog.map((entry) => entry.name), [
     "alpha-mod", "beta-mod", "broken", "broken-array", "delta-overlay", "epsilon-none",
-    "gamma-no-view", "gitlab-reviews", "kumi-files", "kumi-sessions", "kumi-thing",
+    "gamma-no-view", "gitlab-reviews", "kumi-files", "kumi-project-search", "kumi-sessions", "kumi-thing",
     "project-search", "zeta-mod",
   ]);
   const byName = new Map(catalog.map((entry) => [entry.name, entry]));
@@ -322,10 +356,11 @@ test("discovery classifies mods, sorts by name and takes only an identity icon",
     name: "gamma-no-view", title: "Gamma", place: null, overlay: false,
     icon: null, svgs: [], eligible: false, reason: "no-view",
   });
-  for (const name of ["kumi-files", "kumi-sessions", "project-search", "gitlab-reviews"]) {
+  for (const name of ["kumi-files", "kumi-sessions", "kumi-project-search", "gitlab-reviews"]) {
     assert.equal(byName.get(name).eligible, false, name);
     assert.equal(byName.get(name).reason, "builtin", name);
   }
+  assert.equal(byName.get("project-search").reason, null);
   assert.equal(byName.get("kumi-thing").reason, "kumi");
   assert.deepEqual(byName.get("broken"), {
     name: "broken", title: "broken", place: null, overlay: false,
@@ -415,6 +450,7 @@ test("an fs-based discovery follows a symlinked mod folder", async (t) => {
 test("panelEntries describes builtins and appends catalog externals disabled", () => {
   const catalog = [
     { name: "alpha", title: "Alpha", icon: "mods/alpha/icon.svg", eligible: true, overlay: false },
+    { name: "kumi-files", title: "Files", icon: null, eligible: false, overlay: false },
     { name: "kumi-thing", title: "Thing", icon: null, eligible: false, overlay: false },
     { name: "no-view", title: "No View", icon: null, eligible: false, overlay: false },
   ];
@@ -440,6 +476,33 @@ test("panelEntries keeps a stored ineligible external flagged, not dropped", () 
   assert.equal(entry.installed, true);
   assert.equal(entry.eligible, false);
   assert.equal(entry.enabled, true);
+});
+
+test("a builtin counts installed once a discovered catalog lists its mod folder", () => {
+  const discovered = [
+    { name: "kumi-files", title: "Files", icon: null, eligible: false, reason: "builtin" },
+    { name: "kumi-project-search", title: "Search", icon: null, eligible: false, reason: "builtin" },
+    { name: "kumi-sessions", title: "Sessions", icon: null, eligible: false, reason: "builtin" },
+    { name: "kumi-tabs", title: "Tabs", icon: null, eligible: false, reason: "kumi" },
+    { name: "project-search", title: "Search", icon: null, eligible: true, reason: null },
+  ];
+  const installed = (catalog) => Object.fromEntries(panelEntries(undefined, catalog)
+    .filter((entry) => entry.kind === "builtin").map((entry) => [entry.id, entry.installed]));
+  const all = { files: true, search: true, sessions: true, gitlab: true };
+  assert.deepEqual(installed(discovered), { ...all, gitlab: false }, "GitLab without gitlab-reviews");
+  assert.deepEqual(installed(discovered.filter((entry) => entry.name !== "kumi-project-search")),
+    { ...all, search: false, gitlab: false }, "Power Tools' project-search is not Kumi's Search");
+  assert.deepEqual(installed([...discovered, { name: "gitlab-reviews", eligible: false, reason: "builtin" }]), all);
+  // Nothing discovered yet (kumi-tabs before its first run): every builtin keeps its button.
+  for (const catalog of [undefined, null, [], "nope"]) assert.deepEqual(installed(catalog), all, String(catalog));
+
+  const gitlab = panelEntries({ v: 1, items: [{ id: "gitlab", enabled: true }] }, discovered)
+    .find((entry) => entry.id === "gitlab");
+  assert.deepEqual([gitlab.enabled, gitlab.installed, gitlab.eligible], [true, false, true], "the choice is kept");
+  assert.deepEqual(panelEntries(undefined, discovered).at(-1), {
+    id: "ext-project-search", kind: "external", name: "project-search", title: "Search", icon: null,
+    iconSource: null, enabled: false, installed: true, eligible: true, overlay: false,
+  });
 });
 
 test("panelEntries accepts raw invalid settings and the builtin defaults", () => {

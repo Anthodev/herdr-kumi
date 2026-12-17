@@ -1,21 +1,25 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import {
   columnAt, fileChoice, filterGroups, gridColumns, gridLines, iconFileName, lucideChoices, queryWords, resetChoice,
 } from "../mods/kumi-side/icon-search.js";
 
-const index = readFileSync(new URL("../icons/lucide/index.json", import.meta.url), "utf8");
+const index = readFileSync(new URL("../mods/kumi-side/icons/lucide/index.json", import.meta.url), "utf8");
 const lucide = lucideChoices(index);
 const names = cells => cells.map(cell => cell.name);
 const group = (key, cells) => ({ key, title: key.toUpperCase(), cells });
 
-test("the vendored Lucide index becomes choices under kumi/icons/lucide", () => {
+test("the vendored Lucide index becomes choices under mods/kumi-side/icons/lucide, each one a shipped svg", () => {
   assert.ok(lucide.length > 2000);
   const branch = lucide.find(choice => choice.name === "git-branch");
-  assert.deepEqual([branch.path, branch.shown], ["kumi/icons/lucide/git-branch.svg", "kumi/icons/lucide/git-branch.svg"]);
-  assert.ok(lucide.every(choice => /^kumi\/icons\/lucide\/[a-z0-9-]+\.svg$/.test(choice.path)));
+  const path = "mods/kumi-side/icons/lucide/git-branch.svg";
+  assert.deepEqual([branch.path, branch.shown], [path, path]);
+  assert.ok(lucide.every(choice => /^mods\/kumi-side\/icons\/lucide\/[a-z0-9-]+\.svg$/.test(choice.path)));
+  // svg() resolves a choice against appHome: each file ships in kumi-side's folder.
+  const shipped = new Set(readdirSync(new URL("../mods/kumi-side/icons/lucide/", import.meta.url)));
+  assert.deepEqual(lucide.filter(choice => !shipped.has(`${choice.name}.svg`)).map(choice => choice.name), []);
 });
 
 test("a damaged index gives null, and unsafe names are left out", () => {

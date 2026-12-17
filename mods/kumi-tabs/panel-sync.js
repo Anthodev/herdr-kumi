@@ -1,10 +1,15 @@
-import { readdir } from "fs/promises";
-import { appHome, notify, readTextFile, shared, watchFolder, writeTextFile } from "herdr";
-import { LayoutWriteConflict, reconcile } from "./panel-layout.js";
+import { mkdir, readdir } from "fs/promises";
+import { appHome, notify, readTextFile, shared, themes, watchFolder, writeTextFile } from "herdr";
+import { bootstrap, missingModsNotice } from "./install.js";
+import { INSTALL_DIR, LayoutWriteConflict, reconcile } from "./panel-layout.js";
 import { PANEL_SETTINGS_KEY } from "./panel-settings.js";
 
 const TICK_MS = 250;
 const POLL_MS = 30_000;
+// A theme file written now shows in themes() within ~1.5 s: retry from 1 s, doubling up to the poll.
+const RETRY_MS = 1000;
+const WRITE_CONFLICT = /The file changed (?:outside Herdr|while saving)/;
+const REPAIR_COMMAND = "kumi-tabs.repair-layouts";
 
 // kumi: the latest catalog reconcile discovered, for the tab bar's external panel buttons
 // (titles/icons); empty until the first run settles, and when no layout is managed.
@@ -17,15 +22,16 @@ export function panelCatalog() {
 /** @typedef {import("gpui-kit").AsyncContext} AsyncContext */
 /** @typedef {{ files: Set<string> | null, pending: import("herdr").FolderWatch | null }} WatchedFolder */
 
-/** @type {import("./panel-layout.js").LayoutIO} */
+/** @type {import("./install.js").InstallIO} */
 const io = {
   readDir: readdir,
   readText: readTextFile,
+  mkdir: path => mkdir(path, { recursive: true }),
   async writeText(path, text, expected) {
     try {
       await writeTextFile(path, text, expected);
     } catch (error) {
-      if (String(error).includes("The file changed outside Herdr")) {
+      if (WRITE_CONFLICT.test(String(error))) {
         throw new LayoutWriteConflict(String(error), { cause: error });
       }
       throw error;
@@ -53,6 +59,15 @@ function watchTargets(mods, results) {
   return targets;
 }
 
+/** @type {Set<PanelSync>} */
+const syncs = new Set();
+
+/** The palette's "Kumi: Repair layouts" (kumi-tabs.repair-layouts): one copy runs it. */
+export function requestLayoutRepair() {
+  const [sync] = syncs;
+  sync?.requestRepair();
+}
+
 class PanelSync {
   #home = appHome();
   #dirty = true;
@@ -60,10 +75,20 @@ class PanelSync {
   #closed = false;
   #settings = "";
   #pollAt = 0;
+  #retryAt = 0;
+  #retryDelay = 0;
+  #repair = false;
+  #missing = "";
   /** @type {Map<string, WatchedFolder>} */
   #watches = new Map();
   #foreign = new Set();
-  #lastError = "";
+  /** @type {Map<string, string>} */
+  #errors = new Map();
+
+  requestRepair() {
+    this.#repair = true;
+    this.#dirty = true;
+  }
 
   /** @param {AsyncContext} cx */
   tick(cx) {
@@ -78,40 +103,113 @@ class PanelSync {
       this.#pollAt = now + POLL_MS;
       this.#dirty = true;
     }
+    if (this.#retryAt && now >= this.#retryAt) {
+      this.#retryAt = 0;
+      this.#dirty = true;
+    }
     if (!this.#dirty || this.#busy || this.#closed) return;
     this.#dirty = false;
     this.#busy = true;
-    cx.spawn(task => this.#run(task, settingsRaw));
+    const repair = this.#repair;
+    this.#repair = false;
+    const themeNames = themes().map(({ name }) => name);
+    cx.spawn(task => this.#run(task, { settingsRaw, themeNames, repair }));
   }
 
-  /** @param {AsyncContext} cx @param {unknown} settingsRaw */
-  async #run(cx, settingsRaw) {
+  /** @param {AsyncContext} cx @param {{ settingsRaw: unknown, themeNames: string[], repair: boolean }} input */
+  async #run(cx, { settingsRaw, themeNames, repair }) {
+    const appHome = this.#home;
     try {
-      const results = await reconcile(io, {
-        appHome: this.#home,
-        settingsRaw,
-        onCatalog: found => { catalog = found; },
-      });
+      // A failed install must not stop the panels of an already managed layout.
+      const install = await this.#attempt("install", () => bootstrap(io, { appHome, themeNames, repair }));
+      const results = await this.#attempt("panel layout", () => reconcile(io, {
+        appHome, settingsRaw, themeNames, onCatalog: found => { catalog = found; },
+      }));
       if (this.#closed) return;
-      this.#lastError = "";
-      this.#syncWatches(cx, watchTargets(`${this.#home}/mods`, results));
-      for (const { variant, status } of results) {
-        if (status !== "foreign" || this.#foreign.has(variant)) continue;
-        this.#foreign.add(variant);
-        notify({
-          title: `Kumi: ${variant} has an unmanaged edit`,
-          body: "The installed layout was left untouched. Run ./link.sh --repair-layouts to regenerate it.",
-          level: "warning",
-        });
-      }
-    } catch (error) {
-      const message = String(error);
-      if (!this.#closed && message !== this.#lastError) {
-        this.#lastError = message;
-        console.error("Kumi panel layout:", message);
-      }
+      if (results) this.#syncWatches(cx, watchTargets(`${appHome}/mods`, results));
+      const waiting = results?.some(({ status }) => status === "waiting");
+      this.#schedule(Boolean(install?.retry || waiting));
+      this.#notifyInstall(install, repair);
+      if (results) this.#notifyForeign(results);
     } finally {
       this.#busy = false;
+    }
+  }
+
+  /** Logs a part's error once until it succeeds again. @template T @param {string} part @param {() => Promise<T>} task */
+  async #attempt(part, task) {
+    try {
+      const value = await task();
+      this.#errors.delete(part);
+      return value;
+    } catch (error) {
+      const message = String(error);
+      if (!this.#closed && this.#errors.get(part) !== message) {
+        this.#errors.set(part, message);
+        console.error(`Kumi ${part}:`, message);
+      }
+      return null;
+    }
+  }
+
+  /** Runs again soon while a theme isn't listed yet or another writer moved first. */
+  #schedule(retry) {
+    if (!retry) {
+      this.#retryAt = 0;
+      this.#retryDelay = 0;
+      return;
+    }
+    this.#retryDelay = Math.min(this.#retryDelay ? this.#retryDelay * 2 : RETRY_MS, POLL_MS);
+    this.#retryAt = Date.now() + this.#retryDelay;
+  }
+
+  /** @param {import("./install.js").InstallReport | null} install null: it failed (logged) */
+  #notifyInstall(install, repair) {
+    if (!install) {
+      if (repair) notify({ title: "Kumi: layouts not repaired", body: this.#errors.get("install"), level: "error" });
+      return;
+    }
+    // Waiting for a theme or another writer: the scheduled run repairs.
+    if (repair && install.retry) this.#repair = true;
+    const { key, notice } = missingModsNotice(install.missingMods, this.#missing);
+    this.#missing = key;
+    if (notice) notify(notice);
+    if (repair && !install.retry) this.#notifyRepair(install);
+  }
+
+  /** @param {import("./install.js").InstallReport} install */
+  #notifyRepair(install) {
+    const repaired = install.variants.filter(({ status }) => status === "repaired");
+    for (const { variant } of repaired) this.#foreign.delete(variant);
+    const broken = install.variants.filter(({ status }) => status === "invalid-base").map(({ variant }) => variant);
+    if (broken.length) {
+      notify({
+        title: "Kumi: layouts not repaired",
+        body: `No valid base for ${broken.join(", ")} in ${INSTALL_DIR}/layouts: copy mods/kumi-tabs of Kumi again.`,
+        level: "error",
+      });
+      return;
+    }
+    const backups = repaired.flatMap(({ backup }) => backup ? [backup.slice(this.#home.length + 1)] : []);
+    notify({
+      title: repaired.length ? "Kumi: layouts repaired" : "Kumi: layouts already up to date",
+      body: backups.length ? `The previous files are in ${backups.join(", ")}.` : undefined,
+      level: repaired.length ? "success" : "info",
+    });
+  }
+
+  /** @param {import("./panel-layout.js").LayoutResult[]} results */
+  #notifyForeign(results) {
+    for (const { variant, status } of results) {
+      if (status !== "foreign" || this.#foreign.has(variant)) continue;
+      this.#foreign.add(variant);
+      notify({
+        title: `Kumi: ${variant} has an unmanaged edit`,
+        body: "The installed layout was left untouched. Click to regenerate it from Kumi's base " +
+          "(the edited file goes to kumi/backups/), or run Kumi: Repair layouts from the palette.",
+        level: "warning",
+        action: { name: REPAIR_COMMAND },
+      });
     }
   }
 
@@ -160,10 +258,12 @@ class PanelSync {
 /** @param {AsyncContext} cx */
 export function startPanelSync(cx) {
   const sync = new PanelSync();
+  syncs.add(sync);
   const timer = cx.timer.every(TICK_MS, task => sync.tick(task));
   sync.tick(cx);
   return () => {
     timer.cancel();
+    syncs.delete(sync);
     sync.close();
   };
 }

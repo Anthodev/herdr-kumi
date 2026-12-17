@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Machine Stats",
+  "cloned_from": {
+    "name": "machine-stats",
+    "version": "4201bca"
+  }
+}

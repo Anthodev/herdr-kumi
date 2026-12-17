@@ -2,11 +2,11 @@
 // settings"). It picks the theme (Dark, Catppuccin with one of its 14 accents, Light; Glass, made
 // for macOS), whether the theme follows the system's appearance, the density, the kanji and the
 // layout's other options. It writes settings.json (`appearance`, `layouts.<layout>.<option>`)
-// and, for Catppuccin, themes/kumi-catppuccin.json (themes/catppuccin-mocha.json with the chosen
-// accent), then runs app.theme, which records the choice in the layout's root `theme`.
+// and, for Catppuccin, themes/kumi-catppuccin.json (Catppuccin Mocha with the chosen accent),
+// then runs app.theme, which records the choice in the layout's root `theme`.
 import { div, Background } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, closeOverlay, layout, layoutOptions, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, window, writeTextFile } from "herdr";
+import { appHome, closeOverlay, layout, layoutOptions, layouts, notify, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, window, writeTextFile } from "herdr";
 import { heading, kanji, kanjiOn, label, monoFont, paint, segment, sizes, toggle, veil } from "./eva.js";
 import { PANEL_SETTINGS_KEY, panelEntries } from "./panel-settings.js";
 import { glassOpacity, parseGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
@@ -27,6 +27,9 @@ const HOME_LAYOUT = "herdr-kumi";
 const GLASS_LAYOUT = "herdr-kumi-glass";
 const GLASS_OPACITY = "kumi.glassOpacity";
 const GLASS_OPACITY_CUSTOM = "kumi.glassOpacityCustom";
+// kumi-tabs' pristine copies of Kumi's themes and VERSION (a gallery install copies only layouts/
+// and mods/): the derived themes are made from these and written to themes/.
+const INSTALL = "mods/kumi-tabs/install";
 
 const THEMES = [
   { name: "Dark", jp: "暗", theme: "kumi-dark", dark: true, glass: false },
@@ -92,7 +95,7 @@ async function editJson(path, mutate) {
 
 /** themes/kumi-catppuccin.json: Catppuccin Mocha with `accent`. */
 async function writeCatppuccin(accent) {
-  const base = await readTextFile(`${appHome()}/themes/${CATPPUCCIN_BASE}.json`);
+  const base = await readTextFile(`${appHome()}/${INSTALL}/themes/${CATPPUCCIN_BASE}.json`);
   if (!base) return;
   const data = parseObject(base);
   if (!data) return;
@@ -110,10 +113,9 @@ function glassThemeName(base, opacity) {
 async function prepareGlassTheme(entry, opacity) {
   const name = glassThemeName(entry.theme, opacity);
   if (opacity === null) return name;
-  const dir = `${appHome()}/themes`;
-  const base = parseObject(await readTextFile(`${dir}/${entry.theme}.json`));
+  const base = parseObject(await readTextFile(`${appHome()}/${INSTALL}/themes/${entry.theme}.json`));
   if (!base?.colors?.background || !base.colors.chrome) return null;
-  const path = `${dir}/${name}.json`;
+  const path = `${appHome()}/themes/${name}.json`;
   const text = `${JSON.stringify(withGlassOpacity(base, opacity), null, 2)}\n`;
   const old = await readTextFile(path);
   if (old !== text) await writeTextFile(path, text, old);
@@ -140,6 +142,14 @@ function themeColors(name) {
   if (found) return /** @type {Record<string, Color>} */ (found.colors);
   const base = all.find(x => x.name === CATPPUCCIN_BASE)?.colors ?? {};
   return /** @type {Record<string, Color>} */ ({ ...base, accent: MOCHA[currentAccent()] });
+}
+
+/** The Kumi layout to switch to for `entry`, when the active one is its other variant; else null. */
+function switchTarget(entry) {
+  const name = shared("layout");
+  const target = entry.glass ? GLASS_LAYOUT : HOME_LAYOUT;
+  if ((name === HOME_LAYOUT || name === GLASS_LAYOUT) && name !== target) return target;
+  return null;
 }
 
 /** The layouts an option is written for: Kumi and its Glass twin share their options. */
@@ -190,12 +200,12 @@ export class LayoutPanel {
       } catch { this.appearance = null; }
       cx.notify();
       try {
-        const version = (await readTextFile(`${appHome()}/kumi-version`))?.trim() ?? "";
+        const version = (await readTextFile(`${appHome()}/${INSTALL}/VERSION`))?.trim() ?? "";
         if (/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version)) {
           this.version = version;
           cx.notify();
         }
-      } catch { /* Older installs have no version link. */ }
+      } catch { /* No version without kumi-tabs' install copy. */ }
     });
   }
 
@@ -203,14 +213,20 @@ export class LayoutPanel {
 
   /** Shows a theme: Kumi or its Glass twin, the theme's half of the layout's theme, its appearance. */
   pick(entry, cx) {
+    // kumi: layout.switch to a layout missing from layouts/ does nothing, and the theme would then
+    // land on the other variant (a Glass theme on herdr-kumi): say so instead.
+    const target = switchTarget(entry);
+    if (target !== null && !layouts().includes(target)) {
+      notify({ title: `Kumi: the ${target} layout is missing`, level: "warning",
+        body: `layouts/${target}.json is not installed, so the theme was left as it was.` });
+      return;
+    }
     cx.spawn(async cx => {
       const useLinuxGlass = entry.glass && window()?.platform === "linux";
       const names = useLinuxGlass ? await prepareGlassThemes(glassOpacity(shared(GLASS_OPACITY))) : null;
       if (useLinuxGlass && !names) return;
       if (entry.theme === CATPPUCCIN) await writeCatppuccin(currentAccent());
-      const name = shared("layout");
-      const target = entry.glass ? GLASS_LAYOUT : HOME_LAYOUT;
-      if ((name === HOME_LAYOUT || name === GLASS_LAYOUT) && name !== target) run("layout.switch", { name: target });
+      if (target !== null) run("layout.switch", { name: target });
       if (names) applyGlassThemes(names);
       else run("app.theme", { name: entry.theme });
       if (typeof this.appearance === "string") await this.setAppearance(entry.dark ? "dark" : "light");

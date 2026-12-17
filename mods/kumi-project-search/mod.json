@@ -1,0 +1,16 @@
+{
+  "place": "none",
+  "title": "Search",
+  "palette": [
+    {
+      "title": "Search in Project",
+      "command": "kumi-project-search.open",
+      "group": "Search",
+      "words": "find grep replace"
+    }
+  ],
+  "cloned_from": {
+    "name": "project-search",
+    "version": "4201bca"
+  }
+}

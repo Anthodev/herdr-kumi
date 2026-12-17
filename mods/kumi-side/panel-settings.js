@@ -13,7 +13,7 @@ export const PANEL_SETTINGS_KEY = "kumi.panelSettings";
  */
 export const BUILTIN_PANELS = Object.freeze([
   { id: "files", mod: "kumi-files", title: "Files", icon: null },
-  { id: "search", mod: "project-search", title: "Search", icon: "mods/kumi-files/search.svg" },
+  { id: "search", mod: "kumi-project-search", title: "Search", icon: "mods/kumi-files/search.svg" },
   { id: "sessions", mod: "kumi-sessions", title: "Sessions", icon: "mods/kumi-sessions/clock.svg" },
   { id: "gitlab", mod: "gitlab-reviews", title: "GitLab", icon: "mods/gitlab-reviews/gitlab.svg" },
 ].map((panel) => Object.freeze(panel)));
@@ -27,9 +27,15 @@ const BUILTIN_BY_ID = new Map(BUILTIN_PANELS.map((panel) => [panel.id, panel]));
 const BUILTIN_BY_MOD = new Map(BUILTIN_PANELS.map((panel) => [panel.mod, panel]));
 const MOD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ICON_PATH = /^mods\/[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*\.svg$/;
-/** Kumi's vendored Lucide icons, linked at `kumi/icons` by link.sh: `${LUCIDE_ICONS}/<name>.svg`. */
-export const LUCIDE_ICONS = "kumi/icons/lucide";
-const LUCIDE_PATH = /^kumi\/icons\/lucide\/[a-z0-9-]+\.svg$/;
+/** Kumi's vendored Lucide icons, shipped in kumi-side's folder: `${LUCIDE_ICONS}/<name>.svg`. */
+export const LUCIDE_ICONS = "mods/kumi-side/icons/lucide";
+const LUCIDE_PATH = /^mods\/kumi-side\/icons\/lucide\/[a-z0-9-]+\.svg$/;
+// Where link.sh used to link the Lucide icons; a choice saved there is moved to LUCIDE_ICONS.
+const LEGACY_LUCIDE_PATH = /^kumi\/icons\/lucide\/([a-z0-9-]+\.svg)$/;
+// The Herdr Power Tools mods Kumi now ships as `kumi-<name>` clones (same svgs): an icon saved
+// from `mods/<name>/` is moved to `mods/kumi-<name>/`.
+const CLONED_MODS = new Set(["hide-names", "project-search", "machine-stats", "pane-menu",
+  "editor-links", "toast-names", "go-to", "go-to-file", "file-editor"]);
 const EXT_PREFIX = "ext-";
 /** At most this many svgs per mod in the catalog, and in the icon picker's Kumi group. */
 const SVG_LIMIT = 48;
@@ -60,10 +66,20 @@ function validIconPath(path) {
   return ICON_PATH.test(path) && !path.includes("..");
 }
 
-/** What a user may choose: a mod's svg, or a Lucide icon (`kumi/icons/lucide/<name>.svg`). */
+/** What a user may choose: a mod's svg, or a Lucide icon (`${LUCIDE_ICONS}/<name>.svg`). */
 function validIconChoice(path) {
   if (typeof path === "string" && path.length <= 200 && LUCIDE_PATH.test(path)) return true;
   return validIconPath(path);
+}
+
+/** A saved icon choice at its current place: legacy Lucide and cloned-mod paths moved, any other value as is. */
+function movedIconChoice(path) {
+  if (typeof path !== "string") return path;
+  const lucide = LEGACY_LUCIDE_PATH.exec(path);
+  if (lucide !== null) return `${LUCIDE_ICONS}/${lucide[1]}`;
+  const folder = path.split("/")[1];
+  if (path.startsWith("mods/") && CLONED_MODS.has(folder)) return `mods/kumi-${path.slice("mods/".length)}`;
+  return path;
 }
 
 /** The panel id of an external mod folder: `extId("foo") === "ext-foo"`, else null. */
@@ -124,8 +140,9 @@ function validPanelItem(entry) {
     if (typeof entry.enabled !== "boolean") return null;
     enabled = entry.enabled;
   }
-  if (!validIconChoice(entry.icon)) return { id, enabled };
-  return { id, enabled, icon: entry.icon };
+  const icon = movedIconChoice(entry.icon);
+  if (!validIconChoice(icon)) return { id, enabled };
+  return { id, enabled, icon };
 }
 
 /** Inserts each missing builtin after the last already-present builtin before it. */
@@ -158,8 +175,11 @@ function defaultItems(catalog) {
  * invalid mod name or a non-boolean `enabled` are dropped (a missing `enabled`
  * means true), and missing builtins are added enabled at their default place.
  * A panel's optional `icon`, a builtin's or an external's, is kept when it is a
- * `mods/<folder>/<file>.svg` path of safe names (no `..`) or a `kumi/icons/lucide/<name>.svg`
+ * `mods/<folder>/<file>.svg` path of safe names (no `..`) or a `mods/kumi-side/icons/lucide/<name>.svg`
  * (`[a-z0-9-]` name), even while an external's mod is absent; any other value is dropped.
+ * Older choices are moved first: `kumi/icons/lucide/<name>.svg` (link.sh's old Lucide link) to
+ * `mods/kumi-side/icons/lucide/`, and `mods/<name>/…` of a Power Tools mod Kumi now ships as a
+ * clone (hide-names, project-search…) to `mods/kumi-<name>/…`.
  * Externals absent from the settings are disabled: when `catalog` is given they are
  * appended listed with `enabled: false` (eligible ones only, in catalog order);
  * without a catalog they stay unlisted. Choices for mods not currently installed
@@ -357,12 +377,22 @@ function externalEntry(item, name, catalogEntry) {
     eligible, overlay: Boolean(cat.overlay) };
 }
 
+/**
+ * Whether a builtin's mod folder is there: listed in the catalog. With nothing discovered yet (no
+ * catalog, or an empty one; a discovered catalog always lists Kumi's own `kumi-*` mods), every
+ * builtin counts installed, so no button blinks out before the first discovery.
+ */
+function builtinInstalled(builtin, byName) {
+  return byName.size === 0 || byName.has(builtin.mod);
+}
+
 /** @returns {PanelEntry} */
 function entryForItem(item, byName) {
   const builtin = BUILTIN_BY_ID.get(item.id);
   if (builtin !== undefined) {
     return { id: item.id, kind: "builtin", name: builtin.mod, title: builtin.title,
-      ...entryIcon(item, builtin), enabled: item.enabled, installed: true, eligible: true, overlay: false };
+      ...entryIcon(item, builtin), enabled: item.enabled, installed: builtinInstalled(builtin, byName),
+      eligible: true, overlay: false };
   }
   const name = extName(item.id) ?? item.id;
   return externalEntry(item, name, byName.get(name));
@@ -371,7 +401,9 @@ function entryForItem(item, byName) {
 /**
  * The effective panels in settings order, for the UI and the layout composition:
  * filter on `enabled && installed && eligible` to compose. Builtins are always
- * installed and eligible (`name` is their mod folder). An external with no catalog
+ * eligible (`name` is their mod folder) and installed when the catalog lists that
+ * folder (GitLab without gitlab-reviews is not); before any discovery (no catalog,
+ * or an empty one) every builtin counts installed. An external with no catalog
  * entry is `installed: false, eligible: false`, keeping its stored enabled choice;
  * catalog externals missing from the settings join it as disabled (see
  * normalizePanelSettings). `settings` may be raw shared() output. A panel's `icon` is the

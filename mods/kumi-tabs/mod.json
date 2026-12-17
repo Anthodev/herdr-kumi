@@ -4,5 +4,12 @@
   "cloned_from": {
     "name": "sheet-tabs",
     "version": "0.1.19"
-  }
+  },
+  "palette": [
+    {
+      "title": "Kumi: Repair layouts",
+      "command": "kumi-tabs.repair-layouts",
+      "words": "kumi layout regenerate reset restore panels theme"
+    }
+  ]
 }

@@ -27,7 +27,9 @@ function find(node, id) {
 
 layout.title = "kumi Glass";
 layout.window_blur = true;
-layout.theme = { light: "kumi-glass-light", dark: "kumi-glass-dark" };
+// Herdr's built-ins, like layouts/herdr-kumi.json: a gallery copy holds no theme file. The base kumi-tabs installs
+// (scripts/sync-install.mjs) names kumi-glass-light and kumi-glass-dark again.
+layout.theme = { light: "paper", dark: "graphite" };
 layout.background = "canvas";
 for (const id of ["sheet", "main"]) {
   const node = find(layout, id);
@@ -48,5 +50,5 @@ if (process.argv.includes("--check")) {
   }
 } else {
   writeFileSync(target, text);
-  console.log("wrote layouts/herdr-kumi-glass.json");
+  console.log("wrote layouts/herdr-kumi-glass.json (then run node scripts/sync-install.mjs)");
 }

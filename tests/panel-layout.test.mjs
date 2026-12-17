@@ -11,8 +11,14 @@ const glass = "herdr-kumi-glass";
 const layout = (v = variant) => `${home}/layouts/${v}.json`;
 const marker = (v = variant) => `${home}/kumi/managed/${v}.json`;
 const last = (v = variant) => `${home}/kumi/managed/${v}.last.json`;
-const source = (v = variant) => `/repo/layouts/${v}.json`;
-const baseLink = (v = variant) => `${home}/kumi/base/${v}.json`;
+const source = (v = variant) => `/repo/mods/kumi-tabs/install/layouts/${v}.json`;
+const ownBase = (v = variant) => `${home}/mods/kumi-tabs/install/layouts/${v}.json`;
+const markerV2 = (v = variant, src = source(v)) => JSON.stringify({
+  v: 2, layout: `layouts/${v}.json`, base: `mods/kumi-tabs/install/layouts/${v}.json`, source: src,
+}) + "\n";
+const markerV1 = (v = variant, src = `/repo/layouts/${v}.json`) => JSON.stringify({
+  v: 1, layout: `layouts/${v}.json`, base: `kumi/base/${v}.json`, source: src,
+});
 const modDir = `${home}/mods`;
 
 function baseTree(active = "files") {
@@ -83,9 +89,7 @@ function fixture(...variants) {
     },
   };
   for (const v of variants) {
-    files.set(marker(v), JSON.stringify({
-      v: 1, layout: `layouts/${v}.json`, base: `kumi/base/${v}.json`, source: source(v),
-    }));
+    files.set(marker(v), markerV2(v));
     files.set(source(v), base);
     files.set(layout(v), base);
     files.set(last(v), base);
@@ -112,12 +116,78 @@ test("regenerates both managed variants, then does not write again for the same 
   assert.deepEqual(f.writes, []);
 });
 
-test("uses the linked base when the source path is unavailable", async () => {
+test("gallery composition retains managed link-handler precedence; checkout bases still control theirs", async () => {
+  for (const checkout of [false, true]) {
+    const fs = fixture(variant);
+    const previous = JSON.stringify({ ...baseTree(), link_handlers: ["kumi-links", "third-party"] });
+    const updated = JSON.stringify({ ...baseTree(), link_handlers: ["new-base-handler", "kumi-links"] });
+    fs.files.set(last(), previous);
+    fs.files.set(layout(), previous);
+    fs.files.set(marker(), markerV2(variant, checkout ? source() : null));
+    fs.files.set(source(), updated);
+    fs.files.set(ownBase(), updated);
+
+    assert.equal((await pass(fs, settings("ext-one")))[0].status, "written");
+    const tree = JSON.parse(fs.files.get(layout()));
+    assert.deepEqual(tree.link_handlers, checkout
+      ? ["new-base-handler", "kumi-links"]
+      : ["kumi-links", "third-party", "new-base-handler"]);
+    assert.deepEqual(body(tree).children.at(-1), external("one"));
+    assert.deepEqual(fs.files.get(last()), fs.files.get(layout()));
+  }
+});
+
+test("uses the mod's own base when the source path is unavailable", async () => {
   const f = fixture(variant);
   f.files.delete(source());
-  f.files.set(baseLink(), base.replace("0.8", "0.4"));
+  f.files.set(ownBase(), base.replace("0.8", "0.4"));
   assert.equal(statuses(await pass(f))[variant], "written");
   assert.equal(JSON.parse(f.files.get(layout())).custom.opacity, 0.4);
+});
+
+test("a v1 marker becomes v2, its source moved to the checkout's mod copy when that is readable", async () => {
+  const f = fixture(variant, glass);
+  f.files.set(marker(), markerV1());
+  f.files.set(marker(glass), markerV1(glass, "/gone/layouts/herdr-kumi-glass.json"));
+  f.files.set(source(), base.replace("0.8", "0.3"));
+  f.files.set(ownBase(glass), base.replace("0.8", "0.6"));
+  const results = await pass(f);
+  assert.deepEqual(statuses(results), { [variant]: "written", [glass]: "written" });
+  assert.equal(f.files.get(marker()), markerV2(variant, source()));
+  assert.equal(f.files.get(marker(glass)), markerV2(glass, null));
+  assert.equal(JSON.parse(f.files.get(layout())).custom.opacity, 0.3);
+  assert.equal(JSON.parse(f.files.get(layout(glass))).custom.opacity, 0.6);
+  assert.deepEqual(results.map(result => result.basePath), [source(), ownBase(glass)]);
+  assert.equal(f.writes.find(write => write.path === marker()).expected, markerV1());
+  f.writes.length = 0;
+  assert.deepEqual(statuses(await pass(f)), { [variant]: "unchanged", [glass]: "unchanged" });
+  assert.deepEqual(f.writes, []);
+});
+
+test("a v1 marker migrated meanwhile by another runtime is read again, not overwritten", async () => {
+  const f = fixture(variant);
+  f.files.set(marker(), markerV1());
+  const write = f.io.writeText;
+  f.io.writeText = async (path, text, expected) => {
+    if (path === marker() && expected === markerV1()) f.files.set(marker(), markerV2());
+    return write(path, text, expected);
+  };
+  assert.equal(statuses(await pass(f, null))[variant], "unchanged");
+  assert.equal(f.files.get(marker()), markerV2());
+  assert.equal(f.writes.filter(entry => entry.path === marker()).length, 1);
+});
+
+test("a layout naming a theme themes() doesn't list waits, then is written once it shows", async () => {
+  const f = fixture(variant);
+  const themed = JSON.stringify({ ...baseTree(), theme: { light: "kumi-light", dark: "kumi-dark" } });
+  f.files.set(source(), themed);
+  const run = themeNames => reconcile(f.io, { appHome: home, settingsRaw: null, themeNames });
+  assert.equal(statuses(await run(["paper", "graphite", "kumi-dark"]))[variant], "waiting");
+  assert.equal(f.files.get(layout()), base);
+  assert.deepEqual(f.writes, []);
+  assert.equal(statuses(await run(["kumi-dark", "kumi-light"]))[variant], "written");
+  assert.equal(f.files.get(layout()), themed);
+  assert.equal(statuses(await run([]))[variant], "unchanged");
 });
 
 test("no marker or an invalid marker leaves an installed layout and the catalog untouched", async () => {

@@ -1,0 +1,24 @@
+{
+  "place": "none",
+  "title": "Go To",
+  "overlay": {
+    "kind": "popup",
+    "at": "top",
+    "offset": 40,
+    "width": 660,
+    "height": 0.85
+  },
+  "cloned_from": {
+    "name": "go-to",
+    "version": "4201bca"
+  },
+  "palette": [
+    {
+      "title": "Go To…",
+      "command": "mod.open",
+      "args": { "name": "kumi-go-to" },
+      "group": "Agents",
+      "words": "switch space tab terminal pane agent attention unread"
+    }
+  ]
+}

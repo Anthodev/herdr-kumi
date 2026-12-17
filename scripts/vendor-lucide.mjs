@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Vendors Lucide (lucide-static, ISC) into icons/lucide/ for the Panels dialog's icon picker: one
-// svg per icon and index.json, [{ n: name, t: "search words" }] from Lucide's tags. The package also
-// ships its old names as copies of the same drawings: they are not vendored, they join the words
-// of the icon they copy. A run downloads the pinned tarball, checks its integrity, unpacks it in a
+// Vendors Lucide (lucide-static, ISC) into mods/kumi-side/icons/lucide/ for the Panels dialog's icon
+// picker: one svg per icon and index.json, [{ n: name, t: "search words" }] from Lucide's tags. The
+// icons live in a mod folder and carry their LICENSE (also kept as licenses/lucide-LICENSE) because a
+// gallery install copies only the layouts and the mod folders. The package also ships its old names
+// as copies of the same drawings: they are not vendored, they join the words of the icon they copy. A run downloads the pinned tarball, checks its integrity, unpacks it in a
 // temporary folder and only reads it (nothing from the package runs). --check checks the vendored
 // files, offline.
 import { execFileSync } from "node:child_process";
@@ -17,17 +18,18 @@ const TARBALL = `https://registry.npmjs.org/lucide-static/-/lucide-static-${VERS
 const INTEGRITY = "sha512-g/BZwgqPboPZwtf7CUJgHCK//zBBzVB4xbFRSBEgY6vad5fFY+YkgIWvRtsxQHnW8QM1WlAkrL/wD48xk8QmuQ==";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outDir = join(root, "icons", "lucide");
+const OUT = "mods/kumi-side/icons/lucide";
+const outDir = join(root, OUT);
 const indexFile = join(outDir, "index.json");
-const licenseFile = join(root, "licenses", "lucide-LICENSE");
-// The names lib/panel-settings.js accepts in `kumi/icons/lucide/<name>.svg`.
+const LICENSES = [`${OUT}/LICENSE`, "licenses/lucide-LICENSE"];
+// The names lib/panel-settings.js accepts in `${LUCIDE_ICONS}/<name>.svg`.
 const ICON_NAME = /^[a-z0-9-]+$/;
 // What Lucide's drawings are made of; anything else (a script, a link, a style) stops the run.
 const ELEMENTS = new Set(["svg", "g", "path", "circle", "ellipse", "line", "polygon", "polyline", "rect"]);
 const ATTRIBUTES = new Set(["xmlns", "width", "height", "viewBox", "fill", "stroke", "stroke-width",
   "stroke-linecap", "stroke-linejoin", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "points"]);
 
-/** One line, like Kumi's own icons: no license comment (licenses/lucide-LICENSE), no CSS class. */
+/** One line, like Kumi's own icons: no license comment (the LICENSE beside them), no CSS class. */
 function normalizeSvg(text) {
   const flat = text.replace(/<!--[\s\S]*?-->/g, "").replace(/\sclass="[^"]*"/g, "").replace(/\s+/g, " ");
   return `${flat.replace(/\s*(\/?>)\s*/g, "$1").trim()}\n`;
@@ -117,7 +119,7 @@ function writeVendored(icons, index, license) {
   }
   for (const { n } of index) writeFileSync(join(outDir, `${n}.svg`), icons.get(n));
   writeFileSync(indexFile, indexText(index));
-  writeFileSync(licenseFile, license);
+  for (const file of LICENSES) writeFileSync(join(root, file), license);
 }
 
 async function download() {
@@ -151,7 +153,7 @@ async function vendor() {
     const index = buildIndex(icons, readTags(pkg));
     writeVendored(icons, index, readFileSync(join(pkg, "LICENSE"), "utf8"));
     const kb = Math.round(vendoredBytes() / 1024);
-    console.log(`lucide-static ${VERSION}: ${index.length} icons (${icons.size - index.length} old names as words), icons/lucide ${kb} KB`);
+    console.log(`lucide-static ${VERSION}: ${index.length} icons (${icons.size - index.length} old names as words), ${OUT} ${kb} KB`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -172,13 +174,24 @@ function readIndex(problems) {
   try {
     const text = readFileSync(indexFile, "utf8");
     const index = JSON.parse(text);
-    if (!Array.isArray(index)) { problems.push("icons/lucide/index.json: not an array"); return []; }
-    if (text !== indexText(index)) problems.push("icons/lucide/index.json: not one entry per line, as written here");
+    if (!Array.isArray(index)) { problems.push(`${OUT}/index.json: not an array`); return []; }
+    if (text !== indexText(index)) problems.push(`${OUT}/index.json: not one entry per line, as written here`);
     return index;
   } catch (e) {
-    problems.push(`icons/lucide/index.json: ${e instanceof Error ? e.message : e}`);
+    problems.push(`${OUT}/index.json: ${e instanceof Error ? e.message : e}`);
     return [];
   }
+}
+
+/** Both copies of Lucide's license: present, its ISC text, and the same. */
+function licenseProblems() {
+  const problems = [];
+  const texts = LICENSES.map(file => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : null));
+  LICENSES.forEach((file, i) => {
+    if (!texts[i]?.startsWith("ISC License")) problems.push(`${file}: missing or not Lucide's ISC license`);
+  });
+  if (!problems.length && texts[0] !== texts[1]) problems.push(`${LICENSES[0]}: differs from ${LICENSES[1]}`);
+  return problems;
 }
 
 function check() {
@@ -187,25 +200,23 @@ function check() {
   let previous = null;
   for (const entry of index) {
     const problem = entryProblem(entry, previous);
-    if (problem) problems.push(`icons/lucide/index.json: ${JSON.stringify(entry?.n ?? entry)}: ${problem}`);
+    if (problem) problems.push(`${OUT}/index.json: ${JSON.stringify(entry?.n ?? entry)}: ${problem}`);
     if (typeof entry?.n === "string") previous = entry.n;
   }
   const listed = new Set(index.map(entry => `${entry?.n}.svg`));
   const files = existsSync(outDir) ? readdirSync(outDir) : [];
   for (const file of files) {
-    if (file !== "index.json" && !listed.has(file)) problems.push(`icons/lucide/${file}: not in index.json`);
+    if (file !== "index.json" && file !== "LICENSE" && !listed.has(file)) problems.push(`${OUT}/${file}: not in index.json`);
   }
-  if (!existsSync(licenseFile) || !readFileSync(licenseFile, "utf8").startsWith("ISC License")) {
-    problems.push("licenses/lucide-LICENSE: missing or not Lucide's ISC license");
-  }
-  if (index.length === 0) problems.push("icons/lucide: no icons");
+  problems.push(...licenseProblems());
+  if (index.length === 0) problems.push(`${OUT}: no icons`);
   for (const problem of problems.slice(0, 20)) console.error(problem);
   if (problems.length > 20) console.error(`… and ${problems.length - 20} more`);
   if (problems.length) {
-    console.error("icons/lucide is stale or damaged: run node scripts/vendor-lucide.mjs");
+    console.error(`${OUT} is stale or damaged: run node scripts/vendor-lucide.mjs`);
     return false;
   }
-  console.log(`icons/lucide: ${index.length} icons, ${Math.round(vendoredBytes() / 1024)} KB, consistent with index.json`);
+  console.log(`${OUT}: ${index.length} icons, ${Math.round(vendoredBytes() / 1024)} KB, consistent with index.json`);
   return true;
 }
 

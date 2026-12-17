@@ -5,7 +5,7 @@
 // Symbols icons and git state (each path's status, folders' counts, +/− lines, a branch
 // row), a switch between all files and the changed ones, search across folders not yet
 // opened, keyboard navigation, a context menu, and bounded read-only previews. A click on a
-// file selects it, a double-click opens it in the tab's editor (kumi: the `file-editor` mod;
+// file selects it, a double-click opens it in the tab's editor (kumi: the `kumi-file-editor` mod;
 // upstream showed the preview's floating window), a Cmd-double-click (Ctrl off macOS) or
 // Enter in a preview tab of its own; Space opens and closes the floating window.
 //
@@ -58,7 +58,7 @@ const SOURCES = ["git", "disk"];
 // the panel copy that opened it: every shown copy reads the request, only that one runs it.
 const REQUEST = `${NAME}.request`;
 // kumi: the mod a double-click opens a file in; it takes the file from shared `file-editor.open`.
-const EDITOR = "file-editor";
+const EDITOR = "kumi-file-editor";
 
 const message = (e) => String(e?.message ?? e);
 // kumi: what input.js needs of the density: a row's and a menu entry's height, the indent per
@@ -635,14 +635,14 @@ export default class Files extends View {
 
   // kumi: a file in the shown tab's editor, as go-to-file and editor-links open it: the request
   // in shared state, then the tab's editor pane focused, or one split in beside the focused
-  // pane. Without the file-editor mod, the floating window as upstream.
+  // pane. Without the kumi-file-editor mod, the floating window as upstream.
   async openEditor(rel) {
     const path = join(this.root, rel), on = this.on ?? null, tab = focused()?.tab;
     this.hasEditor ??= await readTextFile(`${appHome()}/mods/${EDITOR}/mod.json`).then((text) => text != null, () => false);
     const here = panes().filter((p) => p.tab === tab), editor = here.find((p) => p.mod === EDITOR);
     const beside = here.find((p) => p.focused) ?? here[0];
     if (!this.hasEditor || (!editor && !beside)) { this.openFloat(rel); return; }
-    setShared(`${EDITOR}.open`, { tab, path, on, at: Date.now(), select: null });
+    setShared("file-editor.open", { tab, path, on, at: Date.now(), select: null });
     if (editor) run("pane.focus", { pane: editor.pane });
     else run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR, props: { tab } });
   }

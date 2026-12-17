@@ -39,6 +39,12 @@ test("kumi-preview's code names itself: no roundup-preview string, asset path or
   assert.deepEqual(JSON.parse(readFileSync(join(mods, "kumi-preview", "mod.json"), "utf8")).cloned_from, { name: "roundup-preview", version: "0.12.0" });
 });
 
+test("the Copy button's icon ships in kumi-preview's folder: a gallery copy has no kumi/icons", () => {
+  assert.doesNotMatch(readFileSync(join(mods, "kumi-preview", "preview.js"), "utf8"), /kumi\/icons/);
+  assert.equal(readFileSync(join(mods, "kumi-preview", "copy.svg"), "utf8"),
+    readFileSync(join(mods, "kumi-side", "icons", "lucide", "copy.svg"), "utf8"), "Lucide's copy icon, as vendored");
+});
+
 test("the floating window copies each Markdown view's reported selection, in document order", () => {
   const selected = new Map();
   remember(selected, "v-2", { text: "second" });

@@ -1,7 +1,7 @@
 // Machine stats for the status bar: this computer's CPU, GPU, RAM, disk, power and temperature
-// on one line, from what the machine-stats collector publishes in shared state
+// on one line, from what the kumi-machine-stats collector publishes in shared state
 // ("machine-stats"). Hovering opens the collector's own detail card (stats-row.js, a copy of
-// machine-stats' file with `card` exported).
+// kumi-machine-stats' file with `card` exported).
 // kumi: EVA look (eva.js): each figure an upper-case name, a cell meter and its value in the
 // terminal font; the bar's height after the `density` option.
 //

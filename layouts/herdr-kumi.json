@@ -345,6 +345,78 @@
           "label": "Folder"
         }
       ]
+    },
+    "back_and_forward": {
+      "kind": "switch",
+      "label": "Back and Forward",
+      "description": "The back/forward buttons in the status bar. Kumi does not install the back-and-forward mod: the buttons appear once it is installed.",
+      "default": true,
+      "set": {
+        "on": {
+          "back-forward": {
+            "hidden": false
+          }
+        },
+        "off": {
+          "back-forward": {
+            "hidden": true
+          }
+        }
+      }
+    },
+    "quick_actions": {
+      "kind": "switch",
+      "label": "Quick Actions",
+      "description": "The quick actions in the status bar. Kumi does not install the quick-actions mod: they appear once it is installed.",
+      "default": true,
+      "set": {
+        "on": {
+          "quick-actions-status": {
+            "hidden": false
+          }
+        },
+        "off": {
+          "quick-actions-status": {
+            "hidden": true
+          }
+        }
+      }
+    },
+    "copy_indicator": {
+      "kind": "switch",
+      "label": "Copy Indicator",
+      "description": "The copied-paths indicator. Kumi does not install the copy-indicator mod: it appears once the mod is installed.",
+      "default": true,
+      "set": {
+        "on": {
+          "copy-indicator": {
+            "hidden": false
+          }
+        },
+        "off": {
+          "copy-indicator": {
+            "hidden": true
+          }
+        }
+      }
+    },
+    "gitlab_reviews": {
+      "kind": "switch",
+      "label": "GitLab Reviews",
+      "description": "The GitLab reviews probe. Kumi does not install the gitlab-reviews mod: the probe appears once it is installed, and the panel stays with the toolbar's Panels choice.",
+      "default": true,
+      "set": {
+        "on": {
+          "gitlab-probe": {
+            "hidden": false
+          }
+        },
+        "off": {
+          "gitlab-probe": {
+            "hidden": true
+          }
+        }
+      }
     }
   },
   "type": "row",
@@ -434,7 +506,7 @@
           "id": "machine-stats",
           "type": "block",
           "content": {
-            "mod": "machine-stats",
+            "mod": "kumi-machine-stats",
             "props": {
               "headless": true
             }
@@ -536,7 +608,7 @@
                           "id": "search",
                           "type": "block",
                           "content": {
-                            "mod": "project-search",
+                            "mod": "kumi-project-search",
                             "props": {
                               "back": {
                                 "stack": "panel-body",
@@ -600,7 +672,7 @@
               "id": "status",
               "type": "block",
               "content": {
-                "mod": "hide-names",
+                "mod": "kumi-hide-names",
                 "props": {
                   "manageFeatures": true
                 }
@@ -641,7 +713,8 @@
               },
               "size": {
                 "px": 76
-              }
+              },
+              "hidden": true
             },
             {
               "id": "quick-actions-status",
@@ -654,7 +727,8 @@
               },
               "size": {
                 "px": 34
-              }
+              },
+              "hidden": true
             }
           ],
           "size": {
@@ -666,7 +740,7 @@
           "id": "search-keys",
           "type": "block",
           "content": {
-            "mod": "project-search",
+            "mod": "kumi-project-search",
             "props": {
               "keys": true,
               "show": {
@@ -691,7 +765,8 @@
           },
           "size": {
             "px": 0
-          }
+          },
+          "hidden": true
         }
       ],
       "resizable": false
@@ -704,14 +779,15 @@
       },
       "size": {
         "px": 0
-      }
+      },
+      "hidden": true
     }
   ],
   "title": "kumi",
   "background": "chrome",
   "theme": {
-    "light": "kumi-light",
-    "dark": "kumi-dark"
+    "light": "paper",
+    "dark": "graphite"
   },
   "terminal_padding": [
     6,
@@ -722,10 +798,10 @@
     12,
     16
   ],
-  "preview": "mods/powertools-settings/layout-preview.svg",
-  "terminal_menu": "pane-menu",
+  "preview": "mods/kumi-side/layout-preview.svg",
+  "terminal_menu": "kumi-pane-menu",
   "link_handlers": [
-    "editor-links"
+    "kumi-editor-links"
   ],
-  "toast": "toast-names"
+  "toast": "kumi-toast-names"
 }

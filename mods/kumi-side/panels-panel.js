@@ -39,7 +39,7 @@ function isChosen(cell, chosen) {
   return chosen === cell.path;
 }
 
-/** A panel the tab bar shows, Kumi's own (always installed and eligible) or an external: its icon can be chosen. */
+/** A panel the tab bar shows, a builtin whose mod is installed or an external: its icon can be chosen. */
 function pickable(entry) {
   return entry.enabled && entry.installed && entry.eligible;
 }
@@ -405,7 +405,7 @@ export class PanelsPanel {
 
   lucideNote() {
     if (this.lucideState === "loading") return "Reading Lucide's icons…";
-    if (this.lucideState === "missing") return "Lucide's icons are missing: run ./link.sh again.";
+    if (this.lucideState === "missing") return `Lucide's icons are missing from ${LUCIDE_ICONS}/.`;
     return null;
   }
 

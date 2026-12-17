@@ -118,6 +118,7 @@ jobs:
         run: |
           sh scripts/sync-eva.sh --check
           node scripts/glass-layout.mjs --check
+          node scripts/sync-install.mjs --check
 
       - name: Test
         run: node --test tests/*.test.mjs

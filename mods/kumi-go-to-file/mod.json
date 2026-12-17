@@ -1,0 +1,26 @@
+{
+  "place": "none",
+  "title": "Go to File",
+  "overlay": {
+    "kind": "popup",
+    "at": "top",
+    "offset": 40,
+    "width": 640,
+    "height": 0.8
+  },
+  "cloned_from": {
+    "name": "go-to-file",
+    "version": "4201bca"
+  },
+  "palette": [
+    {
+      "title": "Go to File…",
+      "command": "mod.open",
+      "args": {
+        "name": "kumi-go-to-file"
+      },
+      "group": "Files",
+      "words": "open file quick"
+    }
+  ]
+}
