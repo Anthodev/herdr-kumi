@@ -1,13 +1,14 @@
 // kumi: the Layout panel, a popup opened from the sidebar's top bar (or the palette's "Layout
-// settings"). It picks the theme (Dark, Catppuccin with one of its 14 accents, Light; Glass on
-// macOS), whether the theme follows the system's appearance, the density, the kanji and the
+// settings"). It picks the theme (Dark, Catppuccin with one of its 14 accents, Light; Glass, made
+// for macOS), whether the theme follows the system's appearance, the density, the kanji and the
 // layout's other options. It writes settings.json (`appearance`, `layouts.<layout>.<option>`)
 // and, for Catppuccin, themes/kumi-catppuccin.json (themes/catppuccin-mocha.json with the chosen
 // accent), then runs app.theme, which records the choice in the layout's root `theme`.
 import { div, Background } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, closeOverlay, layout, layoutOptions, props, readTextFile, run, settings, setShared, shared, themes, window, writeTextFile } from "herdr";
 import { heading, kanji, kanjiOn, label, monoFont, paint, segment, sizes, toggle, veil } from "./eva.js";
+import { glassOpacity, parseGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
 import { icon } from "./menus.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
@@ -23,6 +24,8 @@ const CATPPUCCIN = "kumi-catppuccin";
 const CATPPUCCIN_BASE = "catppuccin-mocha";
 const HOME_LAYOUT = "herdr-kumi";
 const GLASS_LAYOUT = "herdr-kumi-glass";
+const GLASS_OPACITY = "kumi.glassOpacity";
+const GLASS_OPACITY_CUSTOM = "kumi.glassOpacityCustom";
 
 const THEMES = [
   { name: "Dark", jp: "暗", theme: "kumi-dark", dark: true, glass: false },
@@ -86,6 +89,33 @@ async function writeCatppuccin(accent) {
   if (old !== text) await writeTextFile(path, text, old);
 }
 
+function glassThemeName(base, opacity) {
+  return opacity === null ? base : `${base}-${opacity}`;
+}
+
+async function prepareGlassTheme(entry, opacity) {
+  const name = glassThemeName(entry.theme, opacity);
+  if (opacity === null) return name;
+  const dir = `${appHome()}/themes`;
+  const base = parseObject(await readTextFile(`${dir}/${entry.theme}.json`));
+  if (!base?.colors?.background || !base.colors.chrome) return null;
+  const path = `${dir}/${name}.json`;
+  const text = `${JSON.stringify(withGlassOpacity(base, opacity), null, 2)}\n`;
+  const old = await readTextFile(path);
+  if (old !== text) await writeTextFile(path, text, old);
+  return name;
+}
+
+async function prepareGlassThemes(opacity) {
+  const names = await Promise.all(GLASS.map(entry => prepareGlassTheme(entry, opacity)));
+  return names.every(Boolean) ? names : null;
+}
+
+function applyGlassThemes(names) {
+  // app.theme sets only the light or dark half; keep both in sync with automatic appearance.
+  for (const name of names) run("app.theme", { name });
+}
+
 /**
  * A theme's colors by name, for its card. Catppuccin falls back to the Mocha file and the accent.
  * @returns {Record<string, Color>}
@@ -124,6 +154,17 @@ function swatch(tc, s, glass) {
 // The popup's size: eva.js's openLayoutPanel(), which any kumi mod can call.
 export class LayoutPanel {
   constructor(cx) {
+    this.opacityInvalid = false;
+    if (window()?.platform === "linux") {
+      const value = glassOpacity(shared(GLASS_OPACITY)) ?? glassOpacity(shared(GLASS_OPACITY_CUSTOM)) ?? 50;
+      this.opacityInput = InputState.new({ value: String(value) });
+      this.opacityInput.on("submit", (_e, cx) => this.applyCustomOpacity(cx));
+      this.opacityInput.on("change", (_e, cx) => {
+        if (!this.opacityInvalid) return;
+        this.opacityInvalid = false;
+        cx.notify();
+      });
+    }
     // settings.json's `appearance`: "light" or "dark", null when the system's (loading: undefined).
     this.appearance = undefined;
     cx.spawn(async cx => {
@@ -140,12 +181,49 @@ export class LayoutPanel {
   /** Shows a theme: Kumi or its Glass twin, the theme's half of the layout's theme, its appearance. */
   pick(entry, cx) {
     cx.spawn(async cx => {
+      const useLinuxGlass = entry.glass && window()?.platform === "linux";
+      const names = useLinuxGlass ? await prepareGlassThemes(glassOpacity(shared(GLASS_OPACITY))) : null;
+      if (useLinuxGlass && !names) return;
       if (entry.theme === CATPPUCCIN) await writeCatppuccin(currentAccent());
       const name = shared("layout");
       const target = entry.glass ? GLASS_LAYOUT : HOME_LAYOUT;
       if ((name === HOME_LAYOUT || name === GLASS_LAYOUT) && name !== target) run("layout.switch", { name: target });
-      run("app.theme", { name: entry.theme });
+      if (names) applyGlassThemes(names);
+      else run("app.theme", { name: entry.theme });
       if (typeof this.appearance === "string") await this.setAppearance(entry.dark ? "dark" : "light");
+      cx.notify();
+    });
+  }
+
+  applyCustomOpacity(cx) {
+    const opacity = parseGlassOpacity(this.opacityInput.value());
+    if (opacity === null) {
+      this.opacityInvalid = true;
+      cx.notify();
+      return;
+    }
+    this.opacityInput.set_value(String(opacity));
+    this.setGlassOpacity(opacity, cx);
+  }
+
+  resetGlassOpacity(cx) {
+    const previous = glassOpacity(shared(GLASS_OPACITY));
+    if (previous !== null) setShared(GLASS_OPACITY_CUSTOM, previous);
+    const value = previous ?? glassOpacity(shared(GLASS_OPACITY_CUSTOM)) ?? 50;
+    this.opacityInput.set_value(String(value));
+    this.setGlassOpacity(null, cx);
+  }
+
+  setGlassOpacity(opacity, cx) {
+    this.opacityInvalid = false;
+    cx.spawn(async cx => {
+      if (shared("layout") === GLASS_LAYOUT) {
+        const names = await prepareGlassThemes(opacity);
+        if (!names) return;
+        applyGlassThemes(names);
+      }
+      if (opacity !== null) setShared(GLASS_OPACITY_CUSTOM, opacity);
+      setShared(GLASS_OPACITY, opacity);
       cx.notify();
     });
   }
@@ -203,16 +281,17 @@ export class LayoutPanel {
         .on_click(() => this.close()).child(icon("x", 13)));
   }
 
-  card(v, entry, enabled) {
+  card(v, entry) {
     const { t, s } = v;
-    const on = v.current === entry.theme || (entry.theme === CATPPUCCIN && v.current === CATPPUCCIN_BASE);
+    const name = entry.glass ? glassThemeName(entry.theme, v.opacity) : entry.theme;
+    const on = v.current === name || v.current === entry.theme || (entry.theme === CATPPUCCIN && v.current === CATPPUCCIN_BASE);
     let tag = "";
-    if (v.follow && entry.theme === v.day) tag = "DAY";
-    if (v.follow && entry.theme === v.night) tag = "NIGHT";
+    if (v.follow && (name === v.day || entry.theme === v.day)) tag = "DAY";
+    if (v.follow && (name === v.night || entry.theme === v.night)) tag = "NIGHT";
     return v_flex().id(`theme-${entry.theme}`).flex_1().min_w(0).gap(5).p(4).pb(6).relative()
       .border(1).border_color(on ? t.accent : t.border).bg(t.chrome)
-      .when(enabled, el => el.cursor_pointer().hover(st => st.border_color(on ? t.accent : t.raised))
-        .on_click((_e, cx) => this.pick(entry, cx)))
+      .cursor_pointer().hover(st => st.border_color(on ? t.accent : t.raised))
+      .on_click((_e, cx) => this.pick(entry, cx))
       .child(swatch(themeColors(entry.theme), s, entry.glass))
       .child(h_flex().gap(5).px(2).items_center().child(label(entry.name, on ? t.foreground : t.muted, s.label))
         .when(kanjiOn(), el => el.child(kanji(entry.jp, t.dim, s.label))))
@@ -232,15 +311,34 @@ export class LayoutPanel {
       .child(swatches);
   }
 
-  // Glass needs the window blur, which Kumi offers on macOS only: elsewhere the row stays, unlit.
+  // Glass is made for macOS's window blur but open everywhere: elsewhere the blur, if any, comes
+  // from the system or compositor.
   glassRow(v) {
     const { t, s } = v;
     const note = div().flex_1().min_w(0).text_size(s.mono - 1).text_color(t.dim)
-      .child(v.mac ? "Desktop shows through, blurred" : "macOS only: window blur");
+      .child(v.mac ? "Desktop shows through, blurred" : "Blur depends on your compositor");
     return v_flex().flex_none().gap(4)
-      .child(this.row(v, "Glass", "硝子", label("macOS", t.dim, s.label - 1)))
-      .child(h_flex().flex_none().gap(6).items_center().when(!v.mac, el => el.opacity(0.45))
-        .children(GLASS.map(entry => this.card(v, entry, v.mac))).child(note));
+      .child(this.row(v, "Glass", "硝子", label("for macOS", t.dim, s.label - 1)))
+      .child(h_flex().flex_none().gap(6).items_center()
+        .children(GLASS.map(entry => this.card(v, entry))).child(note))
+      .when(v.linux, el => el.child(this.glassOpacityRow(v)));
+  }
+
+  glassOpacityRow(v) {
+    const { t, s } = v;
+    const height = s.row - 8;
+    const controls = h_flex().flex_none().items_center().p(2).gap(2).bg(t.chrome)
+      .child(segment(t, "Default", v.opacity === null, height)
+        .id("glass-opacity-default").on_click((_e, cx) => this.resetGlassOpacity(cx)))
+      .child(segment(t, "Custom", v.opacity !== null, height)
+        .id("glass-opacity-custom").on_click((_e, cx) => this.applyCustomOpacity(cx)))
+      .child(h_flex().flex_none().items_center().h(height).px(4).border(1).border_color(t.border)
+        .child(Input.new(this.opacityInput).w(34).h_full().text_size(s.label).text_color(t.foreground))
+        .child(label("%", t.muted, s.label)));
+    return v_flex().flex_none().gap(2)
+      .child(this.row(v, "Glass opacity", "不透明度", null))
+      .child(h_flex().flex_none().items_center().gap(6).child(controls)
+        .when(this.opacityInvalid, el => el.child(label("Enter 0–100", t.muted, s.label))));
   }
 
   themeSection(v) {
@@ -250,7 +348,7 @@ export class LayoutPanel {
       .child(toggle(t, v.follow));
     return this.section(v)
       .child(this.row(v, "Theme", "配色", null))
-      .child(h_flex().flex_none().gap(6).children(THEMES.map(entry => this.card(v, entry, true))))
+      .child(h_flex().flex_none().gap(6).children(THEMES.map(entry => this.card(v, entry))))
       .child(this.accentRow(v))
       .child(this.glassRow(v))
       .child(h_flex().id("layout-follow").flex_none().w_full().cursor_pointer().tooltip("Light by day, your dark theme by night")
@@ -292,8 +390,10 @@ export class LayoutPanel {
   render(t) {
     const s = sizes();
     const st = settings();
+    const platform = window()?.platform;
+    const linux = platform === "linux";
     const v = {
-      t, s, mac: window()?.platform === "macos", follow: this.appearance === null,
+      t, s, linux, mac: platform === "macos", opacity: linux ? glassOpacity(shared(GLASS_OPACITY)) : null, follow: this.appearance === null,
       current: String(st.theme ?? ""), day: String(st.theme_light ?? ""), night: String(st.theme_dark ?? ""),
     };
     return v_flex().id("kumi-layout").size_full().bg(t.popover).border(1).border_color(t.raised)

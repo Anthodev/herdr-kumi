@@ -22,7 +22,7 @@ the window, with quotas and machine stats on the bottom edge.
   and terminal-font numbers. Dark uses a zinc background (`#09090b`), a
   `#1f1f23` selection and a `#d5b465` amber accent. The focused pane row gets
   a 2 px accent rail. Light and Catppuccin Mocha use the same structure;
-  Glass Dark and Light use translucent colors on macOS. Compact density
+  Glass Dark and Light use translucent colors, made for macOS's window blur. Compact density
   shrinks the 46 px top bars to 30 px and the status bar and pane headers to
   22 px.
 
@@ -94,7 +94,9 @@ not by the layout's tab bar.
 - An agent block must resize after paint, only when the height changes and
   outside `checking()`; otherwise the layout can redraw in a loop.
 - Theme and Glass changes use theme files and the generated Glass layout,
-  not layout-option patches for colors or window blur. Change
+  not layout-option patches for colors or window blur. On Linux, the Layout panel
+  keeps the chosen Glass opacity in shared state and generates light and dark
+  variants without changing the shipped themes. Change
   `lib/eva.js`, not the per-mod copies.
 - Hot reload does not follow edits through a mod symlink. After changing a
   linked mod, touch the symlink with `touch -h` before checking it in Herdr.
@@ -111,7 +113,8 @@ not by the layout's tab bar.
   the hierarchy.
 - The panel buttons show the expected views. The meters show details on
   hover. Theme and density changes keep sidebar, tab bar, headers and status
-  bar in step. Test Glass on macOS.
+  bar in step. Test Glass on macOS and the Glass opacity control on Linux,
+  including switching appearance and returning to Default.
 - Run the [generated-file checks and tests](README.md#development), check
   each mod with `herdr-app check`, and verify `herdr-app status` reports
   `herdr-kumi` with no errors. Check the rendered zones in a screenshot.

@@ -3,7 +3,7 @@
 Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 <p align="center">
   <a href="https://herdr.dev/"><img alt="Herdr App" src="https://img.shields.io/badge/Herdr%20app-layout-555"></a>
-  <a href="layouts/herdr-kumi-glass.json"><img alt="Glass on macOS" src="https://img.shields.io/badge/Glass-macOS-625a9e"></a>
+  <a href="layouts/herdr-kumi-glass.json"><img alt="Glass, made for macOS" src="https://img.shields.io/badge/Glass-made%20for%20macOS-625a9e"></a>
 </p>
 <p align="center">
   <a href="#install">Install</a> ·
@@ -39,9 +39,9 @@ Screenshots use fictional projects and simulated agent activity. Click a screens
 | --- | --- | --- |
 | [![Kumi in Dark with split panes](preview.png)](preview.png) | [![Kumi in Catppuccin Mocha with the Lavender accent](docs/screenshots/catppuccin-mocha.png)](docs/screenshots/catppuccin-mocha.png) | [![Kumi in Light with spaces, agents and the active terminal](docs/screenshots/light.png)](docs/screenshots/light.png) |
 
-### Glass on macOS
+### Glass
 
-Glass Dark and Glass Light use translucent surfaces. These full-interface previews come from the [web prototype](prototypes/eva-ui/index.html), with simulated window blur and fictional data. They are not native macOS captures.
+Glass Dark and Glass Light use translucent surfaces. They are made for macOS's window blur but work on every system; elsewhere, the blur depends on the compositor. These full-interface previews come from the [web prototype](prototypes/eva-ui/index.html), with simulated window blur and fictional data. They are not native macOS captures.
 
 | Glass Dark | Glass Light |
 | --- | --- |
@@ -118,11 +118,12 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 
 | Setting | Choices |
 | --- | --- |
-| Theme | Dark (default), Light, or Catppuccin Mocha with any of its 14 accents (lavender by default). Glass Dark and Glass Light are macOS-only. |
+| Theme | Dark (default), Light, or Catppuccin Mocha with any of its 14 accents (lavender by default). Glass Dark and Glass Light, made for macOS. |
+| Glass opacity (Linux) | Default or Custom (0–100%). Type a percentage and press Enter or click Custom. Changes the Glass background and sidebar, not the text or the compositor’s blur. |
 | Density | Normal (default) or Compact |
 | Layout options | Kanji, Pane gaps, Sidebar button, Space marks, and Helpers |
 
-The panel writes to Herdr App’s `settings.json`. Changing the Catppuccin accent generates an untracked `themes/kumi-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json).
+The panel writes to Herdr App’s `settings.json`. Changing the Catppuccin accent generates an untracked `themes/kumi-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity likewise generates theme variants in the Herdr App config without modifying the originals.
 
 ## Privacy
 
