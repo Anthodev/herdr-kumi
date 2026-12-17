@@ -5,6 +5,43 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+This release lets **`kumi-side` integrate external mods as side panels**: any mod you have already installed that has a view can now get its own button in Kumi's tab bar and open in the side panel, next to Files, Search, Sessions and GitLab. You choose these panels, their order and their icons from the Layout panel, without editing the layout JSON by hand. It also brings the file preview into Kumi as **`kumi-preview`**, whose Quick look can now copy text, and fixes the sub-agent tree marks and the branch shown in colocated Jujutsu repos.
+
+### Highlight: external mods as side panels, from `kumi-side`
+
+Until now, putting another mod in the side panel meant editing the layout by hand: adding a block under the `panel-body` stack of `layouts/herdr-kumi.json` (and of the Glass variant), in a file linked from this checkout. In 1.2 there is nothing to edit: open **Layout settings** (the sidebar's top bar, or the palette): a new **Panels** line counts the panels shown and the external mods added, and **Manage…** opens the Panels dialog, where installed mods join Kumi's panels:
+
+- **Add an installed mod as a panel**: the dialog lists the mods with a view found in your `mods/` folder. Check one and Kumi writes the block into the generated layouts itself, normal and Glass; it gets a tab-bar button and opens in the side panel like Kumi's own panels. Mods without a view and Kumi's own mods are not offered; a mod declaring an overlay panel is badged "may not fit"; a choice kept for a mod you removed stays greyed as "not installed".
+- **Kumi installs nothing**: it only offers mods already in your `mods/` folder. Mods are trusted code (network, programs, files outside their folder): only add panels for mods you trust.
+- **Give it an icon**: an added panel shows the mod's `icon.svg` (or `<mod>.svg`), else its initial. Click its icon in the dialog to choose another: the mod's own SVGs, Kumi's, or one of Lucide's ~2,200 icons (vendored `lucide-static` 1.94.0, ISC), with a search over icon names and tags. Kumi's own panels can change icon the same way.
+- **Show, hide and reorder all panels**: external and built-in panels share one list. Check the ones that get a button, and set their order by drag-and-drop or with the arrows; the order is shared by the normal and Glass layouts. Hiding a panel closes it if it is showing; Search keeps its shortcut and command.
+- **Tab bar**: `kumi-tabs` follows this order and gathers the buttons that do not fit under a "more" button.
+- **Upgrading**: run `./link.sh` after updating. To make room for external panels, the installed layouts become real files generated from bases linked under `kumi/base/` (an old layout link is migrated, with a backup under `~/.config/herdr-app-backups/`), and `icons/` is linked as `kumi/icons`. If Kumi no longer appears after an update, run `./link.sh --repair-layouts`.
+
+### Highlight: `kumi-preview`, the file preview built into Kumi
+
+The preview that `kumi-files` opens (Enter for a tab, Space for the floating Quick look) was Herdr Roundup's `roundup-preview`, a separate companion mod. It is now Kumi's own mod, `kumi-preview`, cloned from it and credited:
+
+- **Copy from Quick look**: copying text from the floating window did not work. Its header now has a **Copy** button: it copies the selection, else the whole file, and a notification says which. In the rendered Markdown, `Ctrl+C` copies the selection too.
+- **Selecting in rendered Markdown**: Herdr's floating window takes a drag to move itself, so a drag cannot select rendered Markdown there; a triple-click selects a paragraph. To select freely, switch to **Raw** (drag, then `Ctrl+C`) or open the file in a tab.
+- **One companion fewer**: `link.sh` no longer asks for `roundup-preview`. Its shared keys and cache now carry `kumi-preview`'s name, so nothing is shared with Roundup's mods.
+- **Upgrading**: run `./link.sh` to link `kumi-preview`. If nothing else uses them, `roundup-preview` and `roundup-files` can then be removed from `~/.config/herdr-app/mods/`.
+
+### Features
+
+- feat(preview): add kumi-preview, Kumi's own file preview, with a Copy button in Quick look ([`1583d0e82590`](https://github.com/Anthodev/herdr-kumi/commit/1583d0e8259022f7b9a34e4a3b1c275e052a73e2c87ddeae2403f34541fd7786))
+- feat(panels): make the side panel modular with installed mods and an icon picker ([`99e9eb4539d1`](https://github.com/Anthodev/herdr-kumi/commit/99e9eb4539d1ecff46dbbfc45fddedc1c88994eca5d287a1454ca3cba3784392))
+
+### Fixes
+
+- fix(layout): fit the settings popup to its Panels line, so it no longer scrolls on a tall window ([`85648fd4850e`](https://github.com/Anthodev/herdr-kumi/commit/85648fd4850e0ea2225be2524d5fcca97e39778c7fc01d2b2253f8665761f44c))
+- fix(spaces,agents): draw sub-agent tree marks as full-height borders ([`b511660e4b9c`](https://github.com/Anthodev/herdr-kumi/commit/b511660e4b9ccf396881b119a1d458956d8c038128b20e0487e1ef38ba0a8a2f))
+- fix(spaces): show the jj bookmark instead of "detached" in colocated repos ([`ba6c73d03631`](https://github.com/Anthodev/herdr-kumi/commit/ba6c73d0363163cfe67fdd26e3ec3253941fccc306fb21894e2abefee4bf5c94))
+
+**Full changelog**: [v1.1.0...v1.2.0](https://github.com/Anthodev/herdr-kumi/compare/v1.1.0...v1.2.0)
+
 ## [1.1.0] - 2026-12-17
 
 This release introduces **live sub-agent conversation viewing** through the new `kumi-subagent` mod, and tracks in-process Pi sub-agents from `@tintinweb/pi-subagents` alongside child-process and transcript-based sub-agents.
