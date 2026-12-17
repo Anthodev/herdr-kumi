@@ -49,6 +49,30 @@ export function nameIn(text) {
 
 const pidsOf = (/** @type {any} */ text) => (text ?? "").split(" ").filter((/** @type {string} */ p) => /^\d+$/.test(p)).map(Number);
 
+// A launcher shell keeps the terminal's foreground group (`fish -ic 'command pi; exec fish -i'`,
+// how a new space or kumi-new starts an agent): its agent is a child in the same group, and the
+// files keyed by the agent's pid (pi-context.js's, Claude's sessions/<pid>.json) name that child.
+const LAUNCH_DEPTH = 2;
+
+/** The agent's own process at or under a terminal's foreground one: the first, breadth first,
+ *  whose process name is one of `names`; else the foreground's.
+ *  @param {number} pid @param {string[]} names @param {(path: string) => Promise<string | null>} read */
+export async function agentPid(pid, names, read) {
+  const safe = (/** @type {string} */ path) => read(path).catch(() => null);
+  const wanted = names.filter(Boolean).map((n) => String(n).slice(0, 15));
+  let level = [pid];
+  for (let depth = 0; depth <= LAUNCH_DEPTH && level.length > 0; depth++) {
+    const next = [];
+    for (const p of level) {
+      const comm = parseStat(await safe(`/proc/${p}/stat`))?.comm;
+      if (comm && wanted.includes(comm)) return p;
+      if (depth < LAUNCH_DEPTH) next.push(...pidsOf(await safe(`/proc/${p}/task/${p}/children`)));
+    }
+    level = next;
+  }
+  return pid;
+}
+
 // One child of `parent` (a pid running `comm`): its row and those under it, or none.
 /** @param {string | number} pid @param {string} comm @param {string} parent @param {number} depth @param {any} x */
 async function kidRows(pid, comm, parent, depth, x) {

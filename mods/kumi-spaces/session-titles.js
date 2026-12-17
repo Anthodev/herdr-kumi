@@ -16,6 +16,7 @@
 // grep patterns are kumi-sessions' (sessions.js), trimmed to what this needs.
 
 import { agents, appHome, exec, hc, home, readTextFile, terminals } from "herdr";
+import { agentPid } from "./proc-kids.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 // One JSON string character: anything but a quote or backslash, or an escape pair (grep -E).
@@ -239,11 +240,13 @@ async function newestPiLike(tool, fg, h) {
 /** @param {any} a @param {string} tool @param {any} fg @param {any} h @param {any} alone */
 async function sessionId(a, tool, fg, h, alone) {
   let id = resumedId((fg.argv ?? []).map(String));
-  if (tool === "pi" && fg.pid) {
+  // A launcher shell may be in front: the files below name the agent's own pid.
+  const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile) : null;
+  if (tool === "pi" && pid) {
     const c = await readJson(`${home()}/.cache/herdr-roundup/context/pi/${a.address}.json`);
-    if (c?.pid === fg.pid && UUID.test(String(c.session ?? ""))) id = String(c.session).match(UUID)[0];
-  } else if (tool === "claude" && fg.pid) {
-    const s = await readJson(`${h.claude}/sessions/${fg.pid}.json`);
+    if (c?.pid === pid && UUID.test(String(c.session ?? ""))) id = String(c.session).match(UUID)[0];
+  } else if (tool === "claude" && pid) {
+    const s = await readJson(`${h.claude}/sessions/${pid}.json`);
     if (UUID.test(String(s?.sessionId ?? ""))) id = String(s.sessionId).match(UUID)[0];
   }
   if (!id && alone && PI_LIKE.includes(tool)) id = await newestPiLike(tool, fg, h);

@@ -16,7 +16,7 @@ import { clean, paneLabel, SESSION_TITLES } from "./pane-label.js";
 // kumi: where each agent works (jj bookmark or git branch, workspace or worktree), under its name.
 import { lookWhere, AGENT_WHERE } from "./agent-where.js";
 // kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
-import { lookProcKids, PROC_KIDS } from "./proc-kids.js";
+import { agentPid, lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { openSubagent } from "./subagent-open.js";
@@ -76,13 +76,24 @@ const subName = (/** @type {any} */ k) => k.name || k.template || k.program?.nam
 // omp's: their sub-agents come from their transcripts (session-kids.js), and a child process
 // under their own name is a helper (omp's JS worker).
 const INSIDE = new Set(["claude", "claude-code", "omp"]);
+// The pid is the agent's own (agentPid), not its launcher shell's; the foreground comes from
+// terminals(), else `hc get`.
 /** @param {(a: import("herdr").AgentInfo) => boolean} keep */
-function localAgents(keep) {
+async function localAgents(keep) {
   const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
-  return agents().filter((a) => !a.address.includes("/") && keep(a)).map((a) => {
+  const found = await Promise.all(agents().filter((a) => !a.address.includes("/") && keep(a)).map(async (a) => {
     const k = byAddress.get(a.address);
-    return { address: a.address, pid: k?.foreground?.pid, program: k?.program };
-  }).filter((p) => p.pid);
+    const fg = k?.foreground ?? (await hcForeground(a.address));
+    if (!fg?.pid) return null;
+    const pid = await agentPid(fg.pid, [a.app, a.program?.key, a.program?.name], readTextFile);
+    return { address: a.address, pid, program: k?.program };
+  }));
+  return found.filter(Boolean);
+}
+/** @param {string} address */
+async function hcForeground(address) {
+  const r = await hc(["get", address, "--json"]).catch(() => null);
+  try { return JSON.parse(r.stdout).foreground ?? null; } catch { return null; }
 }
 const agentProcs = () => localAgents((a) => !INSIDE.has(a.app) && !INSIDE.has(a.program?.key));
 const piProcs = () => localAgents((a) => a.app === "pi" || a.program?.key === "pi");
@@ -110,7 +121,7 @@ async function sessionKids(sessionMemo, memo) {
     ? lookSessionKids([], [], readTextFile, memo)
     : exec("sh", ["-c", LIST_KIDS, "sh", ...sessions.map((s) => s.dir)]).catch(() => null)
         .then((r) => lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo));
-  const fromPi = lookPiKids(piProcs(), `${home()}/.cache/herdr-roundup/context/pi`, readTextFile);
+  const fromPi = piProcs().then((procs) => lookPiKids(procs, `${home()}/.cache/herdr-roundup/context/pi`, readTextFile));
   return [...(await fromFiles), ...(await fromPi)];
 }
 // kumi: a sub-agent row's hint: one without a terminal (proc-kids / session-kids) opens its transcript.
@@ -299,7 +310,7 @@ export default class Spaces extends View {
         try {
           const [titles, where, ownProcs, inside] = await Promise.all([
             lookSessions(this.sessionMemo), lookWhere(this.whereMemo),
-            lookProcKids(agentProcs(), readTextFile, this.procMemo), sessionKids(this.sessionMemo, this.kidsMemo),
+            agentProcs().then((procs) => lookProcKids(procs, readTextFile, this.procMemo)), sessionKids(this.sessionMemo, this.kidsMemo),
           ]);
           const procKids = [...ownProcs, ...inside];
           let changed = false;

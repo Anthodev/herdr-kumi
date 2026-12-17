@@ -2,6 +2,7 @@
 // full-text search, the preview, which ones are running now, and bringing one back.
 import { agents, appHome, exec, hc, home, notify, readTextFile, run, terminals } from "herdr";
 import * as fs from "fs/promises";
+import { agentPid } from "./proc-kids.js";
 
 const expand = (p) => (p === "~" || p.startsWith("~/") ? home() + p.slice(1) : p);
 const dirname = (p) => p.replace(/\/[^/]*$/, "") || "/";
@@ -546,12 +547,15 @@ export async function live() {
     if (!fg) return;
     let id = resumedId(fg.argv ?? []);
     const tool = harnessOf(a);
-    if (fg.pid && tool === "claude") {
-      id = (await readJson(`${h.claude}/sessions/${fg.pid}.json`))?.sessionId ?? id;
-    } else if (fg.pid && tool === "omo") {
-      id = holders[fg.pid] ?? id;
-    } else if (fg.pid && tool === "omp") {
-      id = (await ompSession(h, fg.pid)) ?? id;
+    // kumi: a launcher shell may be in front (`fish -ic 'command claude; exec fish -i'`): the
+    // files below are keyed by the agent's own pid.
+    const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile) : null;
+    if (pid && tool === "claude") {
+      id = (await readJson(`${h.claude}/sessions/${pid}.json`))?.sessionId ?? id;
+    } else if (pid && tool === "omo") {
+      id = holders[pid] ?? id;
+    } else if (pid && tool === "omp") {
+      id = (await ompSession(h, pid)) ?? id;
     }
     if (id) out[id] = { terminal: a.address, status: a.status, where: `${a.space_name} / ${a.tab_name}` };
   }));
