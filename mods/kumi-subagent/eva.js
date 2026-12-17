@@ -183,6 +183,24 @@ export function rail(color) {
 }
 
 /**
+ * A tree mark drawn with borders, the row's full height whatever the font (text box-drawing
+ * glyphs leave gaps between rows and wrap in a narrow cell): "│" runs through, "├" branches
+ * off, "└" ends, anything else is an empty cell. Give its row a fixed height.
+ * @param {string} mark
+ * @param {Color} color
+ * @param {number} width
+ */
+export function treeCell(mark, color, width) {
+  const x = Math.floor(width / 2);
+  const up = mark === "│" || mark === "├" || mark === "└";
+  const arm = mark === "├" || mark === "└";
+  const down = mark === "│" || mark === "├";
+  return div().flex().flex_col().flex_none().w(width).h_full()
+    .child(div().flex_1().ml(x).border_color(color).when(up, (el) => el.border_l(1)).when(arm, (el) => el.border_b(1)))
+    .child(div().flex_1().ml(x).border_color(color).when(down, (el) => el.border_l(1)));
+}
+
+/**
  * A square glyph box: an agent's initial, `$` for a shell. `ink` is the glyph's color.
  * @param {Record<string, Color>} t
  * @param {Color} [ink]

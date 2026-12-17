@@ -6,7 +6,7 @@ import { View, div, image, svg, Background } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
 // kumi: the EVA look (eva.js): sizes after the `density` option, labels, kanji, state codes.
-import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, veil } from "./eva.js";
+import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, treeCell, veil } from "./eva.js";
 import { openSubagent } from "./subagent-open.js";
 
 /** @param {any} node @param {any} id */
@@ -67,8 +67,6 @@ const whereLine = (/** @type {any} */ id, /** @type {any} */ at, /** @type {impo
   .tooltip(at.tip)
   .child(svg("mods/workspace-chrome/branch.svg").size(sizes().mono - 1).flex_none())
   .child(div().min_w(0).truncate().child(at.text));
-// kumi: tree marks as text in the terminal font: │ runs through, ├ branches off, └ ends.
-const TREE = { "│": "│", "├": "├╴", "└": "└╴" };
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1,12}(?:\.\.\.)?$/i;
 const MARK = /^(?:[\u2800-\u28ff\u2733\u273b\u273d\u2736\u2722\u00b7][\uFE0E\uFE0F]?\s+)+/u;
 /** @param {string} s */
@@ -281,7 +279,7 @@ export default class Agents extends View {
     });
   }
 
-  // kumi: EVA: text tree marks, a small glyph box, the name, the state's code (none at rest).
+  // kumi: EVA: drawn tree marks, a small glyph box, the name, the state's code (none at rest).
   /** @param {Record<string, `#${string}`>} t @param {any} x @param {any} shown */
   subRow(t, x, shown) {
     const s = sizes();
@@ -298,7 +296,7 @@ export default class Agents extends View {
         if (this.listed.has(k.address)) return run("pane.focus", { terminal: k.address });
         return k.proc ? openSubagent(k, name, st) : this.peek(k.address);
       })
-      .children(x.lines.map((/** @type {string | number} */ l) => div().w(Math.round(s.mono * 1.25)).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(TREE[l] ?? "")))
+      .children(x.lines.map((/** @type {string} */ l) => treeCell(l, t.input, Math.round(s.mono * 1.25))))
       .child(agentGlyph(t, k.program, on, s.glyph - 4))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(name))
       .when(Boolean(st) && st !== "idle", (el) => el.child(code(t, st, true)));

@@ -20,7 +20,7 @@ import { lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { openSubagent } from "./subagent-open.js";
-import { code, heading, monoFont, rail, sizes, veil } from "./eva.js";
+import { code, heading, monoFont, rail, sizes, treeCell, veil } from "./eva.js";
 
 // kumi: a place key (`where()`, the JSON of [machine, folder]) back to its parts. A broken one,
 // which nothing here writes, reads as no place rather than throwing.
@@ -127,19 +127,6 @@ function whereLine(at, ink) {
   return h_flex().min_w(0).gap(4).items_center().font_family(monoFont()).text_size(s.mono - 0.5).font_normal().text_color(ink)
     .child(svg("mods/workspace-chrome/branch.svg").size(s.mono - 1).flex_none())
     .child(div().min_w(0).truncate().child(at.text));
-}
-// kumi: tree marks as text in the terminal font: │ runs through, ├ branches off, └ ends.
-const TREE = { "│": "│", "├": "├╴", "└": "└╴" };
-/** @param {string | number} l @param {any} t */
-function treeLine(l, t) {
-  const s = sizes();
-  return div().w(Math.round(s.mono * 1.25)).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(TREE[l] ?? "");
-}
-// kumi: a pane row's own tree mark, under its space.
-/** @param {string | number | boolean | import("gpui-kit").NativeElement | import("gpui-kit").Entity} ch @param {any} t */
-function treeMark(ch, t) {
-  const s = sizes();
-  return div().w(10).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(ch);
 }
 // kumi: a space's color (shared `space.colors`: a theme color's name or a hex), the accent by default.
 /** @param {any} t @param {any} id */
@@ -393,7 +380,8 @@ export default class Spaces extends View {
       turns[p.pane] = turn[p.terminal];
       const ended = this.busy[p.pane] && !busy[p.pane];
       const turned = typeof turns[p.pane] === "number" && typeof this.turns[p.pane] === "number" && turns[p.pane] !== this.turns[p.pane];
-      if (ended || turned) this.sameRepo(at[spaceOf[p.tab].id], keys).forEach((k) => due.add(k));
+      if (!ended && !turned) continue;
+      for (const k of this.sameRepo(at[spaceOf[p.tab].id], keys)) due.add(k);
     }
     this.busy = busy;
     this.turns = turns;
@@ -449,7 +437,8 @@ export default class Spaces extends View {
   reconnect(machine, cx) {
     const name = machine.name;
     if (this.reconnecting[name]?.busy) return;
-    const state = this.reconnecting[name] ??= { machine, removed: false };
+    this.reconnecting[name] ??= { machine, removed: false };
+    const state = this.reconnecting[name];
     state.busy = true;
     state.error = null;
     localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
@@ -522,10 +511,11 @@ export default class Spaces extends View {
       if (r.code !== 0) {
         // Only git's own "no" is remembered as no repo; anything else is asked again, and keeps
         // what it knew: one failed look doesn't take a repo's worktrees off their card.
-        if (!/not a git repository/i.test(r.stderr)) {
+        if (/not a git repository/i.test(r.stderr)) this.git[key] = null;
+        else {
           this.unsure.add(key);
           this.git[key] ??= null;
-        } else this.git[key] = null;
+        }
         return;
       }
       // The repo and whether this is a worktree of it, in one process (git-parse.js).
@@ -713,8 +703,12 @@ export default class Spaces extends View {
     const answered = (/** @type {import("herdr").SpaceInfo} */ w) => !parseKey(where(w, ps))[1] || where(w, ps) in this.git;
     const late = (/** @type {number} */ since) => Date.now() - since > WAIT;
     const firstReady = late(this.start) || sp.every((w) => !this.first.has(w.id) || answered(w));
-    const ready = (/** @type {import("herdr").SpaceInfo} */ w) => this.shown.has(w.id)
-      || (this.first.has(w.id) ? firstReady : answered(w) || late(this.born[w.id] ??= Date.now()));
+    const ready = (/** @type {import("herdr").SpaceInfo} */ w) => {
+      if (this.shown.has(w.id)) return true;
+      if (this.first.has(w.id)) return firstReady;
+      this.born[w.id] ??= Date.now();
+      return answered(w) || late(this.born[w.id]);
+    };
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     this.cards = {};
     this.ordering = null;
@@ -821,7 +815,11 @@ export default class Spaces extends View {
     const all = [...(terminals() ?? []), ...this.procKids];
     this.kin = { all, listed: new Map(listed.map((a) => [a.address, a.status])), parentOf: new Map(all.map((k) => [k.address, k.parent])) };
     const crew = {}; // space -> its agents
-    for (const a of listed) if (!this.kin.listed.has(this.kin.parentOf.get(a.address))) (crew[a.space] ??= []).push(a);
+    for (const a of listed) {
+      if (this.kin.listed.has(this.kin.parentOf.get(a.address))) continue;
+      crew[a.space] ??= [];
+      crew[a.space].push(a);
+    }
     return crew;
   }
 
@@ -1222,13 +1220,13 @@ export default class Spaces extends View {
       .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.midPress = p.pane; })
       .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.midPress === p.pane) run("pane.close", { pane: p.pane }); this.midPress = null; })
       .when(tabs > 1, (el) => el.child(div().w(9).flex_none().font_family(monoFont()).text_size(s.mono - 1).text_color(quiet).child(String(n))))
-      .child(treeMark(last ? "└" : "├", t))
+      .child(treeCell(last ? "└" : "├", t.input, 10))
       .child(paneGlyph(t, p.program, here ? t.foreground : t.muted, s.glyph))
       .child(at ? v_flex().flex_1().min_w(0).child(name).child(whereLine(at, quiet)) : name.flex_1())
       .child(this.paneEnd(p, agent, status, t, quiet))
       .when(subs.length > 0, (el) => el.child(this.subFold(p.terminal, subs.length, folded, mostUrgent(subSts), t)));
     if (folded) return [row];
-    return [row, ...subs.map((/** @type {any} */ x) => this.subRow(x, w, t, tabs, kept))];
+    return [row, ...subs.map((/** @type {any} */ x) => this.subRow(x, w, t, tabs, kept, last))];
   }
 
   // kumi: a session's title leads the tooltip: the row often cuts it.
@@ -1278,8 +1276,9 @@ export default class Spaces extends View {
 
   // kumi: a sub-agent under its parent's pane row (Orca's): tree marks under the parent's glyph, a
   // small glyph box, its name, its state's code. A click focuses its pane when it was kept, else peeks it.
-  /** @param {any} x @param {any} w @param {Record<string, `#${string}`>} t @param {number} tabs @param {any} kept */
-  subRow(x, w, t, tabs, kept) {
+  // `last`: its parent pane is the space's last, else the pane column's │ runs through it.
+  /** @param {any} x @param {any} w @param {Record<string, `#${string}`>} t @param {number} tabs @param {any} kept @param {boolean} last */
+  subRow(x, w, t, tabs, kept, last) {
     const s = sizes();
     const k = x.t;
     const st = subStatus(k, this.kin.listed);
@@ -1297,8 +1296,8 @@ export default class Spaces extends View {
         return k.proc ? openSubagent(k, name, st) : run("terminal.peek", { terminal: k.address });
       })
       .when(tabs > 1, (el) => el.child(div().w(9).flex_none()))
-      .child(div().w(10).flex_none())
-      .child(h_flex().flex_none().children(x.lines.map((/** @type {any} */ l) => treeLine(l, t))))
+      .child(treeCell(last ? "" : "│", t.input, 10))
+      .child(h_flex().flex_none().h_full().children(x.lines.map((/** @type {string} */ l) => treeCell(l, t.input, Math.round(s.mono * 1.25)))))
       .child(paneGlyph(t, k.program, here ? t.foreground : t.muted, s.glyph - 4))
       .child(div().flex_1().min_w(0).truncate().child(name))
       .when(Boolean(st) && st !== "idle", (el) => el.child(code(t, st, true)));
