@@ -98,6 +98,8 @@ not by the layout's tab bar.
   keeps the chosen Glass opacity in shared state and generates light and dark
   variants without changing the shipped themes. Change
   `lib/eva.js`, not the per-mod copies.
+- The Layout panel reads `VERSION` through the `kumi-version` link installed
+  by `./link.sh`. Rerun the linker after updating an existing checkout.
 - Hot reload does not follow edits through a mod symlink. After changing a
   linked mod, touch the symlink with `touch -h` before checking it in Herdr.
 - A gallery preview should be captured from demo data, not a live workspace.

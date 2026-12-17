@@ -2,6 +2,7 @@
 <p align="center"><b>A compact Herdr App layout for shells and agents.</b><br>
 Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 <p align="center">
+  <a href="VERSION"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-555"></a>
   <a href="https://herdr.dev/"><img alt="Herdr App" src="https://img.shields.io/badge/Herdr%20app-layout-555"></a>
   <a href="layouts/herdr-kumi-glass.json"><img alt="Glass, made for macOS" src="https://img.shields.io/badge/Glass-made%20for%20macOS-625a9e"></a>
 </p>
@@ -85,7 +86,7 @@ cd herdr-kumi
 ./link.sh
 ```
 
-This links the layouts, themes, and mods into `~/.config/herdr-app` (or `$HERDR_APP_HOME`). It skips existing files and links pointing elsewhere. At the end it lists missing companion mods by upstream project, with links. It does not download or install those mods.
+This links the layouts, themes, and mods into `~/.config/herdr-app` (or `$HERDR_APP_HOME`). It also links `VERSION` as `kumi-version` so the Layout panel can display it. It skips existing files and links pointing elsewhere. At the end it lists missing companion mods by upstream project, with links. It does not download or install those mods.
 
 Back up your Herdr App `keys.json`, then merge the sections from [Kumi’s `keys.json`](keys.json) by hand. Switch to Kumi:
 
@@ -131,7 +132,7 @@ The quota mod runs the local `claude` and `codex` CLIs through shell helpers and
 
 ## Update and uninstall
 
-- **Update** — Update this checkout in place. If a mod changed, run `touch -h` on its Herdr App symlink to trigger a reload. The watcher does not follow edits through the link.
+- **Update** — Update this checkout in place and rerun `./link.sh` to pick up new links. If a mod changed, run `touch -h` on its Herdr App symlink to trigger a reload. The watcher does not follow edits through the link.
 - **Uninstall** — Switch to another layout, back up and remove only the links that point into this checkout, then undo the keybinding merge. Leave any companion mods you still use.
 
 ## Design principles

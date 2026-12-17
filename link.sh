@@ -5,13 +5,14 @@ set -eu
 K=$(cd "$(dirname "$0")" && pwd)
 H=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 link() {
-  src=$K/$1; dst=$H/$1
+  target=${2:-$1}
+  src=$K/$1; dst=$H/$target
   if [ -L "$dst" ]; then
     [ "$(readlink "$dst")" = "$src" ] && return 0
-    echo "skip $1: links elsewhere ($(readlink "$dst"))" >&2; return 0
+    echo "skip $target: links elsewhere ($(readlink "$dst"))" >&2; return 0
   fi
-  if [ -e "$dst" ]; then echo "skip $1: exists and is not a link" >&2; return 0; fi
-  mkdir -p "$(dirname "$dst")"; ln -s "$src" "$dst"; echo "linked $1"
+  if [ -e "$dst" ]; then echo "skip $target: exists and is not a link" >&2; return 0; fi
+  mkdir -p "$(dirname "$dst")"; ln -s "$src" "$dst"; echo "linked $target"
 }
 suggest_mods() {
   project=$1; url=$2; shift 2
@@ -29,6 +30,7 @@ suggest_mods() {
 for l in "$K"/layouts/*.json; do link "layouts/$(basename "$l")"; done
 for t in "$K"/themes/*.json; do link "themes/$(basename "$t")"; done
 for m in "$K"/mods/*/; do link "mods/$(basename "$m")"; done
+link VERSION kumi-version
 echo "keys.json is not linked: merge its sections into $H/keys.json by hand."
 
 reported_missing=

@@ -34,6 +34,18 @@ function fixture(t) {
   };
 }
 
+test("links the checkout version under Kumi's own name", t => {
+  const { home, run } = fixture(t);
+  const version = join(home, "kumi-version");
+  run();
+  assert.equal(readlinkSync(version), join(root, "VERSION"));
+  assert.equal(readFileSync(version, "utf8"), readFileSync(join(root, "VERSION"), "utf8"));
+  rmSync(version);
+  writeFileSync(version, "keep this file");
+  run();
+  assert.equal(readFileSync(version, "utf8"), "keep this file");
+});
+
 test("suggests the missing companions by upstream project and leaves them uninstalled", t => {
   const { home, install, run } = fixture(t);
   install("hide-names");

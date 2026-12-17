@@ -36,9 +36,10 @@ export function openLayoutPanel() {
   const line = s.row - 2;
   const card = s.row + 16 + 5 + s.label + 14;
   const theme = 16 + line + 4 + card + 4 + line + 4 + 16 + 4 + line + 4 + card + 4 + line;
+  const glassOpacity = window()?.platform === "linux" ? 2 * line + 4 : 0;
   const density = 16 + 2 * line + 4;
   const options = 16 + 4 * line + 3 * 4; // the layout's four other options
-  const height = s.sec + theme + density + options + s.row + 2 + 20;
+  const height = s.sec + theme + glassOpacity + density + options + s.row + 2 + 20;
   openOverlay({ mod: "kumi-side", kind: "popup", frame: "none", width: s.compact ? 300 : 332, height,
     at: { x: 6, y: s.top + 4 }, props: { menu: "layout" } });
 }

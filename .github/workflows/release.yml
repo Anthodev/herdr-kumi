@@ -129,12 +129,12 @@ jobs:
           archive="herdr-kumi-$RELEASE_TAG.tar.gz"
           mkdir -p "$out"
           git archive --format=tar --prefix=herdr-kumi/ "$GITHUB_SHA" \
-            link.sh keys.json layouts themes mods licenses LICENSE README.md RECIPE.md CHANGELOG.md preview.png \
+            link.sh keys.json layouts themes mods licenses LICENSE VERSION README.md RECIPE.md CHANGELOG.md preview.png \
             | gzip -9n > "$out/$archive"
           listing="$(tar -tzf "$out/$archive")"
           for required in herdr-kumi/link.sh herdr-kumi/keys.json herdr-kumi/layouts/herdr-kumi.json \
             herdr-kumi/layouts/herdr-kumi-glass.json herdr-kumi/themes/kumi-dark.json \
-            herdr-kumi/mods/kumi-side/main.js herdr-kumi/mods/kumi-side/mod.json herdr-kumi/RECIPE.md herdr-kumi/LICENSE; do
+            herdr-kumi/mods/kumi-side/main.js herdr-kumi/mods/kumi-side/mod.json herdr-kumi/RECIPE.md herdr-kumi/LICENSE herdr-kumi/VERSION; do
             if ! grep -qx "$required" <<< "$listing"; then
               echo "The archive misses $required." >&2
               exit 1

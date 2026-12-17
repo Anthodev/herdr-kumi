@@ -154,6 +154,7 @@ function swatch(tc, s, glass) {
 // The popup's size: eva.js's openLayoutPanel(), which any kumi mod can call.
 export class LayoutPanel {
   constructor(cx) {
+    this.version = "";
     this.opacityInvalid = false;
     if (window()?.platform === "linux") {
       const value = glassOpacity(shared(GLASS_OPACITY)) ?? glassOpacity(shared(GLASS_OPACITY_CUSTOM)) ?? 50;
@@ -173,6 +174,13 @@ export class LayoutPanel {
         this.appearance = (text ? parseObject(text)?.appearance : null) ?? null;
       } catch { this.appearance = null; }
       cx.notify();
+      try {
+        const version = (await readTextFile(`${appHome()}/kumi-version`))?.trim() ?? "";
+        if (/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version)) {
+          this.version = version;
+          cx.notify();
+        }
+      } catch { /* Older installs have no version link. */ }
     });
   }
 
@@ -384,6 +392,7 @@ export class LayoutPanel {
         .on_click(() => { this.close(); run("app.settings", { section: "look" }); })
         .child(label("All settings ›", t.muted, s.label)))
       .child(div().flex_1())
+      .when(Boolean(this.version), el => el.child(label(`v${this.version}`, t.muted, s.label)))
       .child(div().px(4).py(1).border(1).border_color(t.raised).font_family(monoFont()).text_size(9.5).text_color(t.dim).child("ESC"));
   }
 
