@@ -33,13 +33,18 @@ export function parseStat(text) {
   return Number.isFinite(ticks) ? { comm: text.slice(open + 1, close), ticks } : null;
 }
 
-/** @param {string | null} text a NUL-separated environment */
-export function nameIn(text) {
+/** @param {string | null} text a NUL-separated environment @param {string[]} keys */
+function envOf(text, keys) {
   for (const entry of (text ?? "").split("\u0000")) {
     const eq = entry.indexOf("=");
-    if (eq > 0 && NAME_ENV.includes(entry.slice(0, eq)) && entry.length > eq + 1) return entry.slice(eq + 1);
+    if (eq > 0 && keys.includes(entry.slice(0, eq)) && entry.length > eq + 1) return entry.slice(eq + 1);
   }
   return null;
+}
+
+/** @param {string | null} text a NUL-separated environment */
+export function nameIn(text) {
+  return envOf(text, NAME_ENV);
 }
 
 const pidsOf = (/** @type {any} */ text) => (text ?? "").split(" ").filter((/** @type {string} */ p) => /^\d+$/.test(p)).map(Number);
@@ -59,12 +64,17 @@ async function kidRows(pid, comm, parent, depth, x) {
     x.memo[pid] = { other: true };
     return under(pid, comm, parent, depth + 1, x);
   }
-  if (!m) m = x.memo[pid] = { ticks: stat.ticks, busyAt: x.now, name: nameIn(await x.read(`/proc/${pid}/environ`)) };
+  if (!m) {
+    const env = await x.read(`/proc/${pid}/environ`);
+    m = x.memo[pid] = { ticks: stat.ticks, busyAt: x.now, name: nameIn(env), worktree: envOf(env, ["PI_JAR_WORKTREE_ROOT"]) };
+  }
   if (stat.ticks > m.ticks) m.busyAt = x.now;
   m.ticks = stat.ticks;
   const address = `proc:${pid}`;
   const row = {
-    address, parent, proc: true, state: "live", name: m.name, program: x.program,
+    address, parent, root: x.root, pid: Number(pid), proc: true, state: "live", name: m.name, program: x.program,
+    tool: x.program?.key ?? null,
+    ...(m.worktree ? { worktree: m.worktree } : {}),
     status: x.now - m.busyAt < HOLD_MS ? "working" : "idle",
   };
   return [row, ...(await under(pid, comm, address, depth + 1, x))];
@@ -89,7 +99,7 @@ export async function lookProcKids(parents, read, memo, now = Date.now()) {
   const seen = new Set();
   const rows = [];
   for (const p of parents) {
-    const x = { read: safe, memo, seen, now, program: p.program };
+    const x = { read: safe, memo, seen, now, program: p.program, root: p.address };
     const pids = pidsOf(await safe(`/proc/${p.pid}/task/${p.pid}/children`));
     if (pids.length === 0) continue;
     const self = (memo[`comm:${p.pid}`] ??= parseStat(await safe(`/proc/${p.pid}/stat`))?.comm ?? null);

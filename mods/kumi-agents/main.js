@@ -7,6 +7,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
 // kumi: the EVA look (eva.js): sizes after the `density` option, labels, kanji, state codes.
 import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, veil } from "./eva.js";
+import { openSubagent } from "./subagent-open.js";
 
 /** @param {any} node @param {any} id */
 function find(node, id) {
@@ -287,17 +288,19 @@ export default class Agents extends View {
     const k = x.t;
     const st = kidStatus(k, this.listed);
     const on = k.address === shown;
+    const name = k.name || k.template || k.program?.name || k.address;
     return h_flex().id(`sub-${k.address}`).relative().h(s.row - 2).flex_none().pl(s.pad + 14).pr(s.pad - 4).gap(5).items_center()
       .text_size(s.text - 1).cursor_pointer()
+      .tooltip(k.proc ? `${name} · click to view conversation` : name)
       .when(on, (el) => el.bg(t.selected).child(rail(t.accent)))
       .when(!on, (el) => el.hover((h) => h.bg(t.hover)))
       .on_click(() => {
         if (this.listed.has(k.address)) return run("pane.focus", { terminal: k.address });
-        return k.proc ? run("pane.focus", { terminal: k.root ?? k.parent }) : this.peek(k.address);
+        return k.proc ? openSubagent(k, name, st) : this.peek(k.address);
       })
       .children(x.lines.map((/** @type {string | number} */ l) => div().w(Math.round(s.mono * 1.25)).flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.input).child(TREE[l] ?? "")))
       .child(agentGlyph(t, k.program, on, s.glyph - 4))
-      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(name))
       .when(Boolean(st) && st !== "idle", (el) => el.child(code(t, st, true)));
   }
 

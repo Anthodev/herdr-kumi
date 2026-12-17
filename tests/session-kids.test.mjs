@@ -38,7 +38,18 @@ test("lists an omp task until its transcript ends: working, at rest once answere
     file(omp.dir, "changes.jsonl"), file(omp.dir, "Old.jsonl", 21 * 60_000),
   ];
   const rows = await lookSessionKids([omp], files, reader({}), {}, NOW);
-  assert.deepEqual(rows[0], { address: "file:/o/s/2026_abc/Scout.jsonl", parent: "t2", proc: true, state: "live", name: "Scout", program: omp.program, status: "working" });
+  assert.deepEqual(rows[0], {
+    address: "file:/o/s/2026_abc/Scout.jsonl",
+    parent: "t2",
+    root: "t2",
+    file: "/o/s/2026_abc/Scout.jsonl",
+    tool: "omp",
+    proc: true,
+    state: "live",
+    name: "Scout",
+    program: omp.program,
+    status: "working",
+  });
   assert.deepEqual(rows.map((r) => [r.name, r.status]), [["Scout", "working"], ["Rest", "idle"], ["Woken", "working"]]);
 });
 
@@ -49,7 +60,9 @@ test("lists a Claude sub-agent until its meta says finished, reading it only whe
   const memo = {};
   const files = [file(claude.dir, "agent-a1.meta.json", 5000), file(claude.dir, "agent-a1.jsonl")];
   const look = () => lookSessionKids([claude], files, reader(disk, reads), memo, NOW);
-  assert.deepEqual((await look()).map((r) => [r.address, r.parent, r.name, r.status]), [[`file:${meta}`, "t1", "Map the auth flow", "working"]]);
+  assert.deepEqual((await look()).map((r) => [r.address, r.parent, r.root, r.file, r.tool, r.agentType, r.name, r.status]), [
+    [`file:${meta}`, "t1", "t1", `${claude.dir}/agent-a1.jsonl`, "claude", "general-purpose", "Map the auth flow", "working"],
+  ]);
   await look();
   assert.equal(reads.length, 1);
   disk[meta] = JSON.stringify({ agentType: "general-purpose", description: "Map the auth flow", finished: true });
@@ -88,7 +101,7 @@ test("lists in-process pi sub-agents from the terminal context file, nesting chi
       terminal: "t5",
       pid: 42,
       subagents: [
-        { id: "a", name: "Map auth", status: "working" },
+        { id: "a", name: "Map auth", type: "scout", file: "/pi/s/a.jsonl", output: "/tmp/a.output", status: "working" },
         { id: "b", name: "Read docs", status: "idle", parent: "a" },
         { id: "c", name: "Orphan", status: "working", parent: "missing" },
         { id: "d", name: "Self", status: "working", parent: "d" },
@@ -97,10 +110,10 @@ test("lists in-process pi sub-agents from the terminal context file, nesting chi
     "/ctx/t6.json": JSON.stringify({ v: 1, terminal: "t6", pid: 100, subagents: [{ id: "stale", status: "working" }] }),
   };
   const rows = await lookPiKids([pi, other], "/ctx", reader(disk));
-  assert.deepEqual(rows.map((r) => [r.address, r.parent, r.root, r.name, r.status]), [
-    ["pi:t5:a", "t5", "t5", "Map auth", "working"],
-    ["pi:t5:b", "pi:t5:a", "t5", "Read docs", "idle"],
-    ["pi:t5:c", "t5", "t5", "Orphan", "working"],
-    ["pi:t5:d", "t5", "t5", "Self", "working"],
+  assert.deepEqual(rows.map((r) => [r.address, r.parent, r.root, r.name, r.status, r.tool, r.agentType ?? null, r.file ?? null, r.output ?? null]), [
+    ["pi:t5:a", "t5", "t5", "Map auth", "working", "pi", "scout", "/pi/s/a.jsonl", "/tmp/a.output"],
+    ["pi:t5:b", "pi:t5:a", "t5", "Read docs", "idle", "pi", null, null, null],
+    ["pi:t5:c", "t5", "t5", "Orphan", "working", "pi", null, null, null],
+    ["pi:t5:d", "t5", "t5", "Self", "working", "pi", null, null, null],
   ]);
 });

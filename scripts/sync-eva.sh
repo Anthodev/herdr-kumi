@@ -4,7 +4,7 @@
 set -eu
 K=$(cd "$(dirname "$0")/.." && pwd)
 stale=0
-for helper in eva.js pane-label.js pane-glyph.js proc-kids.js session-kids.js; do
+for helper in eva.js pane-label.js pane-glyph.js proc-kids.js session-kids.js subagent-open.js subagent-transcript.js; do
   src=$K/lib/$helper
   for m in "$K"/mods/kumi-*/; do
     grep -Fq "\"./$helper\"" "$m"*.js 2>/dev/null || continue

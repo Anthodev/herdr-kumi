@@ -19,6 +19,7 @@ import { lookWhere, AGENT_WHERE } from "./agent-where.js";
 import { lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
+import { openSubagent } from "./subagent-open.js";
 import { code, heading, monoFont, rail, sizes, veil } from "./eva.js";
 
 // kumi: a place key (`where()`, the JSON of [machine, folder]) back to its parts. A broken one,
@@ -112,11 +113,11 @@ async function sessionKids(sessionMemo, memo) {
   const fromPi = lookPiKids(piProcs(), `${home()}/.cache/herdr-roundup/context/pi`, readTextFile);
   return [...(await fromFiles), ...(await fromPi)];
 }
-// kumi: a sub-agent row's hint: one without a terminal (proc-kids.js) has nothing to peek.
+// kumi: a sub-agent row's hint: one without a terminal (proc-kids / session-kids) opens its transcript.
 /** @param {any} k @param {any} name @param {any} pane */
 function subTip(k, name, pane) {
   if (pane) return name;
-  return `${name} · ${k.proc ? "sub-agent inside its parent's process: click to go there" : "sub-agent without a pane: click to peek"}`;
+  return `${name} · ${k.proc ? "sub-agent: click to view conversation" : "sub-agent without a pane: click to peek"}`;
 }
 // kumi: the line under an agent's name: a branch mark and where it works (agent-where.js), in the
 // row's quiet ink and the terminal font, at normal weight under a medium name.
@@ -1293,7 +1294,7 @@ export default class Spaces extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => {
         if (pane) return run("pane.focus", { pane: pane.p.pane });
-        return k.proc ? run("pane.focus", { terminal: k.root ?? k.parent }) : run("terminal.peek", { terminal: k.address });
+        return k.proc ? openSubagent(k, name, st) : run("terminal.peek", { terminal: k.address });
       })
       .when(tabs > 1, (el) => el.child(div().w(9).flex_none()))
       .child(div().w(10).flex_none())

@@ -27,7 +27,7 @@ The look comes from EVA-UI’s Modern variant: square shapes, optional kanji, fo
 
 ## Features
 
-- **Spaces and panes** — Browse a space’s shells and agents, with paths, session titles, branches or bookmarks, and worktrees or workspaces where relevant. Expand an agent’s sub-agent tree from its row; it includes sub-agents without a terminal: Claude Code’s and omp’s, pi’s in-process delegation (such as `@tintinweb/pi-subagents`, via the pi context integration), and on Linux those pi delegation packages run as child processes.
+- **Spaces and panes** — Browse a space’s shells and agents, with paths, session titles, branches or bookmarks, and worktrees or workspaces where relevant. Expand an agent’s sub-agent tree from its row; it includes sub-agents without a terminal (Claude Code, omp, pi’s in-process delegation such as `@tintinweb/pi-subagents` via the pi context integration, and on Linux pi child-process delegation). Click any of them to follow its live conversation in a floating window or promote it to a tab (where a button jumps back to its parent terminal).
 - **Agent activity** — The list at the foot of the sidebar grows upward and groups agents by space, then by state: `NEED`, `DONE`, `RUN`, and `IDLE`. The pane header shows agent context usage.
 - **Status bar** — Claude Code, Codex, OpenCode Go and Antigravity quotas sit beside machine stats in a 28 px bar. Hover for details.
 - **Layout panel** — Switch theme, accent, density, and kanji from the sidebar, without opening Herdr’s Settings.
@@ -175,6 +175,7 @@ CI runs these checks on every push to `develop` and every pull request. To relea
 | [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons |
 | [`kumi-pane`](mods/kumi-pane) | Pane headers and agent context meter |
 | [`kumi-side`](mods/kumi-side) | Sidebar header, footer, and Layout panel |
+| [`kumi-subagent`](mods/kumi-subagent) | Live conversation viewer for sub-agents (floating window or tab) |
 
 ## Acknowledgements
 

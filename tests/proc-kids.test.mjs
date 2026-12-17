@@ -35,10 +35,22 @@ test("lists only the children running the agent's own program", async () => {
     "/proc/100/stat": stat(100, "pi", 50),
     "/proc/201/stat": stat(201, "node", 5),
     "/proc/202/stat": stat(202, "pi", 5),
-    "/proc/202/environ": "PI_JAR_SUBAGENT_NAME=auth scout\u0000",
+    "/proc/202/environ": "PI_JAR_SUBAGENT_NAME=auth scout\u0000PI_JAR_WORKTREE_ROOT=/tmp/wt-1\u0000",
   });
   const rows = await lookProcKids([agent], read, {}, 1000);
-  assert.deepEqual(rows, [{ address: "proc:202", parent: "t1", proc: true, state: "live", name: "auth scout", program: agent.program, status: "working" }]);
+  assert.deepEqual(rows, [{
+    address: "proc:202",
+    parent: "t1",
+    root: "t1",
+    pid: 202,
+    proc: true,
+    state: "live",
+    name: "auth scout",
+    program: agent.program,
+    tool: null,
+    worktree: "/tmp/wt-1",
+    status: "working",
+  }]);
 });
 
 test("nests a sub-agent's own sub-agents under it", async () => {

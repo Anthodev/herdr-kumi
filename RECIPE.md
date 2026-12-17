@@ -34,12 +34,13 @@ the window, with quotas and machine stats on the bottom edge.
   a pane to focus it. One shell alone needs only the space row. When the
   focused pane is listed, highlight it instead of the space; otherwise the
   space row carries the highlight. Expand an agent's sub-agents as a tree:
-  the terminals it started with `hc run`, and those without a terminal, where a click goes to
-  the parent's pane: on Linux the copies of its own program a pi agent runs as child processes
-  (read from `/proc` every 5 s, no process started), pi's in-process sub-agents (reported by
-  `pi-context.js` from `pi.events` into its terminal cache file), and Claude Code's and omp's,
-  which run inside their parent and are read from the transcripts beside its session (one
-  listing every 5 s).
+  the terminals it started with `hc run`, and those without a terminal, where a click opens
+  its live conversation in a floating `kumi-subagent` window (with an action to open it in a
+  dedicated tab, which keeps a button to focus the parent pane): on Linux the copies of its own program a pi agent
+  runs as child processes (read from `/proc` every 5 s, no process started), pi's in-process
+  sub-agents (reported by `pi-context.js` from `pi.events` into its terminal cache file), and
+  Claude Code's and omp's, which run inside their parent and are read from the transcripts
+  beside its session (one listing every 5 s).
   A space's **+** opens a terminal or an installed agent in that space.
 - **Agents.** Group by space, then by state: **NEED** is a filled plate for
   blocked agents, **DONE** is colored text, **RUN** breathes while working,
@@ -64,7 +65,7 @@ active tab. Below it, `status-row` draws the meters, not the collectors.
 | Role | Blocks and mods |
 | --- | --- |
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
-| Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows (`block: "agents", max: 420`). |
+| Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows (`block: "agents", max: 420`). Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
 | Right panel | `kumi-files`, `project-search`, `kumi-sessions` and `gitlab-reviews`. The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The zero-height `gitlab-probe` block (`part: "probe"`) supplies the button state as `gitlab-reviews.here`. |
 | Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `machine-stats` block. `hide-names`, `back-and-forward` and `quick-actions` (`part: "status"`) complete the row. |
