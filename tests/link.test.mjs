@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // Optional companions link.sh suggests; everything else Kumi needs ships as mods/kumi-*.
-const companions = ["back-and-forward", "quick-actions", "copy-indicator"];
+const companions = ["back-and-forward", "quick-actions"];
 // Power Tools mods cloned into Kumi as kumi-<name>.
 const cloned = [
   "hide-names", "project-search", "machine-stats", "pane-menu", "editor-links",
@@ -206,8 +206,7 @@ test("suggests only the optional companions by upstream project and leaves them 
   assert.match(suggestions, /^Missing optional companion mods/);
   assert.match(suggestions,
     /Herdr Power Tools \(4201bca\) — https:\/\/github\.com\/stefanoginella\/herdr-powertools\/tree\/4201bca\n\s+quick-actions\n/);
-  assert.match(suggestions,
-    /Herdr Extensions \(8944edd\) — https:\/\/github\.com\/mike-bronner\/herdr-extensions\/tree\/8944edd\/copy-indicator\n\s+copy-indicator\n/);
+  assert.doesNotMatch(suggestions, /copy-indicator|Herdr Extensions/);
   assert.doesNotMatch(suggestions, new RegExp(String.raw`(?:^|\s)(?:${[
     "back-and-forward", ...cloned, "agent-usage", "powertools-settings", "herdr-jj",
     "gitlab-reviews", "herdr-gitlab-reviews", "roundup-preview",
@@ -222,11 +221,11 @@ test("suggests only the optional companions by upstream project and leaves them 
   }
 });
 
-test("does not suggest anything when all companions are installed, without suggesting the Jujutsu or GitLab panels", t => {
+test("does not suggest anything when all companions are installed, without suggesting the Jujutsu or GitLab panels or copy-indicator", t => {
   const { home, install, run } = fixture(t);
   install(...companions);
   writeFileSync(join(home, "keys.json"), "existing keys");
-  assert.doesNotMatch(run(), /Missing optional companion mods|herdr-jj|gitlab-reviews/);
+  assert.doesNotMatch(run(), /Missing optional companion mods|herdr-jj|gitlab-reviews|copy-indicator|Herdr Extensions/);
   assert.equal(readFileSync(join(home, "keys.json"), "utf8"), "existing keys");
 });
 

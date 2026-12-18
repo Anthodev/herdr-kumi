@@ -450,5 +450,3 @@ echo "If Kumi no longer appears (layout fell back to 'main' after a missing mod)
 reported_missing=
 suggest_mods "Herdr Power Tools (4201bca)" "https://github.com/stefanoginella/herdr-powertools/tree/4201bca" \
   back-and-forward quick-actions
-suggest_mods "Herdr Extensions (8944edd)" "https://github.com/mike-bronner/herdr-extensions/tree/8944edd/copy-indicator" \
-  copy-indicator

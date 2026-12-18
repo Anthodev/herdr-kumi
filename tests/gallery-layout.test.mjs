@@ -11,12 +11,29 @@ const CLONES = [
   "hide-names", "project-search", "machine-stats", "pane-menu", "editor-links",
   "toast-names", "go-to", "go-to-file", "file-editor",
 ];
-const COMPANIONS = {
+const REMOVED_COMPANIONS = {
   back_and_forward: "back-forward",
   quick_actions: "quick-actions-status",
   copy_indicator: "copy-indicator",
   gitlab_reviews: "gitlab-probe",
 };
+
+function allIds(node, out = new Set()) {
+  if (!node || typeof node !== "object") return out;
+  if (node.id) out.add(node.id);
+  for (const child of node.children ?? []) allIds(child, out);
+  return out;
+}
+
+function findById(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const found = findById(child, id);
+    if (found) return found;
+  }
+  return null;
+}
 
 function blocks(node, out = new Map(), shown = true) {
   if (!node || typeof node !== "object") return out;
@@ -63,34 +80,54 @@ test("every block shown on a cold start has its mod in the repo; hidden ones and
   assert.equal(byId.get("gitlab").shown, false, "the gitlab stack child starts inactive");
 });
 
-test("the companion blocks start hidden, each behind its own switch, on by default", () => {
-  for (const [option, id] of Object.entries(COMPANIONS)) {
-    assert.equal(byId.get(id).node.hidden, true, `${id} starts hidden`);
-    const declared = layout.options[option];
-    assert.equal(declared?.kind, "switch", option);
-    assert.equal(declared?.default, true, `${option} defaults on`);
-    assert.deepEqual(declared.set, { on: { [id]: { hidden: false } }, off: { [id]: { hidden: true } } }, option);
-  }
-  // The gitlab stack child is the toolbar's to show, never an option's.
-  assert.notEqual(byId.get("gitlab").node.hidden, true);
-  for (const [option, declared] of Object.entries(layout.options)) {
-    for (const targets of Object.values(declared.set ?? {})) {
-      assert.ok(!("gitlab" in targets), `${option} must not set the gitlab stack child`);
+test("the companion options and blocks are gone from both variants", () => {
+  for (const [variant, variantLayout] of [["root", layout], ["glass", glass]]) {
+    const variantById = blocks(variantLayout);
+    for (const [option, id] of Object.entries(REMOVED_COMPANIONS)) {
+      assert.ok(!(option in variantLayout.options), `${variant}: ${option} option removed`);
+      assert.ok(!variantById.has(id), `${variant}: ${id} block removed`);
+      assert.ok(!allIds(variantLayout).has(id), `${variant}: ${id} id removed`);
     }
   }
 });
 
-test("no option touches a companion block that is not its own", () => {
-  const own = new Map(Object.entries(COMPANIONS).map(([option, id]) => [option, id]));
-  for (const [option, declared] of Object.entries(layout.options)) {
-    for (const targets of Object.values(declared.set ?? {})) {
-      for (const id of Object.keys(targets)) {
-        if (COMPANIONS[option] === id) continue;
-        assert.ok(!Object.values(COMPANIONS).includes(id), `${option} sets ${id}`);
-        assert.equal(own.get(option), undefined, `${option} is no companion's`);
+test("no option points at a block that is not in the layout", () => {
+  for (const [variant, variantLayout] of [["root", layout], ["glass", glass]]) {
+    const ids = allIds(variantLayout);
+    for (const [option, declared] of Object.entries(variantLayout.options)) {
+      for (const targets of Object.values(declared.set ?? {})) {
+        for (const id of Object.keys(targets)) assert.ok(ids.has(id), `${variant}: ${option} sets missing ${id}`);
       }
     }
   }
+});
+
+test("the GitLab panel stays configured in the stack, shown by the Panels choice alone", () => {
+  for (const [variant, variantLayout] of [["root", layout], ["glass", glass]]) {
+    const variantById = blocks(variantLayout);
+    const gitlab = variantById.get("gitlab");
+    assert.ok(gitlab, `${variant}: gitlab stack child kept`);
+    assert.equal(gitlab.node.content.mod, "gitlab-reviews", `${variant}: gitlab panel mod`);
+    assert.notEqual(gitlab.node.hidden, true, `${variant}: gitlab starts unhidden`);
+    assert.equal(gitlab.shown, false, `${variant}: gitlab starts inactive in the stack`);
+    const stack = findById(variantLayout, "panel-body");
+    assert.deepEqual(stack.children.map(child => child.id), ["files", "search", "sessions", "gitlab"], `${variant}: panel-body children`);
+    for (const [option, declared] of Object.entries(variantLayout.options)) {
+      for (const targets of Object.values(declared.set ?? {})) {
+        assert.ok(!("gitlab" in targets), `${variant}: ${option} must not set the gitlab stack child`);
+      }
+    }
+  }
+});
+
+test("kumi-tabs draws GitLab statically, with no probe flag left", () => {
+  const main = readFileSync(join(repo, "mods/kumi-tabs/main.js"), "utf8");
+  assert.ok(!main.includes("gitlab-reviews.here"), "no probe shared key");
+  assert.ok(!main.includes("GITLAB_HERE"), "no probe constant");
+  assert.ok(!main.includes("gitlabTip"), "no probe-dependent tooltip");
+  assert.ok(!main.includes("gitlab-color"), "no probe-coloured icon");
+  assert.match(main, /const chosen = p\.iconSource === "user" \? p\.icon : null;/);
+  assert.match(main, /icon: chosen \?\? "mods\/gitlab-reviews\/gitlab\.svg", tip: "GitLab"/);
 });
 
 test("the layout preview is Kumi's own image, shipped inside a mod folder", () => {

@@ -78,8 +78,8 @@ active tab. Below it, `status-row` draws the meters, not the collectors.
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
 | Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows (`block: "agents", max: 420`). Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
-| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The zero-height `gitlab-probe` block (`part: "probe"`) supplies the button state as `gitlab-reviews.here`, only when that companion is installed. |
-| Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` and the optional companions `back-and-forward` and `quick-actions` (`part: "status"`) complete the row. The companions' blocks (and `copy-indicator`'s) stay hidden until their mod folder is present, so the layout applies without them. |
+| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button statically. |
+| Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` completes the row. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
 
 Use `space.select`, `pane.focus` and `tab.new` for navigation and launch.
 Panel buttons call `layout.select` on `panel-body`, then `layout.show` or
@@ -325,8 +325,8 @@ real `apply.sh` against a temporary Herdr home.
   name and Lucide tags (“git”), Escape clears the search, then closes the grid, then the
   dialog, and a picked icon shows on its tab-bar button.
 - On a gallery-style install (only layouts and mods copied, themes copied without
-  overwriting as below): both variants apply with the optional companions absent, and
-  their blocks appear once the companion folder arrives; a brief built-in-theme flash
+  overwriting as below): both variants apply with the optional companions absent (no layout
+  block needs them; the GitLab panel child starts inactive in the stack); a brief built-in-theme flash
   on the first show is expected, before `kumi-tabs` installs the embedded themes and
   rewrites the root `theme`; a missing `kumi-*` copy raises one notice. State what
   was actually checked — final gallery validation is the maintainer's.
@@ -372,12 +372,14 @@ names a missing theme or mod:
    **Kumi: Repair layouts** (gallery).
 
 Show the user any missing optional companion mods reported by the script
-(`back-and-forward`, `quick-actions`, `copy-indicator`; the GitLab panel additionally
+(`back-and-forward`, `quick-actions`; the GitLab panel additionally
 needs `gitlab-reviews`, which the installer never suggests). Suggest them by upstream
 project, say what each proposed mod runs or accesses (a mod is trusted code: network,
 programs, files outside its own folder), and ask before installing any of them — the
-layout applies without them, their blocks stay hidden, and each appears once its folder
-arrives. Install none automatically.
+layout applies without them: it carries no block or option for the first two (the
+Back/Forward and Quick Actions keys call those external mods when installed), and
+the GitLab panel block sits in the panel stack with no probe. Install none
+automatically.
 
 Back up the active `keys.json` before merging Kumi's bindings by hand. The retained
 shortcuts use the same keys but now call the `kumi-*` clones

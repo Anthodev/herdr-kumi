@@ -1,7 +1,7 @@
 // Modified from Herdr's `sheet-tabs` mod (version 0.1.21, Apache-2.0): see NOTICE at the repository root.
 // kumi: EVA tab strip and Power Tools panels; "names:" marks alias and drag changes.
 
-import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
+import { View, div, svg, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 // names: appHome, readTextFile, focused, nextCommand and notify serve the Editor button and the key commands.
 import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, home } from "herdr";
@@ -48,13 +48,6 @@ function mix(background, foreground, weight) {
   }).join(""));
 }
 
-// kumi: the GitLab button's tooltip while its icon is in ink.
-function gitlabTip(here) {
-  if (!here?.root) return "GitLab · not in a repository";
-  if (here.gitlab === null) return `GitLab · checking whether ${here.host} is GitLab`;
-  return "GitLab · this repository isn't on GitLab";
-}
-
 function shownPanel(panel, body) {
   return panel && !panel.hidden ? body?.active ?? null : null;
 }
@@ -73,9 +66,6 @@ function savedPanels() {
 // (shared `tabs-names.toolbarLabels`, off unless true).
 // kumi: Jujutsu, Sessions and GitLab are panels of this layout too.
 const TOOL_WIDTH = { editor: 71, files: 64, search: 78, git: 54, changes: 86, jj: 86, sessions: 92, gitlab: 80 };
-// kumi: whether the focused folder's repository is on GitLab, published by gitlab-reviews' probe
-// block ({ gitlab: true | false | null, host, path, root }; null while it asks the host).
-const GITLAB_HERE = "gitlab-reviews.here";
 const TOOLBAR_LABELS = "tabs-names.toolbarLabels";
 // names: how far (px at zoom 1) the pointer moves with a tab held before it is a drag, so a plain
 // click draws nothing new; and how a dragged tab and the place it would land look.
@@ -772,16 +762,10 @@ export default class Tabs extends View {
       .child(`${panels.length} ›`);
   }
 
-  // kumi: GitLab's tanuki in its own color when the focused repository is on GitLab, in the
-  // toolbar's ink otherwise: the panel has nothing to list there. An icon chosen in the Panels
-  // dialog is always in ink; the tooltip still tells the repository's state.
+  // kumi: GitLab's tanuki in the toolbar's ink, or the icon chosen in the Panels dialog.
   gitlabIcon(p) {
-    const here = /** @type {{ gitlab: boolean | null, host: string | null, path: string | null, root: string | null } | null} kumi: typed */ (shared(GITLAB_HERE));
     const chosen = p.iconSource === "user" ? p.icon : null;
-    if (here?.gitlab === true) {
-      return { icon: chosen ?? image("mods/gitlab-reviews/gitlab-color.svg").size(14), tip: `GitLab · ${here.path ?? here.host}` };
-    }
-    return { icon: chosen ?? "mods/gitlab-reviews/gitlab.svg", tip: gitlabTip(here) };
+    return { icon: chosen ?? "mods/gitlab-reviews/gitlab.svg", tip: "GitLab" };
   }
 
   gitlabButton(v, p) {
