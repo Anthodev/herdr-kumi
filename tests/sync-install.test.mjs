@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  INSTALL, KUMI_THEMES, installedLayout, installProblems, layoutText, main, readSources, rootThemeProblem,
+  INSTALL, KUMI_THEMES, MANIFEST, blobId, ignoreRules, installedLayout, installProblems, isIgnored, layoutText, main,
+  manifestText, modFiles, parseManifest, readSources, rootThemeProblem,
 } from "../scripts/sync-install.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
@@ -22,13 +26,17 @@ function fixture(t) {
   write("themes/kumi-dark.json", '{ "background": "#09090b" }\n');
   write("themes/kumi-light.json", '{ "background": "#fafafa" }\n');
   write("VERSION", "9.9.9\n");
+  write("keys.json", '{ "layout:herdr-kumi": { "alt-shift-k": "kumi-tabs.update-check" } }\n');
   const lines = [];
   const out = { log: line => lines.push(line), error: line => lines.push(line) };
   return {
     root,
     install: join(root, INSTALL),
     lines,
-    write,
+    write(path, text) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      write(path, text);
+    },
     run(...argv) {
       lines.length = 0;
       return main(argv, root, out);
@@ -82,15 +90,16 @@ test("--check names each missing, stale and unknown file, and a sync leaves exac
   const f = fixture(t);
   assert.equal(f.run("--check"), 1);
   assert.deepEqual(f.lines, [
-    ...["layouts/herdr-kumi.json", "layouts/herdr-kumi-glass.json", "themes/kumi-dark.json", "themes/kumi-light.json", "VERSION"]
-      .map(path => `missing: ${INSTALL}/${path}`),
+    ...["layouts/herdr-kumi.json", "layouts/herdr-kumi-glass.json", "themes/kumi-dark.json", "themes/kumi-light.json", "VERSION",
+      "keys.json", "manifest.txt"].map(path => `missing: ${INSTALL}/${path}`),
     `${INSTALL} is stale: run node scripts/sync-install.mjs`,
   ]);
 
   assert.equal(f.run(), 0);
-  assert.deepEqual(files(f.install), ["VERSION", "layouts/herdr-kumi-glass.json", "layouts/herdr-kumi.json",
-    "themes/kumi-dark.json", "themes/kumi-light.json"]);
-  for (const path of ["themes/kumi-dark.json", "themes/kumi-light.json", "VERSION"]) {
+  assert.deepEqual(files(f.install), ["VERSION", "keys.json", "layouts/herdr-kumi-glass.json", "layouts/herdr-kumi.json",
+    "manifest.txt", "themes/kumi-dark.json", "themes/kumi-light.json"]);
+  assert.equal(f.lines.at(-1), `wrote ${MANIFEST}`, "the manifest is written last");
+  for (const path of ["themes/kumi-dark.json", "themes/kumi-light.json", "VERSION", "keys.json"]) {
     assert.deepEqual(readFileSync(join(f.install, path)), readFileSync(join(f.root, path)), path);
   }
   assert.deepEqual(JSON.parse(readFileSync(join(f.install, "layouts/herdr-kumi-glass.json"), "utf8")),
@@ -115,6 +124,7 @@ test("--check names each missing, stale and unknown file, and a sync leaves exac
     `stale: ${INSTALL}/layouts/herdr-kumi.json`,
     `stale: ${INSTALL}/themes/kumi-dark.json`,
     `stale: ${INSTALL}/themes/kumi-light.json`,
+    `stale: ${MANIFEST}`,
     `missing: ${INSTALL}/VERSION`,
     `stale: ${INSTALL}/extra/deep/notes.txt (not generated)`,
     `stale: ${INSTALL}/themes/old.json (not generated)`,
@@ -127,9 +137,142 @@ test("--check names each missing, stale and unknown file, and a sync leaves exac
   assert.ok(lstatSync(join(f.install, "layouts/herdr-kumi.json")).isFile());
   assert.deepEqual(JSON.parse(readFileSync(join(f.install, "layouts/herdr-kumi.json"), "utf8")).theme, KUMI_THEMES["herdr-kumi"]);
   assert.equal(existsSync(join(f.install, "extra")), false);
-  assert.deepEqual(files(f.install), ["VERSION", "layouts/herdr-kumi-glass.json", "layouts/herdr-kumi.json",
-    "themes/kumi-dark.json", "themes/kumi-light.json"]);
+  assert.deepEqual(files(f.install), ["VERSION", "keys.json", "layouts/herdr-kumi-glass.json", "layouts/herdr-kumi.json",
+    "manifest.txt", "themes/kumi-dark.json", "themes/kumi-light.json"]);
   assert.equal(f.run("--check"), 0);
+});
+
+const ID = /^[0-9a-f]{64}$/;
+
+test("the manifest lists every mod file but itself, the ignored ones and other mods, and goes stale with them", t => {
+  const f = fixture(t);
+  f.write(".gitignore", "gpui-kit.d.ts\n");
+  f.write("mods/kumi-tabs/main.js", "export default 1;\n");
+  f.write("mods/kumi-tabs/gpui-kit.d.ts", "// Herdr's\n");
+  f.write("mods/kumi-pane/integrations/hook.sh", "#!/bin/sh\n");
+  chmodSync(join(f.root, "mods/kumi-pane/integrations/hook.sh"), 0o755);
+  f.write("mods/other/main.js", "not Kumi's\n");
+  assert.equal(f.run(), 0);
+  const manifest = readFileSync(join(f.root, MANIFEST), "utf8");
+  const listed = parseManifest(manifest);
+  assert.deepEqual([...listed.keys()], [
+    "mods/kumi-pane/integrations/hook.sh",
+    ...["VERSION", "keys.json", "layouts/herdr-kumi-glass.json", "layouts/herdr-kumi.json", "themes/kumi-dark.json",
+      "themes/kumi-light.json"].map(path => `${INSTALL}/${path}`),
+    "mods/kumi-tabs/main.js",
+  ]);
+  assert.deepEqual(listed.get("mods/kumi-pane/integrations/hook.sh"), { mode: "100755", id: blobId(Buffer.from("#!/bin/sh\n")) });
+  assert.deepEqual(listed.get(`${INSTALL}/keys.json`), { mode: "100644", id: blobId(readFileSync(join(f.root, "keys.json"))) });
+  assert.equal(manifestText(listed), manifest);
+
+  f.write("mods/kumi-tabs/main.js", "export default 2;\n");
+  assert.equal(f.run("--check"), 1);
+  assert.deepEqual(f.lines, [`stale: ${MANIFEST}`, `${INSTALL} is stale: run node scripts/sync-install.mjs`]);
+  f.write("keys.json", "{}\n");
+  assert.equal(f.run("--check"), 1);
+  assert.deepEqual(f.lines.slice(0, 2), [`stale: ${INSTALL}/keys.json`, `stale: ${MANIFEST}`]);
+  assert.equal(f.run(), 0);
+  assert.deepEqual(f.lines, [`wrote ${INSTALL}/keys.json`, `wrote ${MANIFEST}`]);
+  assert.equal(f.run("--check"), 0);
+
+  // install/ holds data: an executable there is rewritten as a plain file, as the manifest records it.
+  chmodSync(join(f.install, "VERSION"), 0o755);
+  assert.equal(f.run("--check"), 1);
+  assert.equal(f.lines[0], `stale: ${INSTALL}/VERSION`);
+  assert.equal(f.run(), 0);
+  assert.equal(lstatSync(join(f.install, "VERSION")).mode & 0o111, 0);
+  assert.equal(f.run("--check"), 0);
+});
+
+test("a link or a nested .gitignore under a mod stops the sync and the check", t => {
+  const f = fixture(t);
+  f.write("mods/kumi-tabs/main.js", "export default 1;\n");
+  symlinkSync("main.js", join(f.root, "mods/kumi-tabs/alias.js"));
+  assert.equal(f.run(), 1);
+  assert.deepEqual(f.lines, ["mods/kumi-tabs/alias.js: a symbolic link; the manifest records regular files only"]);
+  assert.equal(existsSync(f.install), false);
+  assert.equal(f.run("--check"), 1);
+  assert.match(f.lines.join("\n"), /alias\.js: a symbolic link/);
+  rmSync(join(f.root, "mods/kumi-tabs/alias.js"));
+  f.write("mods/kumi-tabs/.gitignore", "*.log\n");
+  assert.equal(f.run(), 1);
+  assert.match(f.lines.join("\n"), /^mods\/kumi-tabs\/\.gitignore: only the root \.gitignore is read/);
+});
+
+test(".gitignore patterns follow git's rules", () => {
+  const ignored = (text, path, isDir = false) => isIgnored(ignoreRules(text), path, isDir);
+  assert.equal(ignored("gpui-kit.d.ts\n", "mods/kumi-tabs/gpui-kit.d.ts"), true, "a name matches at any depth");
+  assert.equal(ignored("gpui-kit.d.ts\n", "mods/kumi-tabs/gpui-kit.d.tsx"), false);
+  assert.equal(ignored("docs/prototypes\n", "mods/docs/prototypes", true), false, "a slash ties a pattern to the root");
+  assert.equal(ignored("/mods/kumi-x\n", "mods/kumi-x", true), true);
+  assert.equal(ignored("*.js\n", "mods/kumi-x/main.js"), true);
+  assert.equal(ignored("mods/*.js\n", "mods/kumi-x/main.js"), false, "`*` stays in one folder");
+  assert.equal(ignored("mods/**/main.js\n", "mods/main.js"), true);
+  assert.equal(ignored("mods/**/main.js\n", "mods/kumi-x/a/main.js"), true);
+  assert.equal(ignored("**/cache\n", "mods/kumi-x/cache", true), true);
+  assert.equal(ignored("mods/**\n", "mods/kumi-x", true), true);
+  assert.equal(ignored("cache/\n", "mods/kumi-x/cache", false), false, "a trailing slash matches folders only");
+  assert.equal(ignored("cache/\n", "mods/kumi-x/cache", true), true);
+  assert.equal(ignored("*.sw[op]\n", "mods/kumi-x/.main.js.swp"), true);
+  assert.equal(ignored("*.sw[!op]\n", "mods/kumi-x/.main.js.swp"), false);
+  assert.equal(ignored("?.js\n", "mods/kumi-x/a.js"), true);
+  assert.equal(ignored("*.d.ts\n!keep.d.ts\n", "mods/kumi-x/keep.d.ts"), false, "the last match wins");
+  assert.equal(ignored("# a comment\n\\#x\n", "mods/#x"), true);
+  assert.equal(ignored("a.js  \n", "mods/a.js"), true, "trailing spaces are cut");
+  assert.equal(ignored("a.js\\ \n", "mods/a.js "), true, "unless escaped");
+  assert.equal(ignored("a.js\r\n", "mods/a.js"), true);
+  assert.throws(() => ignoreRules("[[:alpha:]].js\n"), /not supported/);
+  assert.throws(() => ignoreRules("[ab.js\n"), /never closed/);
+
+  const f = mkdtempSync(join(tmpdir(), "kumi ignore "));
+  try {
+    for (const path of ["mods/kumi-x/keep.js", "mods/kumi-x/cache/a.js", "mods/kumi-x/b.log"]) {
+      mkdirSync(dirname(join(f, path)), { recursive: true });
+      writeFileSync(join(f, path), path);
+    }
+    writeFileSync(join(f, ".gitignore"), "cache/\n*.log\n!cache/a.js\n");
+    assert.deepEqual([...modFiles(f).keys()], ["mods/kumi-x/keep.js"], "an ignored folder's files stay out");
+  } finally {
+    rmSync(f, { recursive: true, force: true });
+  }
+});
+
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+test("the manifest is what `git ls-files -s` says of a SHA-256 repository, the stage left out", t => {
+  const f = fixture(t);
+  const git = (...args) => execFileSync("git", args, { cwd: f.root, env: GIT_ENV, encoding: "utf8" });
+  try {
+    git("init", "-q", "--object-format=sha256");
+  } catch (e) {
+    t.skip(`no git with SHA-256 repositories: ${e.message}`);
+    return;
+  }
+  f.write(".gitignore", "gpui-kit.d.ts\n");
+  // Byte order, as git's index: '-' < '/' < 'A' < 'a'.
+  for (const path of ["mods/kumi-a/Z.js", "mods/kumi-a/a.js", "mods/kumi-a-b/x.js", "mods/kumi-a/sub dir/é.txt",
+    "mods/kumi-a/gpui-kit.d.ts", "mods/kumi-tabs/main.js", "mods/other/x.js"]) f.write(path, `${path}\n`);
+  writeFileSync(join(f.root, "mods/kumi-a/font.bin"), Buffer.from([0, 1, 2, 255, 0, 10, 13]));
+  writeFileSync(join(f.root, "mods/kumi-a/empty"), "");
+  f.write("mods/kumi-a/run.sh", "#!/bin/sh\nexit 0\n");
+  chmodSync(join(f.root, "mods/kumi-a/run.sh"), 0o744);
+  assert.equal(f.run(), 0);
+  git("add", "-A");
+  const indexed = git("-c", "core.quotePath=false", "ls-files", "-s", "--", "mods/kumi-*", `:!:${MANIFEST}`)
+    .replace(/^(\d{6}) ([0-9a-f]+) [0-3]\t/gm, "$1 $2 ");
+  assert.equal(readFileSync(join(f.root, MANIFEST), "utf8"), indexed);
+  assert.match(indexed, /^100755 [0-9a-f]{64} mods\/kumi-a\/run\.sh$/m);
+  for (const line of indexed.trim().split("\n")) assert.match(line.split(" ")[1], ID);
+});
+
+test("a malformed manifest is refused", () => {
+  const id = "a".repeat(64);
+  assert.deepEqual(parseManifest(""), new Map());
+  assert.deepEqual([...parseManifest(`100644 ${id} mods/kumi-a/a b.js\n`)], [["mods/kumi-a/a b.js", { mode: "100644", id }]]);
+  assert.throws(() => parseManifest(`100644 ${id} a`), /no newline/);
+  assert.throws(() => parseManifest(`100664 ${id} a\n`), /:1: not/);
+  assert.throws(() => parseManifest(`100644 ${id.slice(1)} a\n`), /:1: not/);
+  assert.throws(() => parseManifest(`100644 ${id} a\n100755 ${id} a\n`), /:2: a is listed twice/);
 });
 
 test("a root layout naming Kumi's themes fails the check and the sync, which still writes its base", t => {

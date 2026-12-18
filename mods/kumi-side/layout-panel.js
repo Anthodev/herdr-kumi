@@ -3,14 +3,17 @@
 // for macOS), whether the theme follows the system's appearance, the density, the kanji and the
 // layout's other options. It writes settings.json (`appearance`, `layouts.<layout>.<option>`)
 // and, for Catppuccin, themes/kumi-catppuccin.json (Catppuccin Mocha with the chosen accent),
-// then runs app.theme, which records the choice in the layout's root `theme`.
+// then runs app.theme, which records the choice in the layout's root `theme`. Its Updates section
+// shows kumi-tabs' updater (shared `kumi.update`) and sets its mode (shared `kumi.updates`).
 import { div, Background } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, closeOverlay, layout, layoutOptions, layouts, notify, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, window, writeTextFile } from "herdr";
+import { appHome, closeOverlay, layout, layoutOptions, layouts, notify, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, updates, window, writeTextFile } from "herdr";
 import { heading, kanji, kanjiOn, label, monoFont, paint, segment, sizes, toggle, veil } from "./eva.js";
 import { PANEL_SETTINGS_KEY, panelEntries } from "./panel-settings.js";
 import { glassOpacity, parseGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
 import { icon } from "./menus.js";
+import { actionButtons, statusView } from "./update-dialog.js";
+import { UPDATE_MODE_KEY, UPDATE_STATUS_KEY, effectiveMode, modeNote, readUpdate } from "./update-state.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
 
@@ -55,6 +58,12 @@ const GIT_OPTIONS = [
   // Only while the git line is inline: below, the folder and the branch both show.
   { key: "inline_place", label: "Beside name", jp: "併記", choices: [["branch", "Branch"], ["folder", "Folder"]],
     shown: () => layoutOptions().git_line !== "below" },
+];
+// The Updates section's mode: kumi-tabs' updater reads it from shared `kumi.updates`.
+const UPDATE_MODE_CHOICES = [
+  { mode: "notify", text: "Notify", tip: "Say when a version is out; update on your click" },
+  { mode: "auto", text: "Auto", tip: "Download in the background, update at the next start" },
+  { mode: "off", text: "Off", tip: "No automatic checks" },
 ];
 /** @param {any[]} list */
 const declaredOptions = list => {
@@ -448,6 +457,37 @@ export class LayoutPanel {
       width: s.compact ? 384 : 448, height: s.compact ? 480 : 560, props: { panels: true } });
   }
 
+  // kumi: the installed version, kumi-tabs' updater's status and buttons (its notes, conflicts and
+  // new keys open the update dialog), and the mode. Its rows' room is in eva.js's openLayoutPanel().
+  updatesSection(v) {
+    const { t, s } = v;
+    const u = readUpdate(shared(UPDATE_STATUS_KEY));
+    const installed = this.version || u.installed;
+    const version = installed
+      ? div().font_family(monoFont()).text_size(s.mono).text_color(t.muted).child(`v${installed}`)
+      : null;
+    const buttons = actionButtons(v, u, "update");
+    return this.section(v)
+      .child(this.row(v, "Updates", "更新", version))
+      .child(statusView(v, u, "update-status"))
+      .when(buttons.length > 0, el => el.child(h_flex().flex_none().h(s.row - 2).gap(4).items_center().children(buttons)))
+      .child(this.updateModeRow(v));
+  }
+
+  // Until one is chosen, the mode shown is the default (notify, off while Herdr's own updates are
+  // off), and a line under it says so.
+  updateModeRow(v) {
+    const { t, s } = v;
+    const effective = effectiveMode(shared(UPDATE_MODE_KEY), updates());
+    const control = h_flex().flex_none().p(2).gap(2).bg(t.chrome).children(UPDATE_MODE_CHOICES.map(c =>
+      segment(t, c.text, effective.mode === c.mode, s.row - 8).id(`update-mode-${c.mode}`).tooltip(c.tip)
+        .on_click(() => setShared(UPDATE_MODE_KEY, { mode: c.mode }))));
+    const note = modeNote(effective);
+    return v_flex().flex_none().gap(4)
+      .child(this.row(v, "Mode", "方式", control))
+      .when(Boolean(note), el => el.child(div().flex_none().h(s.row2).text_size(s.mono - 1).text_color(t.dim).child(note)));
+  }
+
   foot(v) {
     const { t, s } = v;
     return h_flex().flex_none().h(s.row + 2).px(10).gap(6).items_center()
@@ -455,7 +495,6 @@ export class LayoutPanel {
         .on_click(() => { this.close(); run("app.settings", { section: "look" }); })
         .child(label("All settings ›", t.muted, s.label)))
       .child(div().flex_1())
-      .when(Boolean(this.version), el => el.child(label(`v${this.version}`, t.muted, s.label)))
       .child(div().px(4).py(1).border(1).border_color(t.raised).font_family(monoFont()).text_size(9.5).text_color(t.dim).child("ESC"));
   }
 
@@ -473,6 +512,6 @@ export class LayoutPanel {
       .text_size(s.text).text_color(t.foreground).overflow_y_scrollbar()
       .child(this.head(v)).child(this.themeSection(v)).child(this.densitySection(v))
       .child(this.optionSection(v)).when(Boolean(git), el => el.child(git))
-      .child(this.panelsSection(v)).child(this.foot(v));
+      .child(this.panelsSection(v)).child(this.updatesSection(v)).child(this.foot(v));
   }
 }

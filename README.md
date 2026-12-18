@@ -9,6 +9,7 @@ Spaces and panes on the left, quotas and machine stats at the bottom.</p>
   <a href="#install">Install</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#configuration">Configuration</a> ·
+  <a href="#updates">Updates</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#development">Development</a>
 </p>
@@ -16,7 +17,7 @@ Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 ![Kumi in Dark: spaces and agents on the left, an agent and shell side by side, and machine stats at the bottom](preview.png)
 
 > [!NOTE]
-> Kumi is a personal layout. Install it from a checkout with `./link.sh`, or from Herdr's gallery: the gallery copies only the two layouts and the mod folders, and `kumi-tabs` then installs the embedded themes, version and layout markers on its first show. With a checkout install, keep the checkout in place (see [Install](#install)). Only a few optional companion mods are installed separately, and only with your agreement.
+> Kumi is a personal layout. Install it from a checkout with `./link.sh`, or from Herdr's gallery: the gallery copies only the two layouts and the mod folders, and `kumi-tabs` then installs the embedded themes, version and layout markers on its first show. With a checkout install, keep the checkout in place (see [Install](#install)). Only a few optional companion mods are installed separately, and only with your agreement. Kumi looks for new releases on GitHub and, by default, only tells you about them (see [Updates](#updates)).
 
 ## About
 
@@ -31,7 +32,8 @@ The look comes from EVA-UI’s Modern variant: square shapes, optional kanji, fo
 - **Status bar** — Claude Code, Codex, OpenCode Go and Antigravity quotas sit beside machine stats in a 28 px bar. Hover for details.
 - **Layout panel** — Switch theme, accent, density, and kanji from the sidebar, without opening Herdr’s Settings.
 - **Modular panels** — Show, hide and reorder the side-panel buttons, and add panels from mods you have already installed, in Layout settings → Panels.
-- **Self-sufficient install** — a gallery copy applies on its own: both root layouts name Herdr's built-in themes, and `kumi-tabs` writes Kumi's embedded themes and managed markers itself. Nothing is downloaded and there is no updater — updating means installing a newer copy, or rerunning `./link.sh` from an updated checkout.
+- **Self-sufficient install** — a gallery copy applies on its own: both root layouts name Herdr's built-in themes, and `kumi-tabs` writes Kumi's embedded themes and managed markers itself.
+- **Updates** — Kumi tells you when a release is out. **Update** downloads, checks and installs it, keeps your edits or stops before changing anything when they conflict, and **Undo** puts the previous version back. See [Updates](#updates).
 
 ## Themes
 
@@ -68,7 +70,7 @@ The repository is [`Anthodev/herdr-kumi`](https://github.com/Anthodev/herdr-kumi
 
 ### Requirements
 
-[Herdr App](https://herdr.dev/) is enough to start. `ripgrep` (`rg`) is used by the internal project search and Go to File.
+[Herdr App](https://herdr.dev/) is enough to start. `ripgrep` (`rg`) is used by the internal project search and Go to File. Updates use `curl`, `tar` and `sha256sum` (or `shasum`), and `git` to merge your edits: without it, an edited file that the release changes is a conflict.
 
 Nine [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools) mods at `4201bca` ship inside Kumi as clones, so a gallery copy needs no companion for them. Each folder keeps its upstream Apache-2.0 `LICENSE` and `NOTICE` (see [`licenses/LICENSES.md`](licenses/LICENSES.md)); their commands are renamed to `kumi-<name>`, while shared state keys keep their upstream names.
 
@@ -88,13 +90,16 @@ Four companions stay optional. Their layout blocks are hidden until the mod fold
 
 ### By hand
 
-Clone the repository and run the linker. If you already have a checkout, run `./link.sh` from it.
+Clone the `main` branch, which always holds the latest release, and run the linker. If you already have a checkout, run `./link.sh` from it.
 
 ```sh
-git clone https://github.com/Anthodev/herdr-kumi.git
+git clone --branch main https://github.com/Anthodev/herdr-kumi.git
 cd herdr-kumi
+git checkout --detach
 ./link.sh
 ```
+
+`git checkout --detach` leaves the checkout on the release's commit instead of the branch. Kumi updates a checkout by itself only in that state (on a release tag, no edits to tracked files); on a branch, it shows you the commands to run instead (see [Updates](#updates)). To install a given version, clone its tag: `git clone --branch vX.Y.Z https://github.com/Anthodev/herdr-kumi.git`. `develop` is the work branch, with unreleased changes.
 
 This links the themes and mods (including the nine internal clones) into `~/.config/herdr-app` (or `$HERDR_APP_HOME`) before the layouts, so an installed layout never names a missing theme or mod. The layouts are not links: the installed `layouts/<variant>.json` is a real file copied from the base at `mods/kumi-tabs/install/layouts/<variant>.json` — generated by `node scripts/sync-install.mjs` from the root layouts, with the root `theme` replaced by Kumi's themes — and marked by `kumi/managed/<variant>.json` (marker v2, plus a `<variant>.last.json` copy of the last content written), so externally chosen panels can be added to the copy without touching this checkout. Both variants are installed. On a first run, an old layout link into this checkout is migrated to that real copy, with its target and bytes backed up under `~/.config/herdr-app-backups/<date>-kumi-layouts/`; a v1 marker from this checkout is rewritten to v2 without touching the installed layout, and the former `kumi/base/`, `kumi/icons` and `kumi-version` links into this checkout are removed only after their targets are recorded under `~/.config/herdr-app-backups/<date>-kumi-links/`. Foreign files and links elsewhere are left untouched.
 
@@ -122,7 +127,7 @@ Open **Layout settings** (the sidebar’s top bar, or the palette): its **Panels
 
 Installed mods with a view can become panels too: check one in the same dialog and Kumi adds it to the generated layout (as a hidden block the tab bar then shows), which takes a moment and needs a managed layout — `./link.sh`, or `kumi-tabs`' first show after a gallery install, creates and adopts one. The dialog looks in your `mods/` folder when it opens. Mods without a view, Kumi’s own mods and mods with an unreadable `mod.json` are not offered; a choice kept for a mod you later remove stays in the list, greyed, as “not installed”. A mod that declares an overlay panel is badged “may not fit”: overlays are not sized like the 368 px panel. An added panel’s button shows the mod’s `icon.svg` (or `<mod>.svg`), else its initial; click its icon in the dialog to choose another: that default, the mod’s own SVGs, Kumi’s, or one of [Lucide](https://lucide.dev)’s ~2,200 icons, vendored inside `kumi-side` (`mods/kumi-side/icons/lucide/`). A choice saved at the old `kumi/icons/lucide/<name>.svg` place — or under an upstream Power Tools mod now shipped as a `kumi-*` clone — is moved to its new path automatically. This also works for Kumi’s own panels (Files, Search, Sessions, GitLab): their default is Kumi’s icon, and a chosen one replaces GitLab’s colored logo too. The grid scrolls inside the dialog under a search field: each word you type must start a word of an icon’s name or of its Lucide tags (“git” finds `git-branch` and `folder-git`). Escape clears the search, then closes the grid.
 
-Mods are trusted code — they can use the network, run programs and read outside their own folder. Kumi installs nothing; it only offers mods already in your `mods/` folder, so only add panels for mods you trust. When the tab bar runs out of room, the panels that do not fit gather under a “more” button at its end.
+Mods are trusted code — they can use the network, run programs and read outside their own folder. Kumi installs no other mod; it only offers mods already in your `mods/` folder, so only add panels for mods you trust. When the tab bar runs out of room, the panels that do not fit gather under a “more” button at its end.
 
 The full binding fragment is in [`keys.json`](keys.json).
 
@@ -150,19 +155,100 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 | Layout options | Kanji, Pane gaps, Sidebar button, Space marks, and Sub-agents |
 | Git | Git line: a space's branch and changes beside its name (Inline) or under it, its folder beside the name (Below); while inline, Beside name: the branch or the folder |
 | Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), and their order |
+| Updates | Notify (default; Off while Herdr's own updates are off), Auto or Off, beside the status and the **Check now**, **Update**, **Notes** and **Undo** buttons (see [Updates](#updates)) |
 
 The panel writes to Herdr App’s `settings.json`. Changing the Catppuccin accent generates an untracked `themes/kumi-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity likewise generates theme variants in the Herdr App config without modifying the originals.
+
+## Updates
+
+`kumi-tabs` looks for new Kumi releases on GitHub. The **Updates** section of Layout settings shows the installed version, the status, the buttons and the mode.
+
+| Mode | What happens |
+| --- | --- |
+| Notify (default) | Kumi checks 60 s after Herdr starts, then every 6 h, and sends one notification per release. Nothing is downloaded before you click **Update**. |
+| Auto | Same checks. Kumi downloads, checks and prepares a release in the background, installs it at the next Herdr start (or at once with **Kumi: Update**), then notifies you with **Undo**. A release you undid, or one that was rolled back, waits for **Update** instead. |
+| Off | No automatic check and no network. **Check now** still works. |
+
+Until you choose a mode, Kumi follows Herdr's own updates: Notify, or Off while they are off (Herdr's Updates setting, or `HERDR_APP_NO_UPDATE`). After a failed check (offline, or an error from GitHub), Kumi stays quiet and tries again after 1 h, then 2 h, up to 6 h.
+
+| Button | Palette | What it does |
+| --- | --- | --- |
+| **Check now** | Kumi: Check for updates | Checks at once, even in Off, and tells you when Kumi is up to date or the check failed |
+| **Update** | Kumi: Update | Downloads, checks and installs the release |
+| **Undo** | Kumi: Undo update | Puts back the version you had before the last update |
+| **Notes** or **Details** | Kumi: Update notes | Opens the update dialog: any conflicts, commands for a checkout or new keys, then the release notes since your version. A click on an update notification opens it too |
+
+### How a release is installed
+
+It depends on how Kumi was installed:
+
+- **A copy** (Herdr's gallery, or `mods/kumi-*` folders copied by hand) — Kumi downloads the release archive, checks its size and SHA-256 against `kumi-release.json`, and checks every file of its `mods/` against the release's manifest. It then compares your files with the manifest of the release you have. A file you left alone takes the new version, your edit to a file the release didn't change stays, an edit to a file it changed is merged with `git merge-file`, and your own extra files stay. Each new mod folder passes `herdr-app check` before anything moves. Kumi then swaps the folders, `kumi-tabs` last, and the new `kumi-tabs` reads `herdr-app status`: if it finds errors about Kumi's mods, or doesn't answer within 60 s, the old folders come back.
+- **A checkout on a release tag** (`./link.sh` from a clone left on the release's commit, no edits to tracked files) — Kumi fetches the new tag from `https://github.com/Anthodev/herdr-kumi.git` (never from your `origin`), checks that it is the commit the release names, runs `git checkout` and `./link.sh`, and touches the links so Herdr reloads the mods. The same check and rollback follow.
+- **A checkout on a branch, with local changes or new commits** — Kumi changes nothing. The status says a manual update is needed, and the dialog shows the commands with a **Copy** button:
+
+  ```sh
+  cd <your checkout>
+  git fetch --no-tags https://github.com/Anthodev/herdr-kumi.git +refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
+  git checkout vX.Y.Z    # or merge vX.Y.Z into your branch
+  sh link.sh
+  ```
+
+  Then restart Herdr, or run `touch -h` on the links of the mods that changed.
+
+An install that mixes linked and copied `kumi-*` mods, or links them from a folder that isn't a git checkout (an extracted release archive), also needs a manual update: the dialog points to the release page.
+
+### Conflicts
+
+When a file you edited also changed in the release and the two don't merge (the same lines edited on both sides, a binary file, a file deleted on one side and changed on the other, or one added on both sides), the update stops before changing anything. Kumi saves each version of the file (`.local`, `.base`, `.new`, `.merged`) and a `REPORT.md` in `kumi/update/<id>/conflicts/`, and the dialog (or the palette) offers three choices:
+
+- **Replace my edits** — installs the release anyway and keeps your edited files in `kumi/backups/<date>-update-<from>-<to>/edits/`.
+- **Ask an agent** — opens a tab with the first installed agent Herdr knows and hands it the report, to help you keep your edits.
+- **Later** — closes the dialog. The update waits, and the status keeps showing the conflict.
+
+A file you deleted stays deleted (if the release changed it, that is a conflict), and a Kumi mod folder you removed is not brought back.
+
+### Keys, backups and interruptions
+
+- **`keys.json`** — An update never edits your `keys.json`. The keys a release adds, minus those you already bind the same way, are listed in the dialog by section and counted in the notification: add them by hand.
+- **Backups** — A copy update moves the old folders of replaced and removed mods to `kumi/backups/<date>-update-<from>-<to>/mods/` in the Herdr App home, and **Undo** brings them back. Only the last update keeps its backup there: when the next one finishes, older backups move to `herdr-app-backups/<date>-kumi-update-<from>-<to>/` beside the Herdr App home (`~/.config/herdr-app-backups/` by default). If you edited the updated mods after the update, **Undo** keeps those files in `kumi/backups/<date>-update-<from>-<to>/undone/<version>/` and the notice names the folder. A checkout needs no backup: **Undo** checks out the previous tag again, and refuses while tracked files are edited; a rollback interrupted by edited tracked files stops instead of overwriting them (`git stash`, then run the resume command it shows).
+- **Interruptions** — Kumi writes each step to a journal in `kumi/update/<id>/` before doing it, so when Herdr quits during an update, the next start finishes it or rolls it back. One case needs you: if Herdr stopped between moving the old `kumi-tabs` out and the new one in, no `kumi-tabs` is left to do it. Run `sh <home>/kumi/update/<id>/apply.sh resume <home>/kumi/update/<id>` with the newest `<id>` in a terminal (`<home>` is `~/.config/herdr-app` or `$HERDR_APP_HOME`; the exact command is in that folder's `error` file), then restart Herdr.
+
+### Network and programs
+
+Kumi sends no token or account data. The updater's only requests go to the repository `Anthodev/herdr-kumi`, over https:
+
+| When | Request | Hosts |
+| --- | --- | --- |
+| Each check (Notify, Auto, or **Check now**) | `https://github.com/Anthodev/herdr-kumi/releases/latest/download/kumi-release.json`, through Herdr's `fetch` | `github.com`, which redirects to `release-assets.githubusercontent.com` |
+| **Update** of a copy | `…/releases/download/vX.Y.Z/herdr-kumi-vX.Y.Z.tar.gz`, with `curl` (https only, 50 MB at most) | the same |
+| **Update** of a copy whose edited files the release also changed | the archive of the version you have, from the same place, then `https://api.github.com/repos/Anthodev/herdr-kumi/git/blobs/<id>` for each file it lacks, 20 at most | the same, and `api.github.com` |
+| **Update** of a checkout | `git fetch` of the new tag only, from `https://github.com/Anthodev/herdr-kumi.git` | `github.com` |
+
+It runs these programs, with paths passed as arguments, never pasted into shell code:
+
+| Program | Used for |
+| --- | --- |
+| `curl`, `tar` | Downloading an archive; listing it and extracting its `mods/` |
+| `sha256sum` (`shasum -a 256` where it is missing) | The archive's checksum; file ids when git is missing |
+| `git` | File ids (`hash-object`, in a throwaway repository under `kumi/update/`) and merges (`merge-file`); in a checkout, also `status`, `rev-parse`, `symbolic-ref`, `fetch`, `show` and `checkout` |
+| `herdr-app check`, `herdr-app status` | Checking each new mod before the swap, and the new code's errors after it |
+| `sh apply.sh`, through `setsid` (or `nohup`) | The swap and Undo, outside Herdr's process. The script is copied from the installed `kumi-tabs`, never taken from a download, and runs `link.sh` in a checkout |
+| `printenv` | Reading `KUMI_UPDATE_SOURCE`, a test-only source that accepts nothing but `http://127.0.0.1:<port>` (see [`RECIPE.md`](RECIPE.md#releases-and-updates)) |
+| `cp`, `mv`, `mkdir`, `rm`, `rmdir`, `chmod`, `touch -h`, `find`, `sort`, `wc`, `tr`, `cat`, `grep`, `readlink`, `ps`, `kill -0`, `sleep`, `date`, `env` | Copying and moving folders, removing its own work files, finding Herdr's binary, checking that `apply.sh` still runs |
+
+It writes in `kumi/update/` and `kumi/backups/` in the Herdr App home, in `mods/kumi-*` during a swap, in `herdr-app-backups/` for older backups, and, for a checkout, in the checkout (the fetched tag, `git checkout`) and the links `link.sh` makes.
 
 ## Privacy
 
 The quota mod runs the local `claude` and `codex` CLIs through shell helpers and reads their session logs. For Antigravity it starts the agy ACP server of [pi-antigravity-acp-provider](https://github.com/zacbemis/pi-antigravity-acp-provider) and sends it `/usage`, which spends no quota; agy signs in through the provider's token file. OpenCode Go has no CLI that reports usage: its helper reads the Go key from OpenCode's or Pi's `auth.json` and sends it, through `curl`, to `opencode.ai/inference/go/v1/usage` only. The GitLab button reads the `gitlab-reviews.here` flag from a hidden block in the layout. GitLab authentication and requests are handled by [GitLab Reviews](https://github.com/Anthodev/herdr-gitlab-reviews#privacy).
 
-Kumi's own mods are trusted code too, including the nine internal clones. `kumi-hide-names` runs `ps` at startup to notice an app restart; `kumi-project-search` runs `ripgrep` and rewrites project files on replace (with undo); `kumi-machine-stats` collects CPU, GPU, RAM, disk, power and temperature through shell helpers; `kumi-pane-menu`, `kumi-go-to` and `kumi-go-to-file` drive Herdr commands, and Go to File lists project files with `rg` and `git`; `kumi-file-editor` edits files and renders previews with its `python3` helpers, using Poppler or MuPDF for PDFs and LibreOffice headless for office documents when they are installed, and opening links in your browser on request. `kumi-editor-links` only routes file-path clicks to the editor, and `kumi-toast-names` only restyles notifications, masking names while Hide Names is on. Nothing in Kumi downloads or updates itself.
+Kumi's own mods are trusted code too, including the nine internal clones. `kumi-hide-names` runs `ps` at startup to notice an app restart; `kumi-project-search` runs `ripgrep` and rewrites project files on replace (with undo); `kumi-machine-stats` collects CPU, GPU, RAM, disk, power and temperature through shell helpers; `kumi-pane-menu`, `kumi-go-to` and `kumi-go-to-file` drive Herdr commands, and Go to File lists project files with `rg` and `git`; `kumi-file-editor` edits files and renders previews with its `python3` helpers, using Poppler or MuPDF for PDFs and LibreOffice headless for office documents when they are installed, and opening links in your browser on request. `kumi-editor-links` only routes file-path clicks to the editor, and `kumi-toast-names` only restyles notifications, masking names while Hide Names is on. `kumi-tabs` also looks for Kumi releases on GitHub and installs one when you ask: [Network and programs](#network-and-programs) lists every request and program.
 
 ## Update and uninstall
 
-- **Update** — Update this checkout in place and rerun `./link.sh` to pick up new links. If a mod changed, run `touch -h` on its Herdr App symlink to trigger a reload. The watcher does not follow edits through the link. A gallery install is a copy, not a link, and Kumi has no updater: install a newer copy the same way, or keep a checkout and rerun `./link.sh`.
-- **Uninstall** — Switch to another layout, back up and remove only the links that point into this checkout, then undo the keybinding merge. Leave any companion mods you still use.
+- **Update** — Kumi updates a copy, or a checkout on a release tag, by itself (see [Updates](#updates)). Kumi 1.3.0 and earlier have no updater: install the newer copy the same way, or update the checkout and rerun `./link.sh`. For a checkout on a branch, run the commands the update dialog shows. After an update by hand, restart Herdr or run `touch -h` on the Herdr App symlink of each changed mod: the watcher does not follow edits through the link.
+- **Undo** — **Kumi: Undo update**, or **Undo** in Layout settings, puts back the version you had before the last update.
+- **Uninstall** — Switch to another layout, back up and remove only the links that point into this checkout (or the `kumi-*` folders of a copy), then undo the keybinding merge. The updater keeps its work files in `kumi/update/` and the last update's backup in `kumi/backups/`. Leave any companion mods you still use.
 
 ## Design principles
 
@@ -171,7 +257,7 @@ Kumi's own mods are trusted code too, including the nine internal clones. `kumi-
 
 ## Development
 
-Edit [`layouts/herdr-kumi.json`](layouts/herdr-kumi.json) for the layout and [`lib/eva.js`](lib/eva.js) for the shared theme and sizing helpers. The root layouts name Herdr's built-in themes, so a gallery copy applies before Kumi's theme files exist. Regenerate the Glass layout, the install bases in `mods/kumi-tabs/install/` and the mod-local helper copies after editing their sources:
+Edit [`layouts/herdr-kumi.json`](layouts/herdr-kumi.json) for the layout and [`lib/eva.js`](lib/eva.js) for the shared theme and sizing helpers. The root layouts name Herdr's built-in themes, so a gallery copy applies before Kumi's theme files exist. Regenerate the Glass layout, `mods/kumi-tabs/install/` and the mod-local helper copies after editing their sources. `install/` holds the layout bases, the themes, `VERSION`, a copy of `keys.json`, and `manifest.txt`, the blob id of every file under `mods/kumi-*`, which the updater compares your files with: regenerate it after any change there.
 
 ```sh
 node scripts/glass-layout.mjs
@@ -195,7 +281,7 @@ node --test tests/*.test.mjs
 
 The per-mod `gpui-kit.d.ts` files are not tracked.
 
-CI runs these checks on every push to `develop` and every pull request. To release, write the version's section in [`CHANGELOG.md`](CHANGELOG.md), then push a `vX.Y.Z` tag on a commit whose `develop` CI passed: the release workflow publishes that section with `herdr-kumi-vX.Y.Z.tar.gz`.
+CI runs these checks on every push to `develop`, the work branch, and every pull request, and compares `manifest.txt` with `git ls-files -s`. To release, write the version's section in [`CHANGELOG.md`](CHANGELOG.md), then push a `vX.Y.Z` tag on a commit whose `develop` CI passed: the release workflow publishes that section with `herdr-kumi-vX.Y.Z.tar.gz`, `kumi-release.json` (what the updater reads) and `SHA256SUMS`, then moves `main` forward to the tag. [`RECIPE.md`](RECIPE.md#releases-and-updates) has the details.
 
 ### Mods
 
@@ -209,9 +295,9 @@ CI runs these checks on every push to `develop` and every pull request. To relea
 | [`kumi-files`](mods/kumi-files) | Files side panel in the EVA look: tree, git or Jujutsu state, search; previews open in `kumi-preview` |
 | [`kumi-preview`](mods/kumi-preview) | File preview (Markdown, code, JSON, CSV/TSV, images, PDF) in a tab, a split or the floating Quick look, whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection) |
 | [`kumi-sessions`](mods/kumi-sessions) | Sessions side panel with automatic refresh for new conversations and a manual Refresh button |
-| [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons |
+| [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons; hosts Kumi's updater |
 | [`kumi-pane`](mods/kumi-pane) | Pane headers and agent context meter |
-| [`kumi-side`](mods/kumi-side) | Sidebar header, footer, and Layout panel (theme and panel choices) |
+| [`kumi-side`](mods/kumi-side) | Sidebar header, footer, Layout panel (theme, panel and update choices) and the update dialog |
 | [`kumi-subagent`](mods/kumi-subagent) | Live conversation viewer for sub-agents (floating window or tab) |
 | [`kumi-hide-names`](mods/kumi-hide-names) | Hide/show names for screenshots and privacy (clone of Power Tools' `hide-names`) |
 | [`kumi-project-search`](mods/kumi-project-search) | Search side panel: `ripgrep` find and replace in the project, results open in `kumi-file-editor` (clone of `project-search`) |

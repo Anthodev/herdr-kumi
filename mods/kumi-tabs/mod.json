@@ -10,6 +10,31 @@
       "title": "Kumi: Repair layouts",
       "command": "kumi-tabs.repair-layouts",
       "words": "kumi layout regenerate reset restore panels theme"
+    },
+    {
+      "title": "Kumi: Check for updates",
+      "command": "kumi-tabs.update-check",
+      "words": "kumi update upgrade release version new"
+    },
+    {
+      "title": "Kumi: Update",
+      "command": "kumi-tabs.update-apply",
+      "words": "kumi update upgrade install release version"
+    },
+    {
+      "title": "Kumi: Undo update",
+      "command": "kumi-tabs.update-undo",
+      "words": "kumi update undo rollback revert downgrade"
+    },
+    {
+      "title": "Kumi: Update notes",
+      "command": "kumi-tabs.update-notes",
+      "words": "kumi update release notes changelog conflicts keys"
+    },
+    {
+      "title": "Kumi: Replace my edits",
+      "command": "kumi-tabs.update-replace-edits",
+      "words": "kumi update conflicts replace overwrite edits backup"
     }
   ]
 }

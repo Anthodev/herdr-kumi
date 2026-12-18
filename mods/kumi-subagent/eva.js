@@ -45,10 +45,25 @@ export function openLayoutPanel() {
   // back while the panel is open.
   const git = 16 + 2 * line + 4;
   const panels = 16 + line;
+  // Its title, status, buttons and mode rows, then the mode's default note; the buttons and the
+  // note keep their room, kumi-tabs' status and the choice can change while the panel is open.
+  const updates = 16 + 4 * line + 3 * 4 + 4 + s.row2;
   // One term per section of LayoutPanel.render(), head and foot included: a new section adds one here.
-  const height = s.sec + theme + glassOpacity + density + options + git + panels + s.row + 2 + 20;
+  const height = s.sec + theme + glassOpacity + density + options + git + panels + updates + s.row + 2 + 20;
   openOverlay({ mod: "kumi-side", kind: "popup", frame: "none", width: s.compact ? 300 : 332, height,
     at: { x: 6, y: s.top + 4 }, props: { menu: "layout" } });
+}
+
+/**
+ * Opens the update dialog (kumi-side's): what kumi-tabs' updater found, from shared `kumi.update`
+ * (release notes, conflicts with your edits, new keys, commands for a dev checkout). Here so any
+ * kumi mod can open it: the Layout panel's Updates section, and kumi-tabs' `update-notes`.
+ * Returns the overlay's id.
+ */
+export function openUpdateDialog() {
+  const s = sizes();
+  return openOverlay({ mod: "kumi-side", kind: "dialog", frame: "none",
+    width: s.compact ? 384 : 448, height: s.compact ? 480 : 560, props: { update: true } });
 }
 
 /** Whether kanji show beside the titles (the `kanji` layout option; on unless switched off). */

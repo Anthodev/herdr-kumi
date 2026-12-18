@@ -1,0 +1,84 @@
+{
+  "layout:herdr-kumi": {
+    "alt-shift-g": "mod.open:kumi-go-to",
+    "alt-shift-o": "mod.open:kumi-go-to-file",
+    "alt-shift-e": "kumi-tabs.toggle-editor",
+    "alt-shift-q": "mod.open:quick-actions",
+    "alt-shift-f": "kumi-project-search.toggle",
+    "f4": "kumi-project-search.next",
+    "shift-f4": "kumi-project-search.prev",
+    "ctrl-shift-h": "kumi-hide-names.toggle",
+    "alt-shift-left": "back-and-forward.back",
+    "alt-shift-right": "back-and-forward.forward"
+  },
+  "layout:herdr-kumi-glass": {
+    "alt-shift-g": "mod.open:kumi-go-to",
+    "alt-shift-o": "mod.open:kumi-go-to-file",
+    "alt-shift-e": "kumi-tabs.toggle-editor",
+    "alt-shift-q": "mod.open:quick-actions",
+    "alt-shift-f": "kumi-project-search.toggle",
+    "f4": "kumi-project-search.next",
+    "shift-f4": "kumi-project-search.prev",
+    "ctrl-shift-h": "kumi-hide-names.toggle",
+    "alt-shift-left": "back-and-forward.back",
+    "alt-shift-right": "back-and-forward.forward"
+  },
+  "mod:kumi-project-search": {
+    "alt-up": "kumi-project-search.older",
+    "alt-down": "kumi-project-search.newer"
+  },
+  "mod:kumi-project-search > Input": {
+    "alt-shift-f": "kumi-project-search.toggle",
+    "down": "kumi-project-search.list",
+    "tab": "kumi-project-search.tab",
+    "shift-tab": "kumi-project-search.back-tab"
+  },
+  "mod:kumi-go-to > Input": {
+    "up": "kumi-go-to.up",
+    "down": "kumi-go-to.down"
+  },
+  "mod:kumi-go-to-file > Input": {
+    "up": "kumi-go-to-file.up",
+    "down": "kumi-go-to-file.down"
+  },
+  "mod:kumi-file-editor": {
+    "cmd-s": "kumi-file-editor.save",
+    "ctrl-w": "kumi-file-editor.close",
+    "cmd-w": "kumi-file-editor.close",
+    "cmd-f": "kumi-file-editor.find",
+    "cmd-alt-f": "kumi-file-editor.replace",
+    "cmd-g": "kumi-file-editor.find-next",
+    "cmd-shift-g": "kumi-file-editor.find-prev",
+    "escape": "kumi-file-editor.escape",
+    "cmd-shift-v": "kumi-file-editor.preview",
+    "ctrl-shift-v": "kumi-file-editor.preview",
+    "cmd-b": "kumi-file-editor.bold",
+    "cmd-i": "kumi-file-editor.italic",
+    "cmd-e": "kumi-file-editor.code",
+    "cmd-k": "kumi-file-editor.link",
+    "cmd-shift-x": "kumi-file-editor.strike",
+    "cmd-shift-8": "kumi-file-editor.bullets",
+    "cmd-shift-7": "kumi-file-editor.numbers",
+    "cmd-shift-9": "kumi-file-editor.tasks",
+    "cmd-/": "kumi-file-editor.comment",
+    "alt-up": "kumi-file-editor.line-up",
+    "alt-down": "kumi-file-editor.line-down",
+    "cmd-shift-d": "kumi-file-editor.duplicate",
+    "cmd-d": "kumi-file-editor.next-same",
+    "alt-f3": "kumi-file-editor.next-change",
+    "alt-shift-f3": "kumi-file-editor.prev-change",
+    "cmd-\\": "kumi-file-editor.split-right",
+    "cmd-alt-\\": "kumi-file-editor.other-side",
+    "cmd-shift-f": "kumi-file-editor.search-project"
+  },
+  "mod:kumi-file-editor > Input": {
+    "cmd-f": "kumi-file-editor.find",
+    "cmd-shift-f": "kumi-file-editor.search-project",
+    "ctrl-w": "kumi-file-editor.close",
+    "cmd-w": "kumi-file-editor.close",
+    "cmd-shift-v": "kumi-file-editor.preview",
+    "cmd-\\": "kumi-file-editor.split-right",
+    "cmd-alt-\\": "kumi-file-editor.other-side",
+    "ctrl-shift-v": "kumi-file-editor.preview"
+  }
+}

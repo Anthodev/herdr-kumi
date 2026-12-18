@@ -54,5 +54,13 @@ jobs:
           node scripts/glass-layout.mjs --check
           node scripts/sync-install.mjs --check
 
+      - name: Check the manifest against git
+        # mods/kumi-tabs/install/manifest.txt is written without git (scripts/sync-install.mjs): it must list
+        # exactly what git tracks under mods/kumi-*, with git's modes and blob ids.
+        run: |
+          git -c core.quotePath=false ls-files -s -- 'mods/kumi-*' ':!:mods/kumi-tabs/install/manifest.txt' \
+            | sed -E 's/^([0-7]{6}) ([0-9a-f]+) [0-3]\t/\1 \2 /' \
+            | diff -u - mods/kumi-tabs/install/manifest.txt
+
       - name: Test
         run: node --test tests/*.test.mjs

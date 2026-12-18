@@ -59,8 +59,8 @@ jobs:
 
       - name: Validate version and extract notes from the candidate commit
         id: notes
-        # Kumi has no version file: a release's version is its tag, and a dry run takes the
-        # newest released section of the candidate's CHANGELOG.md.
+        # A release's version is its tag (VERSION must say the same: release-manifest.mjs checks it), and a
+        # dry run takes the newest released section of the candidate's CHANGELOG.md.
         run: |
           extra=()
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
@@ -120,11 +120,21 @@ jobs:
           node scripts/glass-layout.mjs --check
           node scripts/sync-install.mjs --check
 
+      - name: Check the manifest against git
+        # As in ci.yml: install/manifest.txt lists exactly what git tracks under mods/kumi-*.
+        run: |
+          git -c core.quotePath=false ls-files -s -- 'mods/kumi-*' ':!:mods/kumi-tabs/install/manifest.txt' \
+            | sed -E 's/^([0-7]{6}) ([0-9a-f]+) [0-3]\t/\1 \2 /' \
+            | diff -u - mods/kumi-tabs/install/manifest.txt
+
       - name: Test
         run: node --test tests/*.test.mjs
 
       - name: Package the layout from the candidate commit
-        # What link.sh needs to install Kumi, with its documentation and licenses.
+        # What link.sh needs to install Kumi, with its documentation and licenses; and kumi-release.json, what
+        # Kumi's updater reads first (releases/latest/download/kumi-release.json): version, commit, the archive's
+        # size and sha256, the last versions' notes. The archive's mods/kumi-* must be exactly what its
+        # mods/kumi-tabs/install/manifest.txt lists: the updater checks every file it takes against it.
         run: |
           out="$RUNNER_TEMP/release"
           archive="herdr-kumi-$RELEASE_TAG.tar.gz"
@@ -145,7 +155,10 @@ jobs:
             echo "The archive holds generated type declarations." >&2
             exit 1
           fi
-          (cd "$out" && sha256sum "$archive" > SHA256SUMS && sha256sum -c SHA256SUMS)
+          node scripts/release-manifest.mjs --verify-archive "$out/$archive"
+          node scripts/release-manifest.mjs --archive "$out/$archive" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" \
+            --output "$out/kumi-release.json"
+          (cd "$out" && sha256sum "$archive" kumi-release.json > SHA256SUMS && sha256sum -c SHA256SUMS)
           echo "$listing"
 
       - name: Upload release candidate
@@ -211,7 +224,7 @@ jobs:
           esac
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" \
             --notes-file notes/release-notes.md --verify-tag "${channel[@]}" \
-            "candidate/herdr-kumi-$RELEASE_TAG.tar.gz" candidate/SHA256SUMS
+            "candidate/herdr-kumi-$RELEASE_TAG.tar.gz" candidate/kumi-release.json candidate/SHA256SUMS
 
       - name: Verify published notes match tagged section
         env:
@@ -220,6 +233,47 @@ jobs:
           published="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
           if ! diff -u <(printf '%s\n' "$published") notes/release-notes.md; then
             echo "Published notes do not match the tagged CHANGELOG section" >&2
+            exit 1
+          fi
+
+      - name: Verify Kumi's updater sees the release
+        # The updater fetches releases/latest/download/kumi-release.json; a release candidate is never latest.
+        run: |
+          served() {
+            for attempt in 1 2 3 4 5 6; do
+              if curl -fsSL --retry 3 -o served.json "$1" && cmp -s served.json candidate/kumi-release.json; then
+                echo "$1 serves $RELEASE_TAG"
+                return 0
+              fi
+              echo "attempt $attempt: $1 does not serve $RELEASE_TAG yet" >&2
+              sleep 10
+            done
+            echo "$1 does not serve $RELEASE_TAG's kumi-release.json (last seen: $(grep -o '"version": "[^"]*"' served.json 2>/dev/null | head -n 1))" >&2
+            return 1
+          }
+          served "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/kumi-release.json"
+          case "$RELEASE_TAG" in
+            *-rc.*) echo "$RELEASE_TAG is a release candidate: releases/latest is not it" ;;
+            *) served "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/kumi-release.json" ;;
+          esac
+
+      - name: Fast-forward main to the release
+        # main, the default branch, is always the latest release: moved forward only, or created. A push that
+        # brings .github/workflows changes needs the Workflows permission, which github.token never has: set
+        # the MAIN_PUSH_TOKEN secret (a fine-grained token on this repository, Contents and Workflows: write).
+        env:
+          GH_TOKEN: ${{ secrets.MAIN_PUSH_TOKEN || github.token }}
+        run: |
+          case "$RELEASE_TAG" in
+            *-rc.*)
+              echo "$RELEASE_TAG is a release candidate: main stays where it is"
+              exit 0
+              ;;
+          esac
+          # Without --force, git refuses anything but a fast-forward or a new branch.
+          if ! git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "$GITHUB_SHA:refs/heads/main"; then
+            echo "main was not moved to $RELEASE_TAG ($GITHUB_SHA): it is not an ancestor, or the token may not push it." >&2
             exit 1
           fi
 

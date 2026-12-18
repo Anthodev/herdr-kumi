@@ -14,6 +14,8 @@ import { code, glyph, monoFont, openLayoutPanel, sizes, veil } from "./eva.js";
 import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, extName, panelEntries } from "./panel-settings.js";
 import { panelCatalog, requestLayoutRepair, startPanelSync } from "./panel-sync.js";
 import { morePanelWidth, panelBecameUnavailable, panelHasButton, panelToolbar, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
+// kumi: Kumi's self-updater (update/updater.js); kumi-tabs hosts it as it shows in both layouts.
+import { startUpdater, updateCommand } from "./update/host.js";
 
 // kumi: Kumi's clone of File Editor; a builtin panel's mod comes from panel-settings.js.
 const EDITOR_MOD = "kumi-file-editor";
@@ -123,7 +125,14 @@ export default class Tabs extends View {
     this.shown = [];
     this.widths = new Map();
     this.edges = { left: [], right: [] };
-    if (!checking()) this.close = startPanelSync(cx);
+    if (!checking()) {
+      const stopSync = startPanelSync(cx);
+      const stopUpdater = startUpdater(cx);
+      this.close = () => {
+        stopSync();
+        stopUpdater();
+      };
+    }
     // names: Hide Names can also be installed without File Editor.
     // kumi: File Editor and Project Search are Kumi's clones, kumi-file-editor and kumi-project-search.
     if (!checking()) cx.spawn(async cx => {
@@ -133,6 +142,8 @@ export default class Tabs extends View {
         const command = await nextCommand();
         // kumi: the palette's "Kumi: Repair layouts" (mod.json), also a foreign-edit notice's action.
         if (command === "repair-layouts") requestLayoutRepair();
+        // kumi: update-check, update-apply, update-undo, update-notes, update-replace-edits, update-ask-agent.
+        else if (updateCommand(cx, command)) continue;
         else if (command === "toggle-git") this.togglePanel("git", cx);
         else if (this.hasEditor && (command === "toggle-editor" || command === "open-editor")) this.editorAction(focused()?.tab, command);
       }
