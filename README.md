@@ -137,11 +137,18 @@ The full binding fragment is in [`keys.json`](keys.json).
 | Alt+Shift+E | Toggle the editor |
 | Alt+Shift+Q | Open Quick Actions (optional companion) |
 | Alt+Shift+F | Toggle project search |
+| Alt+Shift+T | Toggle the quick terminal |
 | F4 / Shift+F4 | Next / previous search result |
 | Ctrl+Shift+H | Toggle names |
 | Alt+Shift+Left / Right | Back / forward (optional companion) |
 
 The retained shortcuts use the same keys but now call `kumi-*` actions (see [`keys.json`](keys.json)). Kumi no longer ships Alt+Shift+U for Agent Usage. When merging, ask before removing an existing binding. Quick Actions and Back/Forward work only once their optional companion mod is installed.
+
+Alt+Shift+T toggles the current local tab’s quick terminal, a centered EVA dialog taking 70% of the window’s width and height. The first opening starts a shell in that tab’s focused pane folder. All splits in the tab share it; other tabs get their own shells. Press the shortcut again or click × to hide the dialog and return focus to the pane behind it. Escape still reaches the shell’s programs.
+
+Reopening the dialog, even after switching Kumi layouts, reattaches to the same process without changing its working directory. After the shell exits, the next press starts a fresh one in the pane’s current folder. Remote tabs never open a local shell. Closing a tab drops its shortcut association but leaves the shell running so you can recover it from Herdr’s running-terminal list. A parked shell does not survive a herdr-core restart.
+
+If Herdr cannot verify a shell, retry when the core reconnects. If a new shell never appears, another press checks the same launch rather than starting a duplicate; use a new tab if the launch remains unresolved.
 
 ## Configuration
 
@@ -308,6 +315,7 @@ CI runs these checks on every push to `develop`, the work branch, and every pull
 | [`kumi-go-to`](mods/kumi-go-to) | Go To popup over spaces, tabs, panes and agents, attention first (clone of `go-to`) |
 | [`kumi-go-to-file`](mods/kumi-go-to-file) | Go to File popup over the project's files, listed with `rg`/`git` (clone of `go-to-file`) |
 | [`kumi-file-editor`](mods/kumi-file-editor) | Editor tab: edit files and preview Markdown, CSV, HTML and documents (clone of `file-editor`) |
+| [`kumi-quick-terminal`](mods/kumi-quick-terminal) | Quick terminal (Alt+Shift+T): one persistent shell per local tab, shown in a dialog at 70% of the window on each axis |
 
 ## Acknowledgements
 

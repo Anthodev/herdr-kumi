@@ -781,6 +781,16 @@
         "px": 0
       },
       "hidden": true
+    },
+    {
+      "id": "quick-terminal",
+      "type": "block",
+      "content": {
+        "mod": "kumi-quick-terminal"
+      },
+      "size": {
+        "px": 0
+      }
     }
   ],
   "title": "kumi",

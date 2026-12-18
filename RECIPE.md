@@ -86,6 +86,35 @@ Panel buttons call `layout.select` on `panel-body`, then `layout.show` or
 `layout.hide` on `panel`. The agents mod resizes its own block using
 `layout.resize`. At the root, `kumi-editor-links` handles editor links,
 `kumi-toast-names` handles toasts and `kumi-pane-menu` handles the terminal menu.
+The zero-width `quick-terminal` block (`kumi-quick-terminal`) listens for
+Alt+Shift+T. The controller queues presses with the active space and tab IDs
+and the pane's folder captured at key receipt. It parks one native shell per
+local tab, then attaches it to the 70% dialog by its exact terminal address.
+Hiding the dialog closes only that overlay; it does not send anything to the
+shell (see [Shortcuts](README.md#usage)).
+
+The mod saves tab ownership and in-flight starter details under a versioned
+Herdr shared key so a layout switch or mod reload can recover them. It checks
+the core's creation timestamp alongside the address when one is available,
+so a reused address does not point the shortcut at an unrelated process. An
+unavailable local layout is not evidence that a tab closed. Once a ready
+inventory no longer contains the owner, the mod forgets the association and
+closes its overlay without killing the shell. This intentionally trades
+automatic process cleanup for safety: use Herdr's running-terminal list to
+recover or end a detached shell. If parking fails while the starter remains
+attached, the next press can retry parking the same shell without killing
+it. If the app inventory omits a known address, the mod queries that exact
+local terminal with `hc get --json`. A confirmed exit or structured
+`not_found` allows a replacement; an unavailable core or ambiguous reply
+does not. Retry once the connection returns.
+
+Herdr's mod API does not tell Kumi whether `tab.new` failed before publishing
+a starter address. On timeout, Kumi retains the starter name so another
+press (even after a layout change) checks that same request. If it never
+appears, use a new tab; Kumi will not start a second shell for the old tab
+while the first request is unconfirmed. Closing the old tab drops that
+association without killing any late starter. A shell left by the former
+singleton has no owner record and is neither adopted nor stopped.
 
 Read colors from Herdr's `theme()` and density from
 [`lib/eva.js`](lib/eva.js). This helper is copied locally to each consuming
