@@ -692,5 +692,6 @@
     "kumi-editor-links"
   ],
   "toast": "kumi-toast-names",
-  "window_blur": true
+  "window_blur": true,
+  "terminal_opacity": 0
 }

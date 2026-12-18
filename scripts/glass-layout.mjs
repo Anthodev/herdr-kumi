@@ -27,6 +27,10 @@ function find(node, id) {
 
 layout.title = "kumi Glass";
 layout.window_blur = true;
+// Paint no terminal background: the pane frame's `background` surface shows instead,
+// so the Glass themes' alpha (and the custom Glass opacity, which rewrites it) governs
+// the central panel rather than an opaque repaint covering that surface.
+layout.terminal_opacity = 0;
 // Herdr's built-ins, like layouts/herdr-kumi.json: a gallery copy holds no theme file. The base kumi-tabs installs
 // (scripts/sync-install.mjs) names kumi-glass-light and kumi-glass-dark again.
 layout.theme = { light: "paper", dark: "graphite" };

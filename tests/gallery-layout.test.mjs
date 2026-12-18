@@ -157,6 +157,20 @@ test("the glass layout carries the same blocks and options as the root layout", 
   assert.deepEqual(glass.link_handlers, layout.link_handlers);
 });
 
+test("the glass layout lets the themed pane surface show through its terminals", () => {
+  // Transparent cells: the pane frame's `background` surface is what shows, so the
+  // Glass themes' alpha (and the custom Glass opacity, which rewrites that alpha)
+  // governs the central panel instead of an opaque repaint over it.
+  assert.equal(glass.terminal_opacity, 0);
+  assert.equal(layout.terminal_opacity, undefined, "the non-Glass layout stays opaque");
+  assert.equal(findById(glass, "main").content.pane.background, "background");
+  for (const mode of ["dark", "light"]) {
+    const { colors } = readJson(`themes/kumi-glass-${mode}.json`);
+    assert.match(colors.background, /^#[0-9a-f]{6}([0-9a-f]{2})$/i, `${mode}: background carries an alpha`);
+    assert.ok(Number.parseInt(colors.background.slice(7), 16) < 255, `${mode}: background is translucent`);
+  }
+});
+
 test("keys name the clones by their kumi- name, and the companions keep theirs", () => {
   const main = keys["layout:herdr-kumi"];
   assert.equal(main["alt-shift-g"], "mod.open:kumi-go-to");

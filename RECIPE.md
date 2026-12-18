@@ -258,7 +258,10 @@ real `apply.sh` against a temporary Herdr home.
 - Theme and Glass changes use theme files and the generated Glass layout,
   not layout-option patches for colors or window blur. On Linux, the Layout panel
   keeps the chosen Glass opacity in shared state and generates light and dark
-  variants without changing the shipped themes. Change
+  variants without changing the shipped themes. The generated Glass layout also
+  sets `terminal_opacity` 0: terminal cells paint no background, so the pane
+  frame's `background` surface — the alpha the Glass themes and the custom
+  opacity set — is what shows in the central panel. Change
   `lib/eva.js`, not the per-mod copies.
 - The Layout panel reads `VERSION` from `mods/kumi-tabs/install/VERSION` (the copy
   `kumi-tabs` installs for a gallery copy); there is no `kumi-version` link any more.
