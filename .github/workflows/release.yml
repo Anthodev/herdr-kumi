@@ -151,8 +151,10 @@ jobs:
               exit 1
             fi
           done
-          if grep -q '\.d\.ts$' <<< "$listing"; then
-            echo "The archive holds generated type declarations." >&2
+          # Generated declarations (gpui-kit.d.ts, gitignored) never ship; tracked source declarations
+          # (mods/kumi-*/globals.d.ts) do, as the manifest lists them and --verify-archive below requires.
+          if grep -qE '(^|/)gpui-kit\.d\.ts$' <<< "$listing"; then
+            echo "The archive holds generated type declarations (gpui-kit.d.ts)." >&2
             exit 1
           fi
           node scripts/release-manifest.mjs --verify-archive "$out/$archive"

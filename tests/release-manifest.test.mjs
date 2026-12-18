@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   NOTES, ReleaseManifestError, TOP, archiveName, changelogVersions, main, recentNotes, releaseManifest, releaseText,
@@ -151,6 +152,39 @@ test("an archive is refused for its top level, a missing or unsorted manifest, o
   const missing = cli("--verify-archive", join(linked.work, "none.tar.gz"));
   assert.equal(missing.code, 1);
   assert.match(missing.lines[0], /^release manifest: tar -xzf .*none\.tar\.gz failed: /);
+});
+
+// release.yml's packaging guard, run as written against a `tar -tzf` listing: the generated gpui-kit.d.ts
+// (gitignored, made locally by Herdr's tooling) must be refused, while a tracked source declaration such as
+// mods/kumi-*/globals.d.ts — hand-written, and listed in the manifest — ships.
+test("release packaging refuses generated declarations but ships tracked source ones", t => {
+  const workflow = readFileSync(fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url)), "utf8");
+  const lines = workflow.split("\n");
+  const messageAt = lines.findIndex(l => l.includes("generated type declarations"));
+  assert.ok(messageAt >= 0, "release.yml names the generated declarations it refuses");
+  const line = lines.slice(0, messageAt).reverse().find(l => /^\s*if\s+.*<<< "\$listing"; then$/.test(l));
+  assert.ok(line, "release.yml guards the archive listing before verifying it");
+  const condition = line.trim().replace(/^if\s+/, "").replace(/; then$/, "");
+  const refused = listing => {
+    try {
+      execFileSync("bash", ["-c", `listing="$LISTING"; if ${condition}; then exit 1; fi`],
+        { encoding: "utf8", env: { ...process.env, LISTING: listing } });
+      return false;
+    } catch (e) {
+      assert.equal(e.status, 1);
+      return true;
+    }
+  };
+  const source = "herdr-kumi/mods/kumi-editor-links/main.js\nherdr-kumi/mods/kumi-editor-links/globals.d.ts\n" +
+    "herdr-kumi/mods/kumi-file-editor/globals.d.ts\n";
+  assert.equal(refused(source), false, "tracked globals.d.ts are sources, listed in the manifest");
+  assert.equal(refused("herdr-kumi/mods/kumi-side/gpui-kit.d.ts\n"), true, "gpui-kit.d.ts is generated");
+  assert.equal(refused("herdr-kumi/mods/kumi-preview/viewers/gpui-kit.d.ts\n"), true, "at any depth");
+  const sourced = pack(t, ({ tree, write }) => {
+    write("mods/kumi-a/globals.d.ts", "declare var URL: object;\n");
+    write(MANIFEST, manifestText(modFiles(tree, { rules: [], skip: [MANIFEST] })));
+  });
+  assert.deepEqual(verifyArchive(sourced.archive), [], "a source declaration the manifest lists ships as listed");
 });
 
 test("bad arguments print the usage and exit 2", () => {
