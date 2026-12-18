@@ -26,9 +26,10 @@ export const rank = (status) => RANK[status] ?? 0;
 
 // The agents badge for their statuses (at least one): the most urgent (`top`), whether all
 // are idle (`calm`), and its tooltip, by urgency.
-// kumi: `subs`, the sub-agents' states: they count for `top` and the tooltip, not for `n`.
+// kumi: `subs`, the sub-agents' states: the caller folds each agent's helpers into that
+// agent's status (`badgeStatus`), so they count for the tooltip here, not for `top` or `n`.
 export function badge(statuses, subs = []) {
-  const top = [...statuses, ...subs].reduce((a, b) => (rank(b) > rank(a) ? b : a));
+  const top = statuses.reduce((a, b) => (rank(b) > rank(a) ? b : a));
   const counts = {};
   for (const s of statuses) counts[s] = (counts[s] ?? 0) + 1;
   const n = statuses.length;
@@ -36,6 +37,38 @@ export function badge(statuses, subs = []) {
   const tip = `${plural(n, "agent")}: ` + Object.keys(counts).sort((a, b) => rank(b) - rank(a)).map((s) => `${counts[s]} ${s}`).join(", ")
     + (subs.length ? ` \u00b7 ${plural(subs.length, "sub-agent")}` : "");
   return { top, calm: rank(top) === 0, n, tip };
+}
+
+// A sub-agent's status: its own when it has a pane (in agents()); else its raw word, error as
+// blocked, never done (it reports to its parent, whose done is the news).
+/** @param {any} k @param {Map<any, any>} listed */
+export const subStatus = (k, listed) => {
+  if (listed.has(k.address)) return listed.get(k.address);
+  if (k.status === "error") return "blocked";
+  return k.status === "done" ? "idle" : k.status;
+};
+
+// kumi: the state a row shows. Blocked stays blocked; a working helper makes the parent
+// working -- done included: a Pi agent can signal done while its detached child still
+// works. A blocked or done helper never pulls an unfolded row out of its own state (the
+// caller keeps the one old exception: a folded pane row speaks for a blocked helper).
+/** @param {string | null} own @param {any[]} subs `subStatus` of every descendant, depth first */
+export function effectiveStatus(own, subs = []) {
+  if (own === "blocked") return "blocked";
+  if (subs.includes("working")) return "working";
+  return own ?? null;
+}
+
+// kumi: one agent's status for the space badge, its helpers folded in: blocked (its own or
+// a helper's) beats all, then a working helper beats a done parent, then done -- its own
+// or a kept helper's, as the badge counted before. The badge then ranks these across
+// agents as before (blocked > done > working), so an unrelated done agent still outranks.
+/** @param {string | null} own @param {any[]} subs `subStatus` of every descendant, depth first */
+export function badgeStatus(own, subs = []) {
+  if (own === "blocked" || subs.includes("blocked")) return "blocked";
+  if (subs.includes("working")) return "working";
+  if (own === "done" || subs.includes("done")) return "done";
+  return own ?? null;
 }
 
 // A space's avatar keeps the whole leading emoji of its name (Herdr's spaces and picker 0.1.18),

@@ -8,6 +8,7 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 // kumi: the EVA look (eva.js): sizes after the `density` option, labels, kanji, state codes.
 import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, treeCell, veil } from "./eva.js";
 import { openSubagent } from "./subagent-open.js";
+import { RANK, kidStatus, effectiveStatus, rankStatus } from "./agent-state.js";
 
 /** @param {any} node @param {any} id */
 function find(node, id) {
@@ -103,16 +104,6 @@ function title(tab, l) {
   const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
 }
-const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-// A sub-agent without a pane isn't in agents(): its raw word, error counting as
-// blocked. It's never done: it reports to its parent, and the parent's done is the news.
-// A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
-const kidStatus = (/** @type {any} */ k, /** @type {Map<string, import("herdr").Status>} */ listed) => {
-  if (listed.has(k.address)) return listed.get(k.address);
-  const s = k.status;
-  if (s === "error") return "blocked"; // kumi: if, not nested ternaries
-  return s === "done" ? "idle" : s;
-};
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
@@ -222,9 +213,11 @@ export default class Agents extends View {
     return a.since ?? this.changed[a.address]?.at ?? 0;
   }
 
-  /** @param {import("herdr").AgentInfo} a */
-  rank(a) {
-    return RANK[a.status] ?? 0;
+  // kumi: the state a row shows: the agent's effective state (agent-state.js), its own
+  // when it has no active helper.
+  /** @param {any} v @param {any} a */
+  effStatus(v, a) {
+    return v.effective?.get(a.address) ?? a.status;
   }
 
   // kumi: the block as high as what it draws (at most `max`). After the paint, and only
@@ -280,11 +273,13 @@ export default class Agents extends View {
   }
 
   // kumi: EVA: drawn tree marks, a small glyph box, the name, the state's code (none at rest).
-  /** @param {Record<string, `#${string}`>} t @param {any} x @param {any} shown */
-  subRow(t, x, shown) {
+  /** @param {any} v @param {any} x @param {any} shown */
+  subRow(v, x, shown) {
+    const t = v.t;
     const s = sizes();
     const k = x.t;
-    const st = kidStatus(k, this.listed);
+    // kumi: a kept child's row takes its own helpers into account, like a top row does.
+    const st = effectiveStatus(kidStatus(k, this.listed), this.tree(v.all, k.address).map((/** @type {any} */ s) => kidStatus(s.t, this.listed)));
     const on = k.address === shown;
     const name = k.name || k.template || k.program?.name || k.address;
     return h_flex().id(`sub-${k.address}`).relative().h(s.row - 2).flex_none().pl(s.pad + 14).pr(s.pad - 4).gap(5).items_center()
@@ -313,9 +308,9 @@ export default class Agents extends View {
     const all = [...terminals(), .../** @type {any[]} */ (shared(PROC_KIDS) ?? [])];
     this.migratePins(all);
     const now = Date.now();
-    const { list, rankOf } = this.orderedAgents(all, collapsed, byPriority, now);
+    const { list, rankOf, effective } = this.orderedAgents(all, collapsed, byPriority, now);
     const v = {
-      t, collapsed, byPriority, all, now, rankOf,
+      t, collapsed, byPriority, all, now, rankOf, effective,
       shown: focused()?.agent,
       agentWhere: /** @type {Record<string, { text: string, tip: string }>} */ (shared(AGENT_WHERE) ?? {}),
       ...this.labelsOf(list),
@@ -327,8 +322,8 @@ export default class Agents extends View {
   }
 
   // The agents in list order: kept sub-agents under their parent (unless pinned), by priority or by
-  // space then state, pinned first. `rankOf`: an agent's urgency, its own or its most urgent
-  // helper's. Also sets the order agent.next and agent.prev follow.
+  // space then state, pinned first. `rankOf`: an agent's urgency (agent-state.js rankStatus).
+  // Also sets the order agent.next and agent.prev follow.
   /** @param {any[]} all @param {boolean} collapsed @param {boolean} byPriority @param {number} now */
   orderedAgents(all, collapsed, byPriority, now) {
     let list = agents();
@@ -338,10 +333,12 @@ export default class Agents extends View {
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((/** @type {any} */ s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
-    // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
-    const kidRank = (/** @type {any} */ k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((/** @type {any} */ s) => kidRank(s.t)))]));
-    const rankOf = (/** @type {import("herdr").AgentInfo} */ a) => urgency.get(a.address);
+    // kumi: a helper's done is its own row's news: it doesn't pull a working parent out of Working.
+    // `effective` is what a row shows; `rankOf` keeps the old urgency (a blocked helper ranks
+    // blocked), with only the working helper under a done parent new.
+    const subsOf = new Map(list.map((a) => [a.address, this.tree(all, a.address).map((/** @type {any} */ s) => kidStatus(s.t, this.listed))]));
+    const effective = new Map(list.map((a) => [a.address, effectiveStatus(a.status, subsOf.get(a.address))]));
+    const rankOf = (/** @type {import("herdr").AgentInfo} */ a) => RANK[rankStatus(a.status, subsOf.get(a.address) ?? [])] ?? RANK[a.status] ?? 0;
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     // kumi: grouped by space, a space's agents go by state (Needs you, Done, Working, Idle).
     if (!byPriority) {
@@ -352,7 +349,7 @@ export default class Agents extends View {
     const pinned = list.filter((a) => a.pinned);
     list = [...pinned, ...list.filter((a) => !a.pinned)];
     setAgentOrder(list.map((a) => a.address));
-    return { list, rankOf };
+    return { list, rankOf, effective };
   }
 
   // A row reads "space \u00b7 detail": the detail is a tab someone named or the
@@ -391,7 +388,7 @@ export default class Agents extends View {
     const subs = v.collapsed ? [] : this.tree(v.all, a.address);
     const r = this.row(v, a, subs);
     if (this.folded.has(a.address)) return [r];
-    return [r, ...subs.map((/** @type {any} */ s) => this.subRow(v.t, s, v.shown))];
+    return [r, ...subs.map((/** @type {any} */ s) => this.subRow(v, s, v.shown))];
   }
 
   // The fold chevron; folded, the count too, colored by the most urgent one.
@@ -452,11 +449,12 @@ export default class Agents extends View {
   railRow(v, a) {
     const { t } = v;
     const s = sizes();
-    const need = a.status === "blocked";
+    const st = this.effStatus(v, a);
+    const need = st === "blocked";
     const box = agentGlyph(t, a.program, a.focused, s.glyph)
       .when(need, (el) => el.bg(t.blocked).border_color(t.blocked).text_color(t.solid_foreground))
-      .when(!need && a.status !== "idle", (el) => el.border_color(stateColor(t, a.status)))
-      .when(a.status === "working", (el) => el.loop("opacity", { from: 0.45, to: 1, period: 2000 }));
+      .when(!need && st !== "idle", (el) => el.border_color(stateColor(t, st)))
+      .when(st === "working", (el) => el.loop("opacity", { from: 0.45, to: 1, period: 2000 }));
     return h_flex().id(`ag-${a.address}`).relative().h(s.row + 2).flex_none().items_center().justify_center()
       .when(a.focused, (el) => el.bg(t.selected).child(rail(t.accent)))
       .hover((h) => h.bg(t.hover)).tooltip(a.title || a.program?.name || a.address)
@@ -477,7 +475,7 @@ export default class Agents extends View {
   /** @param {any} v @param {any} a @param {any} more */
   rowTitle(v, a, more) {
     const t = v.t;
-    const idle = a.status === "idle" && !a.focused;
+    const idle = this.effStatus(v, a) === "idle" && !a.focused;
     const full = v.byPriority || a.pinned;
     // kumi: in two steps, not nested ternaries.
     const numbered = /^\d+$/.test(v.label(a)) ? a.program?.name || v.label(a) : v.label(a);
@@ -494,6 +492,7 @@ export default class Agents extends View {
   row(v, a, subs = []) {
     const t = v.t;
     if (v.collapsed) return this.railRow(v, a);
+    const st = this.effStatus(v, a);
     const s = sizes();
     const more = v.detail.get(a.address);
     // An agent on another machine (`vps/t7`) says which.
@@ -506,9 +505,9 @@ export default class Agents extends View {
     return h_flex()
       .id(`ag-${a.address}`).relative().pl(s.pad + 8).pr(s.pad - 4)
       .h(at ? s.row + s.row2 - 6 : s.row).flex_none().items_center().gap(6)
-      .when(a.status === "blocked", (el) => el.child(paint(Background.linear_gradient(90, veil(t.blocked, "1f"), veil(t.blocked, "00")))))
+      .when(st === "blocked", (el) => el.child(paint(Background.linear_gradient(90, veil(t.blocked, "1f"), veil(t.blocked, "00")))))
       .when(a.focused, (el) => el.bg(t.selected).child(rail(t.accent)))
-      .child(this.stateRail(t, a.status, s))
+      .child(this.stateRail(t, st, s))
       .cursor_pointer()
       .hover((h) => h.bg(t.hover))
       .on_hover((on, cx) => {
@@ -528,7 +527,7 @@ export default class Agents extends View {
       .when(subs.length > 0, el => el.child(this.foldButton(v, a, subs)))
       .when(this.hovered === a.address, el => el.child(this.pinButton(v, a)))
       .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().font_family(monoFont()).text_size(s.mono).text_color(quiet).child(duration(v.now - when))))
-      .child(code(t, a.status, true));
+      .child(code(t, st, true));
   }
 
   // A group's header; it folds the group. Folded, it says how many and the most urgent state.
@@ -538,7 +537,7 @@ export default class Agents extends View {
     const t = v.t;
     const s = sizes();
     const open = !this.folded.has(g.id);
-    const top = g.members.reduce((/** @type {string | number} */ m, /** @type {any} */ a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
+    const top = g.members.reduce((/** @type {string | number} */ m, /** @type {any} */ a) => { const st = this.effStatus(v, a); return ((RANK[st] ?? 0) > (RANK[m] ?? 0) ? st : m); }, null);
     return h_flex().id(g.id).px(s.pad).pt(4).h(s.row).flex_none().gap(6).items_center().cursor_pointer()
       .on_click((_e, cx) => {
         if (open) this.folded.add(g.id); else this.folded.delete(g.id); // kumi: if, not a bare ternary
@@ -581,7 +580,10 @@ export default class Agents extends View {
     const t = v.t;
     const s = sizes();
     const counts = { blocked: 0, done: 0, working: 0, idle: 0 };
-    for (const a of list) counts[a.status in counts ? a.status : "idle"]++;
+    for (const a of list) {
+      const st = this.effStatus(v, a);
+      counts[st in counts ? st : "idle"]++;
+    }
     const cell = (/** @type {string} */ st) => {
       const el = div().flex_none().font_family(monoFont()).text_size(s.label).font_semibold();
       if (st === "blocked") return el.px(3).bg(t.blocked).text_color(t.solid_foreground).child(String(counts[st]));

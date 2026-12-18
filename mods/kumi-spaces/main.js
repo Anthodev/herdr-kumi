@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, HoverCard, ScrollHandle } from "gpui-base";
-import { place, alpha, badge, gitWhere, changesTip, spaceAvatar, rebuilt as isRebuilt } from "./space-text.js";
+import { place, alpha, badge, badgeStatus, effectiveStatus, subStatus, gitWhere, changesTip, spaceAvatar, rebuilt as isRebuilt } from "./space-text.js";
 import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, checking, props, home, readTextFile } from "herdr";
 import { parseStatus, parseRevParse, parseJjLog, JJ_REVS, JJ_TEMPLATE } from "./git-parse.js";
 import { docValue, quicklook, fingerprint } from "./pane-map.js";
@@ -38,13 +38,6 @@ const inFront = (w, x) => Boolean(w.active && x.tab.active && x.p.focused);
 // agent started with `hc run` (their `parent` in terminals()), on tree lines under its pane row.
 // One kept as a pane (`terminal.keep`) shows there only, not as a pane row of its own.
 const SUB_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-// A sub-agent's status: its own when it has a pane (in agents()); else its raw word, error as
-// blocked, never done (it reports to its parent, whose done is the news).
-const subStatus = (/** @type {any} */ k, /** @type {Map<any, any>} */ listed) => {
-  if (listed.has(k.address)) return listed.get(k.address);
-  if (k.status === "error") return "blocked";
-  return k.status === "done" ? "idle" : k.status;
-};
 const mostUrgent = (/** @type {any[]} */ sts) => sts.reduce((/** @type {string | number} */ m, /** @type {string | number} */ s) => ((SUB_RANK[s] ?? 0) > (SUB_RANK[m] ?? 0) ? s : m), null);
 // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
 /** @param {any[]} all @param {any} addr @param {string[]} [lead] */
@@ -1043,9 +1036,10 @@ export default class Spaces extends View {
   /** @param {any} w @param {any} crew @param {any} t */
   crewBadge(w, crew, t, resting = t.dim) {
     const id = w.id;
-    // kumi: the sub-agents' states count for its color and its tooltip (Orca's tally).
+    // kumi: each agent's helpers fold into its badge status, so a working helper under a
+    // done parent turns the badge working; the sub-agents' states still count for the tooltip.
     const subs = crew.flatMap((/** @type {any} */ a) => subTree(this.kin.all, a.address)).map((/** @type {any} */ s) => subStatus(s.t, this.kin.listed));
-    const { top, calm, n, tip } = badge(crew.map((/** @type {any} */ a) => a.status), subs);
+    const { top, calm, n, tip } = badge(crew.map((/** @type {any} */ a) => badgeStatus(a.status, this.subStates(a.address))), subs);
     const color = calm ? resting : tone(t, top);
     const many = crew.length > 1;
     const pill = h_flex()
@@ -1116,20 +1110,25 @@ export default class Spaces extends View {
     const dot = (/** @type {string} */ s) => (s === "idle"
       ? div().size(7).flex_none().border(1.5).border_color(t.idle ?? t.dim)
       : div().size(7).flex_none().bg(tone(t, s)));
-    const row = (/** @type {any} */ a) => h_flex().id(`quick-row-${a.address}`).h(26).px(6).gap(8).items_center().cursor_pointer()
-      .text_size(12).text_color(t.foreground)
-      .when(this.lit === a.address, (el) => el.bg(t.hover))
-      .hover((s) => s.bg(t.hover))
-      .on_hover((on, cx) => {
-        if (on) this.lit = a.address;
-        else if (this.lit === a.address) this.lit = null;
-        cx.notify();
-      })
-      .on_click((_e, cx) => this.jump(a, cx))
-      .child(dot(a.status))
-      .when(Boolean(a.program?.icon), (el) => el.child(programIcon(a.program, 14, t.foreground)))
-      .child(div().flex_1().min_w(0).truncate().child(clean(a.title) || a.program?.name || a.address))
-      .child(div().flex_none().text_size(11).text_color(word(a.status)).child(WORD[a.status] ?? a.status));
+    // kumi: a row's state is the agent's effective state: working while a helper works.
+    const eff = (/** @type {any} */ a) => effectiveStatus(a.status, this.subStates(a.address));
+    const row = (/** @type {any} */ a) => {
+      const st = eff(a);
+      return h_flex().id(`quick-row-${a.address}`).h(26).px(6).gap(8).items_center().cursor_pointer()
+        .text_size(12).text_color(t.foreground)
+        .when(this.lit === a.address, (el) => el.bg(t.hover))
+        .hover((s) => s.bg(t.hover))
+        .on_hover((on, cx) => {
+          if (on) this.lit = a.address;
+          else if (this.lit === a.address) this.lit = null;
+          cx.notify();
+        })
+        .on_click((_e, cx) => this.jump(a, cx))
+        .child(dot(st))
+        .when(Boolean(a.program?.icon), (el) => el.child(programIcon(a.program, 14, t.foreground)))
+        .child(div().flex_1().min_w(0).truncate().child(clean(a.title) || a.program?.name || a.address))
+        .child(div().flex_none().text_size(11).text_color(word(st)).child(WORD[st] ?? st));
+    };
     // Each child as wide (in a row) or high (in a column) as its weight, the frame fixed. Across
     // the axis every child fills its parent: h_flex centers its children, which would leave a
     // row's panes 0px high.
@@ -1140,7 +1139,7 @@ export default class Spaces extends View {
       if (n.children) return el.children(n.children.map(tile));
       if (n.agent) {
         const a = n.agent, lit = this.lit === a.address;
-        return el.id(`quick-pane-${a.address}`).cursor_pointer().bg(tone(t, a.status)).opacity(lit ? 1 : 0.45)
+        return el.id(`quick-pane-${a.address}`).cursor_pointer().bg(tone(t, eff(a))).opacity(lit ? 1 : 0.45)
           .when(lit, (el) => el.border(1).border_color(t.foreground))
           .on_click((_e, cx) => this.jump(a, cx));
       }
@@ -1214,12 +1213,13 @@ export default class Spaces extends View {
   paneRow({ p, tab, n }, w, t, tabs, kept, last) {
     const s = sizes();
     const agent = Boolean(p.status) || Boolean(p.program?.agent);
-    // kumi: its sub-agents (subTree). Folded, the row speaks for them: needs you when one does,
-    // and the selection when a kept one's pane is in front.
+    // kumi: its sub-agents (subTree) count for its state (effectiveStatus). Folded, the row
+    // speaks for them: needs you when one does, as before; and the selection when a kept
+    // one's pane is in front.
     const subs = p.terminal ? subTree(this.kin.all, p.terminal) : [];
     const folded = subs.length > 0 && this.subsShut(p.terminal);
     const subSts = subs.map((/** @type {any} */ x) => subStatus(x.t, this.kin.listed));
-    const status = folded && subSts.includes("blocked") ? "blocked" : (p.status ?? null);
+    const status = folded && subSts.includes("blocked") ? "blocked" : effectiveStatus(p.status ?? null, subSts);
     // kumi: the pane in front (inFront), on the selected background; its quieter inks go to `muted`.
     const hiddenFront = folded && subs.some((/** @type {any} */ x) => kept.has(x.t.address) && inFront(w, kept.get(x.t.address)));
     const here = inFront(w, { p, tab }) || hiddenFront;
@@ -1274,6 +1274,12 @@ export default class Spaces extends View {
     return (layoutOptions().helpers === "folded") !== this.subsFolded.has(addr);
   }
 
+  // kumi: an agent's helpers' states, depth first (subTree + subStatus), for its effective state.
+  /** @param {any} addr */
+  subStates(addr) {
+    return subTree(this.kin.all, addr).map((/** @type {any} */ s) => subStatus(s.t, this.kin.listed));
+  }
+
   // kumi: the sub-agents' chevron (Orca's); folded, their count in the most urgent one's color.
   /** @param {any} addr @param {number} n @param {unknown} folded @param {any} top @param {any} t */
   subFold(addr, n, folded, top, t) {
@@ -1302,7 +1308,8 @@ export default class Spaces extends View {
   subRow(x, w, t, tabs, kept, last) {
     const s = sizes();
     const k = x.t;
-    const st = subStatus(k, this.kin.listed);
+    // kumi: a kept child's row takes its own helpers into account, like its parent pane row does.
+    const st = effectiveStatus(subStatus(k, this.kin.listed), this.subStates(k.address));
     const pane = kept.get(k.address);
     const here = Boolean(pane && inFront(w, pane));
     const name = this.titles?.[k.address] || subName(k);
