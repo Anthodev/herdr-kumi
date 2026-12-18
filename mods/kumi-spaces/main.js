@@ -74,22 +74,24 @@ const INSIDE = new Set(["claude", "claude-code", "omp"]);
 /** @param {(a: import("herdr").AgentInfo) => boolean} keep */
 async function localAgents(keep) {
   const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
-  const found = await Promise.all(agents().filter((a) => !a.address.includes("/") && keep(a)).map(async (a) => {
-    const k = byAddress.get(a.address);
-    const fg = k?.foreground ?? (await hcForeground(a.address));
-    if (!fg?.pid) return null;
-    const pid = await agentPid(fg.pid, [a.app, a.program?.key, a.program?.name], readTextFile);
-    return { address: a.address, pid, program: k?.program };
-  }));
+  const found = await Promise.all(agents().filter((a) => !a.address.includes("/") && keep(a)).map((a) => localAgent(a, byAddress.get(a.address))));
   return found.filter(Boolean);
 }
-/** @param {string} address */
-async function hcForeground(address) {
-  const r = await hc(["get", address, "--json"]).catch(() => null);
+/** @param {import("herdr").AgentInfo} a @param {ReturnType<typeof terminals>[number]} [k] */
+async function localAgent(a, k, { read = readTextFile, runHc = hc } = {}) {
+  const fg = k?.foreground ?? (await hcForeground(a.address, runHc));
+  if (!fg?.pid) return null;
+  const pid = await agentPid(fg.pid, [a.app, a.program?.key, a.program?.name], read);
+  return { address: a.address, pid, program: k?.program };
+}
+/** @param {string} address @param {typeof hc} runHc */
+async function hcForeground(address, runHc) {
+  const r = await runHc(["get", address, "--json"]).catch(() => null);
   try { return JSON.parse(r.stdout).foreground ?? null; } catch { return null; }
 }
 const agentProcs = () => localAgents((a) => !INSIDE.has(a.app) && !INSIDE.has(a.program?.key));
-const piProcs = () => localAgents((a) => a.app === "pi" || a.program?.key === "pi");
+/** @param {import("herdr").AgentInfo} a */
+const isLocalPi = (a) => !a.address.includes("/") && (a.app === "pi" || a.program?.key === "pi");
 // kumi: each agent's sub-agent folder (session-kids.js), from the session file session-titles.js
 // found for it (its memo: `{ address: { key: "<tool>:<id>", file } }`).
 /** @param {any} memo */
@@ -108,14 +110,11 @@ const LIST_KIDS = 'if stat -c %Y / >/dev/null 2>&1; then find "$@" -maxdepth 1 -
   'find "$@" -maxdepth 1 -type f -name "*.jsonl" ! -name changes.jsonl ! -name "agent-*" -mmin -20 2>/dev/null | ' +
   'while IFS= read -r f; do tail -c 400 "$f" | grep -q \'"session_exit"\' && printf "exit %s\\n" "$f"; done; true';
 /** @param {{}} sessionMemo @param {Record<string, any>} memo */
-async function sessionKids(sessionMemo, memo) {
+function sessionKids(sessionMemo, memo) {
   const sessions = agentSessions(sessionMemo);
-  const fromFiles = sessions.length === 0
-    ? lookSessionKids([], [], readTextFile, memo)
-    : exec("sh", ["-c", LIST_KIDS, "sh", ...sessions.map((s) => s.dir)]).catch(() => null)
-        .then((r) => lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo));
-  const fromPi = piProcs().then((procs) => lookPiKids(procs, `${home()}/.cache/herdr-roundup/context/pi`, readTextFile));
-  return [...(await fromFiles), ...(await fromPi)];
+  if (sessions.length === 0) return lookSessionKids([], [], readTextFile, memo);
+  return exec("sh", ["-c", LIST_KIDS, "sh", ...sessions.map((s) => s.dir)]).catch(() => null)
+    .then((r) => lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo));
 }
 // kumi: a sub-agent row's hint: one without a terminal (proc-kids / session-kids) opens its transcript.
 /** @param {any} k @param {any} name @param {any} pane */
@@ -158,6 +157,19 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 // kumi: row heights come from eva.js's sizes() (the `density` option).
 // kumi: how often the agents' session titles are looked at (session-titles.js).
 const SESSION_MS = 5000;
+const PI_DEADLINE_MS = 10_000;
+const PI_MAX_RETRY_DELAY_MS = 60_000;
+/** @typedef {{ deadline: number }} PiRead */
+/** @typedef {{ active: PiRead | null, retryAt: number, retryDelay: number }} PiPoll */
+
+// An expired host reply cannot publish or launch more work. Even if the bridge
+// never settles the promise, retry this parent with a capped delay.
+/** @param {PiPoll} poll @param {number} now */
+function expirePiRead(poll, now) {
+  poll.active = null;
+  poll.retryAt = now + poll.retryDelay;
+  poll.retryDelay = Math.min(PI_MAX_RETRY_DELAY_MS, Math.max(PI_DEADLINE_MS, 2 * poll.retryDelay));
+}
 // A folder as the person writes it: "~/Projects/api", and only its end when it is long.
 /** @param {string} path */
 function tilde(path) {
@@ -305,13 +317,8 @@ export default class Spaces extends View {
             lookSessions(this.sessionMemo), lookWhere(this.whereMemo),
             agentProcs().then((procs) => lookProcKids(procs, readTextFile, this.procMemo)), sessionKids(this.sessionMemo, this.kidsMemo),
           ]);
-          const procKids = [...ownProcs, ...inside];
-          let changed = false;
-          if (JSON.stringify(procKids) !== JSON.stringify(this.procKids)) {
-            this.procKids = procKids;
-            setShared(PROC_KIDS, procKids);
-            changed = true;
-          }
+          this.otherKids = [...ownProcs, ...inside];
+          let changed = this.publishProcKids();
           if (JSON.stringify(titles) !== JSON.stringify(this.titles)) {
             this.titles = titles;
             setShared(SESSION_TITLES, titles);
@@ -326,8 +333,113 @@ export default class Spaces extends View {
         } catch { /* the next look tries again */ } finally { this.lookingSessions = false; }
       });
     };
+    this.initPiKids(cx);
     look(cx);
     cx.timer.every(SESSION_MS, look);
+  }
+
+  /** @param {any} cx */
+  initPiKids(cx) {
+    this.otherKids = [];
+    /** @type {Map<string, { rows: any[], missed: boolean }>} */
+    this.piKids = new Map();
+    /** @type {Map<string, PiPoll>} */
+    this.piReads = new Map();
+    for (const row of this.procKids) {
+      // A Pi process child can also have tool "pi"; the address identifies the source.
+      if (!row.address?.startsWith("pi:")) {
+        this.otherKids.push(row);
+        continue;
+      }
+      const last = this.piKids.get(row.root) ?? { rows: [], missed: false };
+      last.rows.push(row);
+      this.piKids.set(row.root, last);
+    }
+    if (checking()) return;
+    this.pollPiKids(cx);
+    cx.timer.every(SESSION_MS, (/** @type {any} */ cx) => this.pollPiKids(cx));
+  }
+
+  publishProcKids() {
+    const rows = [...this.otherKids, ...Array.from(this.piKids.values()).flatMap((last) => last.rows)];
+    if (JSON.stringify(rows) === JSON.stringify(this.procKids)) return false;
+    this.procKids = rows;
+    setShared(PROC_KIDS, rows);
+    return true;
+  }
+
+  // kumi: Pi's context files do not depend on session discovery. The Herdr tick is also
+  // the watchdog in case the bridge misses a subprocess reply.
+  /** @param {any} cx */
+  pollPiKids(cx, now = Date.now()) {
+    const parents = new Map(agents().filter(isLocalPi).map((a) => [a.address, a]));
+    let removed = false;
+    for (const [address, poll] of this.piReads) {
+      if (!parents.has(address)) {
+        poll.active = null;
+        this.piReads.delete(address);
+      } else if (poll.active && now >= poll.active.deadline) {
+        expirePiRead(poll, now);
+        if (this.piKids.delete(address)) removed = true;
+      }
+    }
+    for (const address of this.piKids.keys()) {
+      if (!parents.has(address) && this.piKids.delete(address)) removed = true;
+    }
+    if (removed && this.publishProcKids()) cx.notify();
+
+    const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
+    for (const [address, agent] of parents) {
+      const poll = this.piReads.get(address) ?? { active: null, retryAt: 0, retryDelay: 0 };
+      if (poll.active || now < poll.retryAt) continue;
+      const job = { deadline: now + PI_DEADLINE_MS };
+      poll.active = job;
+      this.piReads.set(address, poll);
+      cx.spawn((/** @type {any} */ cx) => this.readPiKids(cx, agent, byAddress.get(address), poll, job));
+    }
+  }
+
+  /** @param {any} cx @param {import("herdr").AgentInfo} agent
+   *  @param {ReturnType<typeof terminals>[number]} terminal
+   *  @param {PiPoll} poll @param {PiRead} job */
+  async readPiKids(cx, agent, terminal, poll, job) {
+    const { address } = agent;
+    // readTextFile and hc have no timeout option. Give each Pi subprocess only
+    // the time left in this job so the host can also stop the underlying work.
+    /** @param {string} cmd @param {string[]} args */
+    const runBounded = async (cmd, args) => {
+      const timeout = job.deadline - Date.now();
+      if (poll.active !== job || timeout <= 0) throw new Error("Pi poll expired");
+      return exec(cmd, args, { timeout });
+    };
+    /** @param {string} path */
+    const read = async (path) => {
+      const r = await runBounded("sh", ["-c", 'if [ -e "$1" ]; then exec cat "$1"; fi; exit 44', "kumi-pi-read", path]);
+      if (r.code === 44) return null;
+      if (r.code !== 0) throw new Error("Pi poll could not read file");
+      return r.stdout;
+    };
+    let rows;
+    try {
+      const parent = await localAgent(agent, terminal, { read, runHc: (args) => runBounded("hc", args) });
+      if (poll.active === job) {
+        rows = parent ? await lookPiKids(parent, `${home()}/.cache/herdr-roundup/context/pi`, read) : [];
+      }
+    } catch { /* failed discovery is not an authoritative empty snapshot */ }
+    if (poll.active !== job) return;
+
+    const now = Date.now();
+    const last = this.piKids.get(address);
+    if (now >= job.deadline) {
+      expirePiRead(poll, now);
+      this.piKids.delete(address);
+    } else {
+      this.piReads.delete(address); // An on-time reply restores normal polling.
+      if (rows?.length) this.piKids.set(address, { rows, missed: false });
+      else if (rows || last?.missed) this.piKids.delete(address);
+      else if (last) last.missed = true; // Allow one transient failure, never an indefinite stale row.
+    }
+    if (this.publishProcKids()) cx.notify();
   }
 
   /** @param {any} cx */

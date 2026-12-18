@@ -109,7 +109,8 @@ test("lists in-process pi sub-agents from the terminal context file, nesting chi
     }),
     "/ctx/t6.json": JSON.stringify({ v: 1, terminal: "t6", pid: 100, subagents: [{ id: "stale", status: "working" }] }),
   };
-  const rows = await lookPiKids([pi, other], "/ctx", reader(disk));
+  const rows = await lookPiKids(pi, "/ctx", reader(disk));
+  assert.deepEqual(await lookPiKids(other, "/ctx", reader(disk)), [], "reject stale PID snapshots");
   assert.deepEqual(rows.map((r) => [r.address, r.parent, r.root, r.name, r.status, r.tool, r.agentType ?? null, r.file ?? null, r.output ?? null]), [
     ["pi:t5:a", "t5", "t5", "Map auth", "working", "pi", "scout", "/pi/s/a.jsonl", "/tmp/a.output"],
     ["pi:t5:b", "pi:t5:a", "t5", "Read docs", "idle", "pi", null, null, null],
