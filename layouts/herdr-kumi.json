@@ -300,8 +300,8 @@
     },
     "helpers": {
       "kind": "choice",
-      "label": "Helpers",
-      "description": "How an agent's helpers start, in the list or under its space. Your own folds are kept.",
+      "label": "Sub-agents",
+      "description": "How an agent's sub-agents start under its space, open or folded. Your own folds are kept.",
       "default": "show",
       "choices": [
         {

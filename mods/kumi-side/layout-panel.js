@@ -47,7 +47,7 @@ const OPTIONS = [
   { key: "pane_gaps", label: "Pane gaps", jp: "間隔", choices: [["off", "Off"], ["4", "4"], ["8", "8"], ["12", "12"]] },
   { key: "sidebar_button", label: "Sidebar button", jp: "収納", choices: [["rail", "Rail"], ["hide", "Hide"]] },
   { key: "space_marks", label: "Space marks", jp: "標識", choices: [["color", "Color"], ["letter", "Letter"]] },
-  { key: "helpers", label: "Helpers", jp: "補助", choices: [["show", "Show"], ["folded", "Folded"]] },
+  { key: "helpers", label: "Sub-agents", jp: "補助", choices: [["show", "Show"], ["folded", "Folded"]] },
 ];
 // The Git section: where a space's branch goes.
 const GIT_OPTIONS = [

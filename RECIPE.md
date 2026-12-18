@@ -40,7 +40,8 @@ the window, with quotas and machine stats on the bottom edge.
   runs as child processes (read from `/proc` every 5 s, no process started), pi's in-process
   sub-agents (reported by `pi-context.js` from `pi.events` into its terminal cache file), and
   Claude Code's and omp's, which run inside their parent and are read from the transcripts
-  beside its session (one listing every 5 s).
+  beside its session (one listing every 5 s). The **Sub-agents** option starts the trees open or
+  folded; a click on an agent's chevron keeps the exception.
   A space's **+** opens a terminal or an installed agent in that space.
 - **Agents.** Group by space, then by state: **NEED** is a filled plate for
   blocked agents, **DONE** is colored text, **RUN** breathes while working,
@@ -51,7 +52,7 @@ the window, with quotas and machine stats on the bottom edge.
 - **Details and controls.** Hover over quota or machine stats for details.
   Open **Layout** in the sidebar or choose **Layout settings** in the
   palette to change theme, accent, density, kanji, pane gaps, the sidebar
-  button, space marks, helpers, the git line or what goes beside a name. See [Shortcuts](README.md#usage) and
+  button, space marks, sub-agents, the git line or what goes beside a name. See [Shortcuts](README.md#usage) and
   [`keys.json`](keys.json) for the bindings; the layout keys live under
   `layout:herdr-kumi`.
 

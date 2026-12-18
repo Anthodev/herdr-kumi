@@ -147,7 +147,7 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 | Theme | Dark (default), Light, or Catppuccin Mocha with any of its 14 accents (lavender by default). Glass Dark and Glass Light, made for macOS. |
 | Glass opacity (Linux) | Default or Custom (0–100%). Type a percentage and press Enter or click Custom. Changes the Glass background and sidebar, not the text or the compositor’s blur. |
 | Density | Normal (default) or Compact |
-| Layout options | Kanji, Pane gaps, Sidebar button, Space marks, and Helpers |
+| Layout options | Kanji, Pane gaps, Sidebar button, Space marks, and Sub-agents |
 | Git | Git line: a space's branch and changes beside its name (Inline) or under it, its folder beside the name (Below); while inline, Beside name: the branch or the folder |
 | Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), and their order |
 
