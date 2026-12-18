@@ -89,7 +89,7 @@ const sameStats = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length ===
   && a.every((s, i) => (s === null ? b[i] === null : b[i] !== null && s.size === b[i].size && s.mtime === b[i].mtime));
 // The account belongs to it: a strategy that offers limits in read() (Codex) whose account becomes
 // known on a later look (a failed `ps` before) reads again, though its file hasn't changed.
-const sourceKey = (s) => JSON.stringify([s.id, s.pid, s.session ?? s.thread ?? null, s.account ?? null, s.files]);
+const sourceKey = (s) => JSON.stringify([s.id, s.pid, s.processKey ?? null, s.session ?? s.thread ?? null, s.account ?? null, s.files]);
 // Spreads the first reads of many headers over a moment.
 const jitter = (terminal) => [...String(terminal)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7) % 8 * 150;
 
@@ -337,10 +337,16 @@ export class ContextReader {
     if (gen !== this.gen) return false;
     // No answer from hc (slow, failed) proves nothing: the reading stands, the next look checks again.
     if (!fg) { this.key = this.stats = null; return false; }
-    // Another pid: the process located is gone, and with it what locate() said of it (its account,
-    // its plan). Another thread of the same process (stillSame) keeps them: its config folder is the same.
-    if (fg.pid !== src.pid) { forgetProcess(this.memo); this.key = this.stats = null; return this.set(null, gen); }
-    if (strategy.stillSame?.(src, fg) === false) { this.key = this.stats = null; return this.set(null, gen); }
+    // The foreground may be a launcher, while src.pid owns the reading. Another foreground
+    // invalidates its process metadata; another thread of the same foreground keeps it.
+    if (fg.pid !== (src.foregroundPid ?? src.pid)) {
+      forgetProcess(this.memo); this.key = this.stats = null; return this.set(null, gen);
+    }
+    if (strategy.stillSame) {
+      const same = await strategy.stillSame(src, fg, io);
+      if (gen !== this.gen) return false;
+      if (same === false) { this.key = this.stats = null; return this.set(null, gen); }
+    }
     // Read without a number: the meter goes, with no backoff; its stats are kept only where the
     // strategy says the file alone decides (then read again only when a file changes).
     if (r === NO_READING) {
