@@ -5,6 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-18
+
+This patch fixes Pi sub-agents in Spaces: their polling no longer waits on sidebar scans, and a timed-out read is retried without publishing obsolete results.
+
+### Fixes
+
+- fix(spaces): refresh Pi subagents independently ([`1d41df4d7700`](https://github.com/Anthodev/herdr-kumi/commit/1d41df4d7700bada129096f64491a58cfb6a2089495ef5a84079643d907babc0))
+  - Pi polling runs independently of sidebar scans; timed-out reads are retried without publishing obsolete results, and process-backed children are preserved when the shared snapshot is reloaded.
+
+**Full changelog**: [v2.0.0...v2.0.1](https://github.com/Anthodev/herdr-kumi/compare/v2.0.0...v2.0.1)
+
 ## [2.0.0] - 2026-12-18
 
 This major release makes Kumi installable from Herdr's gallery and lets it update itself. The gallery copies only the two layouts and the mod folders, so both root layouts now name Herdr's built-in themes and apply on their own, and `kumi-tabs` installs the embedded themes, version and managed markers on its first show. Nine Herdr Power Tools mods are cloned in as `kumi-*`, so they are no longer companions to install; the remaining companions are optional and their blocks stay hidden until the mod folder arrives. `kumi-tabs` now also looks for new Kumi releases on GitHub: it tells you by default, installs a release when you click **Update** (or at the next start in Auto), stops with nothing changed when the release conflicts with your edits, never edits your `keys.json`, and keeps the previous version for **Undo**.
