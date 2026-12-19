@@ -698,7 +698,7 @@ export default class Spaces extends View {
     // kumi: kumi-side's space menu (its clone of the native one, with Edit space… in Rename's
     // place). A popup is as tall as its items; height is only the most. roundup-menu, a clone of Herdr's
     // menu, says while it is open: the quicklook's layer is above popups.
-    openOverlay({ mod: "kumi-side", kind: "popup", width: 220, height: 280, props: { menu: "space", space: w.id } });
+    openOverlay({ mod: "kumi-side", kind: "popup", width: 220, height: 313, props: { menu: "space", space: w.id } });
     // Empty from now until the badge was left and the menu is closed, in either order.
     this.quiet = true;
     this.left = this.hot === null;

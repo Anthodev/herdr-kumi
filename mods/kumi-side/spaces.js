@@ -17,6 +17,15 @@ export const PALETTE = [
   ["ansi5", "Magenta"], ["ansi2", "Green"], ["ansi1", "Red"],
 ];
 export const DEFAULT_COLOR = PALETTE[0][0];
+// kumi: a second, sober row under the same swatches: hex tones between the theme hues, each
+// far from the six STRONG letter tones below and mid-toned enough to read as a tile and
+// under the chrome check in light and dark alike. Every reader of `space.colors` takes a
+// hex as itself (kumi-spaces' spaceFill, the toast marker, markFill below), so no reader
+// needs to know these names.
+export const PALETTE2 = [
+  ["#819146", "Olive"], ["#667b93", "Slate"], ["#a9606e", "Wine"],
+  ["#ae8b33", "Mustard"], ["#976fa4", "Plum"], ["#968673", "Taupe"],
+];
 // Theme colors can be too pale under a letter, so with letter marks color names map to one
 // strong color per hue, light and dark alike.
 const STRONG = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };

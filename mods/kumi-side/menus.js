@@ -1,11 +1,15 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
-import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
+import { coreMachines, DEFAULT_COLOR, PALETTE, PALETTE2, markFill, place } from "./spaces.js";
 // kumi: the Edit space dialog (space-edit.js), opened in place of the native rename.
 import { openSpaceEditor } from "./space-edit.js";
 // names: a made-up machine name while shared `names.hidden` is on.
 import * as alias from "./alias.js";
+
+// kumi: both color rows as one flat list: left/right walks row one, then row two, and
+// wraps; up/down keep driving the menu items, so the colors never trap them.
+const ALL_COLORS = [...PALETTE, ...PALETTE2];
 
 /**
  * One menu row: its label and icon, an optional shortcut hint, check or separator, and
@@ -156,6 +160,23 @@ export class SidebarMenu {
     ];
   }
 
+  colorSwatch(t, selected, token, name, j) {
+    return h_flex().id(`swatch-${token}`).size(28).items_center().justify_center().rounded(5)
+      .tooltip(name).cursor_pointer().hover(s => s.bg(t.hover))
+      .when(j === this.colorAt, el => el.bg(t.selected))
+      .on_click(() => this.chooseColor(token))
+      .child(h_flex().size(16).items_center().justify_center().rounded(4).bg(markFill(t, token))
+        .when(token === selected, el => el.child(icon("check", 11).text_color(t.chrome))));
+  }
+
+  // kumi: both color rows under the Color item, each row built exactly as the first row
+  // alone was: the second row adds height only, the menu never widens.
+  colorRows(t, selected) {
+    const row = (colors, offset) => h_flex().h(33).px(6).gap(3).items_center()
+      .children(colors.map(([token, name], j) => this.colorSwatch(t, selected, token, name, offset + j)));
+    return v_flex().flex_none().children([row(PALETTE, 0), row(PALETTE2, PALETTE.length)]);
+  }
+
   chooseColor(token) {
     const id = this.options.space;
     if (spaces().some(s => s.id === id)) setShared("space.colors", { .../** @type {Record<string, string>} kumi: typed */ (shared("space.colors") ?? {}), [id]: token });
@@ -176,13 +197,13 @@ export class SidebarMenu {
           this.at = (this.at + (e.key === "down" ? 1 : menu.length - 1)) % menu.length;
           this.scroll?.scroll_to_item(this.at);
         } else if (this.colors && (e.key === "left" || e.key === "right")) {
-          const count = PALETTE.length;
+          const count = ALL_COLORS.length;
           // kumi: if/else, not nested ternaries.
           const step = e.key === "right" ? 1 : count - 1;
           if (this.colorAt < 0) this.colorAt = e.key === "right" ? 0 : count - 1;
           else this.colorAt = (this.colorAt + step) % count;
         } else if (e.key === "enter") {
-          if (this.colors && this.colorAt >= 0) this.chooseColor(PALETTE[this.colorAt][0]);
+          if (this.colors && this.colorAt >= 0) this.chooseColor(ALL_COLORS[this.colorAt][0]);
           else menu[this.at]?.action();
         } else return;
         cx.stop_propagation();
@@ -204,13 +225,7 @@ export class SidebarMenu {
           .when(color, el => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(t.dim)));
         if (item.separated) return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
         if (!color || !this.colors) return [row];
-        return [row, h_flex().h(33).px(6).gap(3).items_center().children(PALETTE.map(([token, name], j) =>
-          h_flex().id(`swatch-${token}`).size(28).items_center().justify_center().rounded(5)
-            .tooltip(name).cursor_pointer().hover(s => s.bg(t.hover))
-            .when(j === this.colorAt, el => el.bg(t.selected))
-            .on_click(() => this.chooseColor(token))
-            .child(h_flex().size(16).items_center().justify_center().rounded(4).bg(markFill(t, token))
-              .when(token === selected, el => el.child(icon("check", 11).text_color(t.chrome))))))];
+        return [row, this.colorRows(t, selected)];
       }));
   }
 }
