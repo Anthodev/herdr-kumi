@@ -13,7 +13,7 @@ import { UpdateDialog } from "./update-dialog.js";
 // kumi: the Edit space dialog, opened as an overlay by the space menu (menus.js).
 import { SpaceEditPanel } from "./space-edit.js";
 import { kanji, kanjiOn, label, monoFont, openLayoutPanel, sizes } from "./eva.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
+import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, orderedTopButtons, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 // kumi: this mod's own icons (square), else Herdr's workspace-chrome ones.
 const OWN_ICONS = new Set(["fold", "sliders"]);
@@ -66,15 +66,15 @@ export default class SheetSide extends View {
     if (narrow) {
       // The bottom expand button stays clear of the native title bar at any zoom.
       const rail = h_flex().size_full().justify_center().items_center().border_b(1).border_color(t.border);
-      return hasLights && window()?.titlebar === "none" ? rail : rail.child(toggle).child(config);
+      return hasLights && window()?.titlebar === "none" ? rail : rail.children(orderedTopButtons(config, toggle));
     }
 
     // names: no "Search or run" field, on any platform.
-    // kumi: the mark and name at the left, where macOS has the window buttons; Layout, then fold, at the right.
+    // kumi: the mark and name at the left, where macOS has the window buttons; the Layout and fold buttons at the right, in the chosen order.
     return h_flex().size_full().pl(hasLights ? 78 : s.pad).pr(s.pad - 4).gap(4).items_center()
       .border_b(1).border_color(t.border)
       .when(!hasLights, el => el.child(this.brand(t, s)))
-      .child(div().flex_1()).child(config).child(toggle);
+      .child(div().flex_1()).children(orderedTopButtons(config, toggle));
   }
 
   footer(t, narrow) {

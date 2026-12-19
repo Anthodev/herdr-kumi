@@ -40,7 +40,7 @@ export function openLayoutPanel() {
   const theme = 16 + line + 4 + card + 4 + line + 4 + 16 + 4 + line + 4 + card + 4 + line;
   const glassOpacity = window()?.platform === "linux" ? 2 * line + 4 : 0;
   const density = 16 + 2 * line + 4;
-  const options = 16 + 4 * line + 3 * 4; // the layout's four other options
+  const options = 16 + 5 * line + 4 * 4; // the layout's five other options
   // Its two options; Beside name hides while the git line is below, its room kept should it come
   // back while the panel is open.
   const git = 16 + 2 * line + 4;

@@ -282,6 +282,22 @@
         }
       ]
     },
+    "sidebar_icon_order": {
+      "kind": "choice",
+      "label": "Sidebar icon order",
+      "description": "The Layout and fold buttons at the top of the sidebar: in their usual order, Layout first, or swapped. The folded rail follows the same order.",
+      "default": "default",
+      "choices": [
+        {
+          "value": "default",
+          "label": "Default"
+        },
+        {
+          "value": "reverse",
+          "label": "Reverse"
+        }
+      ]
+    },
     "space_marks": {
       "kind": "choice",
       "label": "Space marks",

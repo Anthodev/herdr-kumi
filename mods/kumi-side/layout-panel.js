@@ -49,6 +49,7 @@ const DENSITY = { key: "density", label: "Density", jp: "密度", choices: [["no
 const OPTIONS = [
   { key: "pane_gaps", label: "Pane gaps", jp: "間隔", choices: [["off", "Off"], ["4", "4"], ["8", "8"], ["12", "12"]] },
   { key: "sidebar_button", label: "Sidebar button", jp: "収納", choices: [["rail", "Rail"], ["hide", "Hide"]] },
+  { key: "sidebar_icon_order", label: "Sidebar icon order", jp: "順序", choices: [["default", "Default"], ["reverse", "Reverse"]] },
   { key: "space_marks", label: "Space marks", jp: "標識", choices: [["color", "Color"], ["letter", "Letter"]] },
   { key: "helpers", label: "Sub-agents", jp: "補助", choices: [["show", "Show"], ["folded", "Folded"]] },
 ];

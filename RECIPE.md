@@ -52,7 +52,7 @@ the window, with quotas and machine stats on the bottom edge.
 - **Details and controls.** Hover over quota or machine stats for details.
   Open **Layout** in the sidebar or choose **Layout settings** in the
   palette to change theme, accent, density, kanji, pane gaps, the sidebar
-  button, space marks, sub-agents, the git line, what goes beside a name or the update mode. See [Shortcuts](README.md#usage) and
+  button, the sidebar icon order, space marks, sub-agents, the git line, what goes beside a name or the update mode. See [Shortcuts](README.md#usage) and
   [`keys.json`](keys.json) for the bindings; the layout keys live under
   `layout:herdr-kumi`.
 - **Updates.** `kumi-tabs` reads `kumi-release.json` from the latest GitHub release 60 s

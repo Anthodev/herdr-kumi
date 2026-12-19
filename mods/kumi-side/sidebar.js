@@ -5,6 +5,9 @@ export const DEFAULT_SIDEBAR_WIDTH = 268;
 export const expanded = width => typeof width === "number" && width >= 160;
 export const railWidth = () => window()?.platform === "macos" ? 76 : 44;
 export const sidebarMode = () => layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
+// The top bar's Layout and fold buttons, in the chosen order: Layout first, or swapped.
+export const orderedTopButtons = (layoutButton, toggleButton) =>
+  layoutOptions().sidebar_icon_order === "reverse" ? [toggleButton, layoutButton] : [layoutButton, toggleButton];
 export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);
 export const resizeSidebar = px => run("layout.resize", { ...SIDEBAR, px });
 // A hidden sidebar leaves the sheet at the window's edge, so a margin takes its place.
