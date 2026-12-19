@@ -5,6 +5,19 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-19
+
+### Highlight: custom space markers
+
+Open **Edit space…** and choose a **Marker** to make a space easier to spot in the sidebar. Use an emoji or pick an icon from the searchable grid. Choose **None** to restore the usual marker. Changing the marker leaves the space name unchanged.
+
+### Features
+
+- feat(spaces): add custom space markers ([`1e803d45205b`](https://github.com/Anthodev/herdr-kumi/commit/1e803d45205b704f00ed15c172394b5b7db05e3116dc5475d3e8a94c99b8ce85))
+- feat(sidebar): add configurable icon order ([`027d91d31c54`](https://github.com/Anthodev/herdr-kumi/commit/027d91d31c5487cd3a700a4789942d931b761fd4f94517aa5fc8a70ad5b6efce))
+
+**Full changelog**: [v2.0.1...v2.1.0](https://github.com/Anthodev/herdr-kumi/compare/v2.0.1...v2.1.0)
+
 ## [2.0.1] - 2026-12-18
 
 This patch fixes Pi sub-agents in Spaces: their polling no longer waits on sidebar scans, and a timed-out read is retried without publishing obsolete results.
