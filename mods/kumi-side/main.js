@@ -10,6 +10,8 @@ import { SidebarMenu, icon } from "./menus.js";
 import { LayoutPanel } from "./layout-panel.js";
 import { PanelsPanel } from "./panels-panel.js";
 import { UpdateDialog } from "./update-dialog.js";
+// kumi: the Edit space dialog, opened as an overlay by the space menu (menus.js).
+import { SpaceEditPanel } from "./space-edit.js";
 import { kanji, kanjiOn, label, monoFont, openLayoutPanel, sizes } from "./eva.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
@@ -25,6 +27,8 @@ export default class SheetSide extends View {
     if (options?.panels) { this.panels = new PanelsPanel(cx); return; }
     // kumi: the update dialog, opened as an overlay by eva.js's openUpdateDialog().
     if (options?.update) { this.updateDialog = new UpdateDialog(); return; }
+    // kumi: the Edit space dialog (name and marker), opened by the space menu.
+    if (options?.spaceEdit) { this.spaceEdit = new SpaceEditPanel(options.spaceEdit, cx); return; }
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
     // kumi: `top` or `foot`; any other part draws nothing.
     this.part = options?.part ?? "top";
@@ -104,6 +108,7 @@ export default class SheetSide extends View {
     if (this.panel) return this.panel.render(t);
     if (this.panels) return this.panels.render(t);
     if (this.updateDialog) return this.updateDialog.render(t);
+    if (this.spaceEdit) return this.spaceEdit.render(t);
     if (this.menu) return this.menu.render(t);
     const root = layout();
     const node = findNode(root, SIDEBAR.id);

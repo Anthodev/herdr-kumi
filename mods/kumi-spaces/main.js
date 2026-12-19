@@ -15,6 +15,8 @@ import { paneGlyph, programIcon } from "./pane-glyph.js";
 import { clean, paneLabel, SESSION_TITLES } from "./pane-label.js";
 // kumi: where each agent works (jj bookmark or git branch, workspace or worktree), under its name.
 import { lookWhere, AGENT_WHERE } from "./agent-where.js";
+// kumi: a space's chosen marker (shared space.marks), apart from its name (space-mark.js).
+import { SPACE_MARKS_KEY, markOf, normalizeMarks } from "./space-mark.js";
 // kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
 import { agentPid, lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
@@ -140,6 +142,12 @@ function spaceFill(t, id) {
 const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
 // kumi: the `space_marks` option: a letter tile, else a color square and the space's number.
 const lettersOn = () => layoutOptions().space_marks === "letter";
+// kumi: the width every mark takes in a head row: the letter tile's in letter mode, else the
+// leading glyph box (a chosen emoji or icon, the color square or a worktree's branch centred
+// in it), its gap and the number's box — so a chosen mark replaces only the square and the
+// number keeps its column, while a worktree's branch leaves the number's place empty instead
+// of pulling the title left.
+const markSlot = (/** @type {any} */ s, /** @type {boolean} */ letters) => (letters ? Math.max(s.row - 8, s.text + 1) : s.text + 1 + 6 + s.mono * 1.3);
 
 /** @param {any} node @param {any} id */
 function find(node, id) {
@@ -687,9 +695,10 @@ export default class Spaces extends View {
 
   /** @param {any} w @param {import("gpui-kit").Context} cx */
   menu(w, cx) {
-    // A popup is as tall as its items; height is only the most. roundup-menu, a clone of Herdr's
+    // kumi: kumi-side's space menu (its clone of the native one, with Edit space… in Rename's
+    // place). A popup is as tall as its items; height is only the most. roundup-menu, a clone of Herdr's
     // menu, says while it is open: the quicklook's layer is above popups.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "kumi-side", kind: "popup", width: 220, height: 280, props: { menu: "space", space: w.id } });
     // Empty from now until the badge was left and the menu is closed, in either order.
     this.quiet = true;
     this.left = this.hot === null;
@@ -1482,17 +1491,48 @@ export default class Spaces extends View {
 
   // kumi: a space row's mark: a worktree's branch; else, after the `space_marks` option, a letter
   // tile in the space's color, or its color square and its number.
+  // kumi: a space's chosen marker where its fallback mark stood: its emoji as text, its icon
+  // tinted with the space's own color. In the normal mode it replaces only the square (a
+  // worktree's branch included, centred in the same box): the number follows it in its own
+  // column. In the letter mode it replaces the tile, with no number, as before.
+  /** @param {any} w @param {any} mark @param {any} t @param {number} size */
+  customMark(w, mark, t, size) {
+    // kumi: emoji and icon share one centred square box: a bare emoji rides its line box and a
+    // bare icon its own size, so neither sits on the title line like the other.
+    const glyph = mark.emoji ? div().text_size(size).child(mark.emoji)
+      : svg(mark.icon).size(size).flex_none().text_color(spaceFill(t, w.id));
+    return h_flex().size(size).flex_none().items_center().justify_center().child(glyph);
+  }
+
   /** @param {any} w @param {number} i @param {any} tree @param {any} t @param {import("gpui-kit").Color} ink @param {any} tint */
   spaceMark(w, i, tree, t, ink, tint) {
     const s = sizes();
-    if (tree) return svg("mods/workspace-chrome/branch.svg").size(s.mono + 1).flex_none().text_color(ink);
     const fill = spaceFill(t, w.id);
-    if (lettersOn()) return h_flex().size(s.row - 8).flex_none().items_center().justify_center()
+    const letters = lettersOn();
+    // kumi: a marker chosen in Edit space… stands before the title, in place of every fallback
+    // (a worktree's branch included); without one the row is unchanged.
+    const chosen = markOf(shared(SPACE_MARKS_KEY), w.id);
+    let mark;
+    if (!letters) {
+      // kumi: one leading box for every glyph, so the number after it keeps one column: a
+      // chosen emoji or icon in its box, else the colour square or a worktree's branch
+      // centred in that same box. A branch alone leaves the number's place empty.
+      const glyphW = s.text + 1;
+      const centred = (/** @type {any} */ el) => h_flex().w(glyphW).flex_none().items_center().justify_center().child(el);
+      const number = div().w(s.mono * 1.3).flex_none().font_family(monoFont()).text_size(s.mono).text_color(ink).child(two(i + 1));
+      const numbered = (/** @type {any} */ leading) => h_flex().flex_none().gap(6).items_center().child(leading).child(number);
+      if (chosen) mark = numbered(this.customMark(w, chosen, t, glyphW));
+      else if (tree) mark = centred(svg("mods/workspace-chrome/branch.svg").size(s.mono + 1).flex_none().text_color(ink));
+      else mark = numbered(centred(div().size(7).flex_none().bg(fill)));
+    }
+    else if (chosen) mark = this.customMark(w, chosen, t, s.text + 1);
+    else if (tree) mark = svg("mods/workspace-chrome/branch.svg").size(s.mono + 1).flex_none().text_color(ink);
+    else mark = h_flex().size(s.row - 8).flex_none().items_center().justify_center()
       .bg(alpha(fill, tint) ?? t.selected).border(1).border_color(alpha(fill, "73") ?? t.raised)
       .font_family(monoFont()).text_size(s.label).font_bold().text_color(fill).child(spaceAvatar(w.name));
-    return h_flex().flex_none().gap(6).items_center()
-      .child(div().size(7).flex_none().bg(fill))
-      .child(div().w(s.mono * 1.3).flex_none().font_family(monoFont()).text_size(s.mono).text_color(ink).child(two(i + 1)));
+    // kumi: one slot for every mark (markSlot), so titles line up; the number's place stays
+    // empty on a worktree row, and in the letter mode on every row.
+    return h_flex().w(markSlot(s, letters)).flex_none().items_center().child(mark);
   }
 
   // kumi: what follows a space's name. Inline (the default): a repo's branch and changes, else its
@@ -1568,10 +1608,14 @@ export default class Spaces extends View {
     if (lettersOn()) mark = h_flex().size(s.row - 8).items_center().justify_center().bg(alpha(fill, "29") ?? t.selected)
       .border(1).border_color(alpha(fill, "73") ?? t.raised).font_family(monoFont()).text_size(s.label).font_bold()
       .text_color(fill).child(spaceAvatar(w.name));
+    // kumi: on the rail the chosen marker stands in place of the number or letter fallback.
+    const chosen = markOf(shared(SPACE_MARKS_KEY), w.id);
+    if (chosen) mark = this.customMark(w, chosen, t, s.text + 1);
     return h_flex().id(`space-${w.id}`).relative().w_full().h(s.row + 2).flex_none().justify_center().items_center()
       .when(w.active, (el) => el.bg(t.selected).child(rail(t.accent)))
       .when(!w.active, (el) => el.hover((h) => h.bg(t.hover)))
       .tooltip(w.name)
+      .on_mouse_down("right", (_e, cx) => this.menu(w, cx))
       .on_click(() => run("space.select", { id: w.id }))
       .child(mark)
       .when(urgent, (el) => el.child(div().absolute().top(3).right(5).size(5).bg(tone(t, w.status))));
@@ -1595,6 +1639,11 @@ export default class Spaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
+    // kumi: a marker whose space is gone is pruned like its color above; a stored value that
+    // normalizes to fewer entries is rewritten clean (readers normalize either way).
+    const marks = normalizeMarks(shared(SPACE_MARKS_KEY));
+    const keptMarks = Object.fromEntries(Object.entries(marks).filter(([id]) => ids.has(id)));
+    if (Object.keys(keptMarks).length !== Object.keys(marks).length) setShared(SPACE_MARKS_KEY, keptMarks);
     const list = this.grouped(t, collapsed);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;

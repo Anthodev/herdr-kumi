@@ -2,8 +2,17 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
+// kumi: the Edit space dialog (space-edit.js), opened in place of the native rename.
+import { openSpaceEditor } from "./space-edit.js";
 // names: a made-up machine name while shared `names.hidden` is on.
 import * as alias from "./alias.js";
+
+/**
+ * One menu row: its label and icon, an optional shortcut hint, check or separator, and
+ * what picking it does (each action closes the menu first).
+ * @typedef {{ label: string, icon: string, hint?: string, checked?: boolean,
+ *   separated?: boolean, action: () => void }} MenuItem
+ */
 
 // kumi: a machine's label in the menu, as if/else (no nested ternaries).
 const machineLabel = (name, hidden) => {
@@ -94,6 +103,7 @@ export class SidebarMenu {
     });
   }
 
+  /** @returns {MenuItem[]} */
   machines() {
     const close = () => closeOverlay(props().overlay);
     const active = spaces().find(s => s.active)?.machine ?? null;
@@ -118,10 +128,12 @@ export class SidebarMenu {
     ];
   }
 
+  /** @returns {MenuItem[]} */
   spaceItems() {
     const { space: id } = this.options;
-    const command = (label, icon, name) => ({ label, icon, hint: formatShortcut(keys().find(b => b.section === "global"
-      && (b.action === name || b.action === `${name}:${id}`))?.keys, window()?.platform === "macos"), action: () => {
+    const hintFor = (/** @type {string} */ name) => formatShortcut(keys().find(b => b.section === "global"
+      && (b.action === name || b.action === `${name}:${id}`))?.keys, window()?.platform === "macos");
+    const command = (label, icon, name) => ({ label, icon, hint: hintFor(name), action: () => {
       closeOverlay(props().overlay);
       run(name, { id });
     } });
@@ -132,7 +144,11 @@ export class SidebarMenu {
         props: { space: id, action } });
     } });
     return [
-      command("Rename", "square-pen", "space.rename"),
+      // kumi: one dialog for the name and the marker, instead of the native rename prompt.
+      { label: "Edit space…", icon: "square-pen", action: () => {
+        closeOverlay(props().overlay);
+        openSpaceEditor(id);
+      } },
       ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
       { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } },

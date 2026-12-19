@@ -303,7 +303,7 @@ CI runs these checks on every push to `develop`, the work branch, and every pull
 | [`kumi-sessions`](mods/kumi-sessions) | Sessions side panel with automatic refresh for new conversations and a manual Refresh button |
 | [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons; hosts Kumi's updater |
 | [`kumi-pane`](mods/kumi-pane) | Pane headers and agent context meter |
-| [`kumi-side`](mods/kumi-side) | Sidebar header, footer, Layout panel (theme, panel and update choices) and the update dialog |
+| [`kumi-side`](mods/kumi-side) | Sidebar header, footer, Layout panel (theme, panel and update choices), the update dialog and the space menu with its Edit space dialog (name, emoji or icon marker) |
 | [`kumi-subagent`](mods/kumi-subagent) | Live conversation viewer for sub-agents (floating window or tab) |
 | [`kumi-hide-names`](mods/kumi-hide-names) | Hide/show names for screenshots and privacy (clone of Power Tools' `hide-names`) |
 | [`kumi-project-search`](mods/kumi-project-search) | Search side panel: `ripgrep` find and replace in the project, results open in `kumi-file-editor` (clone of `project-search`) |
