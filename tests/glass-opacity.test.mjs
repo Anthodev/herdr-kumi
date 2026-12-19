@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { glassOpacity, parseGlassOpacity, withGlassOpacity } from "../mods/kumi-side/glass-opacity.js";
+import { glassOpacity, parseGlassOpacity, showGlassOpacity, withGlassOpacity } from "../mods/kumi-side/glass-opacity.js";
+
+test("Glass opacity stays visible only on Linux for base and canonical Glass themes", () => {
+  const themes = [{ theme: "kumi-glass-light" }, { theme: "kumi-glass-dark" }];
+  const visible = (current, linux = true) => showGlassOpacity({ linux, current }, themes);
+  for (const { theme } of themes) {
+    const variants = Array.from({ length: 101 }, (_, opacity) => `${theme}-${opacity}`);
+    for (const name of [theme, ...variants]) {
+      assert.equal(visible(name), true, name);
+      assert.equal(visible(name, false), false, name);
+    }
+    for (const suffix of ["", "00", "040", "-1", "101", "1.5", "40%", "40 ", "40-50", "custom"]) {
+      assert.equal(visible(`${theme}-${suffix}`), false, suffix);
+    }
+  }
+  for (const name of ["kumi-dark", "kumi-light-40", "kumi-glass-other-40"]) assert.equal(visible(name), false, name);
+});
 
 test("Glass opacity accepts any integer percentage, including the endpoints", () => {
   for (const value of [0, 35, 57, 65, 99, 100]) assert.equal(glassOpacity(value), value);

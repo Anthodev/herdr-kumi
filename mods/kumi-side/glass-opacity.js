@@ -1,3 +1,9 @@
+export function showGlassOpacity({ linux, current }, glassThemes) {
+  if (!linux) return false;
+  const base = current.replace(/-(?:100|[1-9]?\d)$/, "");
+  return glassThemes.some(entry => entry.theme === base);
+}
+
 /** @param {unknown} value */
 export function glassOpacity(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;

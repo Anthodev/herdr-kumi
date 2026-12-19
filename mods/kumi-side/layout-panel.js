@@ -10,7 +10,7 @@ import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, closeOverlay, layout, layoutOptions, layouts, notify, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, updates, window, writeTextFile } from "herdr";
 import { heading, kanji, kanjiOn, label, monoFont, paint, segment, sizes, toggle, veil } from "./eva.js";
 import { PANEL_SETTINGS_KEY, panelEntries } from "./panel-settings.js";
-import { glassOpacity, parseGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
+import { glassOpacity, parseGlassOpacity, showGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
 import { icon } from "./menus.js";
 import { actionButtons, statusView } from "./update-dialog.js";
 import { UPDATE_MODE_KEY, UPDATE_STATUS_KEY, effectiveMode, modeNote, readUpdate } from "./update-state.js";
@@ -74,7 +74,6 @@ const declaredOptions = list => {
 
 const settingsPath = () => `${appHome()}/settings.json`;
 const isCatppuccin = name => name === CATPPUCCIN || name === CATPPUCCIN_BASE;
-const isGlass = name => GLASS.some(entry => entry.theme === name);
 
 /** The chosen Catppuccin accent (shared `kumi.accent`), lavender by default. */
 export function currentAccent() {
@@ -370,7 +369,7 @@ export class LayoutPanel {
       .child(this.row(v, "Glass", "硝子", null))
       .child(h_flex().flex_none().gap(6).items_center()
         .children(GLASS.map(entry => this.card(v, entry))).child(note))
-      .when(v.linux && isGlass(v.current), el => el.child(this.glassOpacityRow(v)));
+      .when(showGlassOpacity(v, GLASS), el => el.child(this.glassOpacityRow(v)));
   }
 
   glassOpacityRow(v) {
