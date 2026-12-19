@@ -605,7 +605,7 @@ export function resume(s, place, fork = false) {
 // gpui-kit's own clipboard: the same on macOS, Linux and Windows, no pbcopy or wl-copy.
 export function copy(cx, text) {
   cx.write_to_clipboard(text);
-  notify({ title: "Session id copied", body: text, level: "success", timeout: 2500 });
+  notify({ title: "Session id copied", body: text, level: "success", timeout: 4000 });
 }
 
 

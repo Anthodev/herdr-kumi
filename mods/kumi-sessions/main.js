@@ -328,7 +328,7 @@ export default class Sessions extends View {
   send(items, cx) {
     const s = this.current();
     if (!s || !items?.length || this.twice("send")) return;
-    if (!this.target) return notify({ title: "No terminal to send to", body: "Focus an agent's pane, then open sessions again.", level: "warning", timeout: 3000 });
+    if (!this.target) return notify({ title: "No terminal to send to", body: "Focus an agent's pane, then open sessions again.", level: "warning", timeout: 4500 });
     const text = data.quote(s, items), terminal = this.target.terminal;
     // The popup closes after the clipboard is put back: closing it cancels its tasks.
     cx.spawn(async (cx) => { await data.pasteInto(cx, terminal, text); this.close(); });

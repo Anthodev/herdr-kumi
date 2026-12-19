@@ -231,7 +231,7 @@ export class Preview {
       .tooltip(what === "name" ? "Copy the file name" : "Copy the full path")
       .on_click((_e, cx) => {
         cx.write_to_clipboard(text);
-        notify({ title: what === "name" ? "File name copied to the clipboard" : "Path copied to the clipboard", body: text, level: "success", timeout: 2500 });
+        notify({ title: what === "name" ? "File name copied to the clipboard" : "Path copied to the clipboard", body: text, level: "success", timeout: 4000 });
       }).child(label);
   }
 
@@ -263,7 +263,7 @@ export class Preview {
     const content = this.copyContent();
     if (!content) return;
     cx.write_to_clipboard(content.text);
-    notify({ title: `${content.what} copied to the clipboard`, body: basename(this.file ?? ""), level: "success", timeout: 2500 });
+    notify({ title: `${content.what} copied to the clipboard`, body: basename(this.file ?? ""), level: "success", timeout: 4000 });
   }
 
   render() {

@@ -1,0 +1,460 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loginName, present, shown } from "../mods/kumi-toast-names/names.js";
+import * as alias from "../mods/kumi-toast-names/alias.js";
+
+const EMPTY = { spaces: [], machines: [], panes: [], terminals: [], agents: [], home: "/home/test" };
+
+test("fixed-height toasts carry the complete details on hover, multiline included, with no length threshold", () => {
+  const multiline = present({ title: "Build failed\nsecond line of title", body: "first\nsecond\nthird" }, EMPTY, false);
+  assert.equal(multiline.details, "Build failed\nsecond line of title\nfirst\nsecond\nthird");
+  assert.equal(multiline.body, "first\nsecond\nthird");
+
+  const short = present({ title: "Hi", body: "There" }, EMPTY, false);
+  assert.equal(short.details, "Hi\nThere");
+
+  const bare = present({}, EMPTY, false);
+  assert.equal(bare.details, null);
+  assert.equal(bare.login, null);
+});
+
+test("fitHeight toasts draw everything and need no hover details; the click action is preserved", () => {
+  const action = { name: "agent.focus", args: { terminal: "t1" } };
+  const v = present({ title: "Title\nnext", body: "Body\nmore", fitHeight: true, action }, EMPTY, false);
+  assert.equal(v.details, null);
+  assert.equal(v.fitHeight, true);
+  assert.equal(v.body, "Body\nmore");
+  assert.deepEqual(v.action, action);
+});
+
+test("while names are hidden the hover details are the drawn (masked) text, never the raw one", () => {
+  const world = {
+    ...EMPTY,
+    spaces: [{ name: "kumi-secret", tabs: [{ id: "tab-1", name: "Secret Tab" }] }],
+    machines: [{ name: "vps-secret-01" }],
+  };
+  const v = present(
+    { title: "kumi-secret failed\non vps-secret-01", body: "see Secret Tab\nin kumi-secret" },
+    world,
+    true,
+  );
+  assert.ok(!v.details.includes("kumi-secret"), v.details);
+  assert.ok(!v.details.includes("vps-secret-01"), v.details);
+  assert.ok(!v.details.includes("Secret Tab"), v.details);
+  assert.ok(v.details.includes("\nin "), v.details);
+});
+
+test("an agent toast names its program only when action.args.terminal resolves to that agent", () => {
+  const p = {
+    title: "pi needs you",
+    body: "kumi-secret / Secret Tab",
+    action: { name: "agent.focus", args: { terminal: "t1" } },
+  };
+  const world = {
+    ...EMPTY,
+    spaces: [{ name: "kumi-secret", tabs: [{ id: "tab-1", name: "Secret Tab" }] }],
+    agents: [{ address: "t1", program: { name: "pi", agent: true } }],
+  };
+  const there = shown(p, world);
+  assert.equal(there.title, "pi needs you");
+  assert.ok(!there.body.includes("kumi-secret"), there.body);
+
+  // Another pi elsewhere is not this toast's agent.
+  const other = shown(p, { ...world, agents: [{ address: "t2", program: { name: "pi", agent: true } }] });
+  assert.equal(other.title, "An agent needs you");
+
+  // No args, no terminal, or an unusable one: never infer the agent from a present pi.
+  for (const action of [
+    { name: "agent.focus" },
+    { name: "agent.focus", args: {} },
+    { name: "agent.focus", args: { terminal: "" } },
+    { name: "agent.focus", args: { terminal: 42 } },
+  ]) {
+    assert.equal(shown({ ...p, action }, world).title, "An agent needs you");
+  }
+
+  // A shell target is not an agent, even when the title says bash.
+  const bash = { ...p, title: "bash needs you" };
+  const shellWorld = { ...world, agents: [], panes: [{ terminal: "t1", program: { name: "bash", shell: true } }] };
+  assert.equal(shown(bash, shellWorld).title, "An agent needs you");
+
+  // The target also resolves through its pane, with its program kept.
+  const paneWorld = { ...world, agents: [], panes: [{ terminal: "t1", program: { name: "Claude Code", agent: true } }] };
+  assert.equal(shown({ ...p, title: "Claude Code needs you" }, paneWorld).title, "Claude Code needs you");
+
+  // A verified target under a custom terminal name: masked, neither raw nor "An agent".
+  const custom = shown({ ...p, title: "My Secret Session needs you" }, world);
+  assert.ok(!custom.title.includes("My Secret Session"), custom.title);
+  assert.ok(!custom.title.startsWith("An agent"), custom.title);
+
+  assert.equal(shown({ ...p, title: "An agent finished" }, EMPTY).title, "An agent finished");
+});
+
+test("an agent body in space / tab form never leaks a raw segment while names are hidden", () => {
+  const p = {
+    title: "pi needs you",
+    body: "private-space / private-tab",
+    action: { name: "agent.focus", args: { terminal: "t1" } },
+  };
+  const v = shown(p, EMPTY);
+  assert.equal(v.body, `${alias.project("private-space")} / ${alias.label("private-tab")}`);
+  assert.ok(!v.body.includes("private-space"), v.body);
+  assert.ok(!v.body.includes("private-tab"), v.body);
+
+  const odd = shown({ ...p, body: "one-secret / two-secret / three-secret" }, EMPTY);
+  assert.equal(odd.body, "… / …");
+});
+
+test("login detection accepts real machine names the old pattern excluded, and nothing beyond them", () => {
+  assert.equal(loginName("MyVPS-01 needs login; run hc machine login MyVPS-01"), "MyVPS-01");
+  assert.equal(loginName("my_long_build_server_42 needs login; run hc machine login my_long_build_server_42"), "my_long_build_server_42");
+  const long = "a".repeat(40) + "-east-01";
+  assert.equal(loginName(`${long} needs login; run hc machine login ${long}`), long);
+  assert.equal(loginName("vps.example.com needs login; run hc machine login vps.example.com"), "vps.example.com");
+
+  // Both names must be the same machine, and the command must end there.
+  assert.equal(loginName("vps-a needs login; run hc machine login vps-b"), null);
+  assert.equal(loginName("vps needs login; run hc machine login vps; rm -rf /"), null);
+  assert.equal(loginName("vps needs login; run hc machine login vps extra"), null);
+  assert.equal(loginName("-vps needs login; run hc machine login -vps"), null);
+  assert.equal(loginName("vps needs a login; run hc machine login vps"), null);
+});
+
+test("a real login keeps the title Herdr gave it, draws the command, and copies the real one", () => {
+  const p = {
+    title: "Couldn't create the space",
+    body: "MyVPS-01 needs login; run hc machine login MyVPS-01",
+  };
+  const v = present(p, EMPTY, false);
+  assert.equal(v.title, "Couldn't create the space");
+  assert.equal(v.body, null);
+  assert.deepEqual(v.login, {
+    name: "MyVPS-01",
+    drawn: "hc machine login MyVPS-01",
+    command: "hc machine login MyVPS-01",
+  });
+  assert.equal(v.details, "Couldn't create the space\nhc machine login MyVPS-01");
+});
+
+test("a drawn login masks the machine in the title and the command, while Copy still copies the real command", () => {
+  const p = {
+    title: "Space on MyVPS-01 failed",
+    body: "MyVPS-01 needs login; run hc machine login MyVPS-01",
+  };
+  const fake = alias.machine("MyVPS-01");
+  const v = present(p, EMPTY, true);
+  assert.equal(v.title, `Space on ${fake} failed`);
+  assert.equal(v.login.drawn, `hc machine login ${fake}`);
+  assert.equal(v.login.command, "hc machine login MyVPS-01");
+  assert.ok(!v.details.includes("MyVPS-01"), v.details);
+  assert.equal(v.details, `Space on ${fake} failed\nhc machine login ${fake}`);
+});
+
+test("a drawn login masks the machine at any case and before a sentence period, without touching other identifiers", () => {
+  const body = "MyVPS-01 needs login; run hc machine login MyVPS-01";
+  const fake = alias.machine("MyVPS-01");
+  for (const [title, expected] of [
+    ["space on myvps-01 failed", `space on ${fake} failed`],
+    ["Could not reach MyVPS-01.", `Could not reach ${fake}.`],
+    ["MyVPS-01-BACKUP and xMyVPS-01 are other hosts", "MyVPS-01-BACKUP and xMyVPS-01 are other hosts"],
+  ]) {
+    const v = present({ title, body }, EMPTY, true);
+    assert.equal(v.title, expected);
+    assert.equal(v.login.command, "hc machine login MyVPS-01");
+    assert.equal(v.details, `${expected}\nhc machine login ${fake}`);
+  }
+
+  const fqdn = "vps.example.com";
+  const fv = present(
+    { title: `Host ${fqdn}. is down, ${fqdn} too`, body: `${fqdn} needs login; run hc machine login ${fqdn}` },
+    EMPTY,
+    true,
+  );
+  const ff = alias.machine(fqdn);
+  assert.equal(fv.title, `Host ${ff}. is down, ${ff} too`);
+  assert.equal(fv.login.command, `hc machine login ${fqdn}`);
+});
+
+// --- Attached card: space / numbered tab / message, resolved from structured data only. ---
+
+const PI = { name: "pi", agent: true, shell: false, icon: "icons/pi.svg", tint: true };
+const ZSH = { name: "zsh", agent: false, shell: true, icon: null, tint: false };
+const TWO_SPACES = [
+  { id: "sp1", name: "home-base", active: true, tabs: [{ id: "tab-a", index: 1, name: "1 · Shell", named: false, active: true }] },
+  { id: "sp2", name: "kumi", active: false, tabs: [{ id: "tab-b", index: 2, name: "2 · kumi", named: false, active: false }] },
+];
+// The pi agent of tab-b (other space), its lead pane titled by its program.
+const AGENT_WORLD = {
+  ...EMPTY,
+  spaces: TWO_SPACES,
+  agents: [{ address: "t1", pane: "p1", tab: "tab-b", program: PI }],
+  panes: [{ pane: "p1", terminal: "t1", tab: "tab-b", focused: true, program: PI, title: "Fix the toast" }],
+};
+
+test("an agent.focus toast attaches to its agent's tab in another space, keeping the carrier action", () => {
+  const action = { name: "agent.focus", args: { terminal: "t1" } };
+  const v = present({ title: "pi needs you", body: "kumi / 2 · kumi", action }, AGENT_WORLD, false);
+  assert.equal(v.card.space, "kumi");
+  assert.equal(v.card.spaceId, "sp2");
+  assert.equal(v.card.number, "02");
+  // The tab strip's own title: the lead pane's program title, not the raw tab caption.
+  assert.equal(v.card.title, "Fix the toast");
+  assert.equal(v.card.message, "pi needs you");
+  assert.deepEqual(v.card.program, PI);
+  assert.deepEqual(v.clicks, [action]);
+  assert.equal(v.details, "kumi\n02 Fix the toast\npi needs you");
+});
+
+test("a pane.focus on a terminal alone promises no tab: pane.focus {terminal} prefers visible layout blocks", () => {
+  const world = {
+    ...AGENT_WORLD,
+    panes: [
+      ...AGENT_WORLD.panes,
+      { pane: "p2", terminal: "t2", tab: "tab-b", focused: false, program: ZSH, title: null },
+    ],
+  };
+  const action = { name: "pane.focus", args: { terminal: "t2" } };
+  const v = present({ title: "Deploy failed", body: "Build broke\nsee log", action }, world, false);
+  assert.equal(v.card, null);
+  assert.equal(v.title, "Deploy failed");
+  assert.equal(v.body, "Build broke\nsee log");
+  // The explicit action is valid and kept as posted; only the card's promise is dropped.
+  assert.deepEqual(v.clicks, [action]);
+});
+
+test("a pane.focus with an explicit resolved pane attaches and glyphs that pane", () => {
+  const world = {
+    ...AGENT_WORLD,
+    panes: [
+      ...AGENT_WORLD.panes,
+      { pane: "p2", terminal: "t2", tab: "tab-b", focused: false, program: ZSH, title: null },
+    ],
+  };
+  const action = { name: "pane.focus", args: { pane: "p2" } };
+  const v = present({ title: "Deploy failed", body: "Build broke", action }, world, false);
+  assert.equal(v.card.number, "02");
+  assert.equal(v.card.title, "Fix the toast");
+  assert.deepEqual(v.card.program, ZSH);
+  assert.equal(v.card.message, "Deploy failed\nBuild broke");
+  assert.deepEqual(v.clicks, [action]);
+});
+
+test("a tab.select toast goes through its space first when the tab is in another space", () => {
+  const other = present(
+    { title: "Update ready", body: "A new version is available", action: { name: "tab.select", args: { id: "tab-b" } } },
+    AGENT_WORLD,
+    false,
+  );
+  assert.equal(other.card.space, "kumi");
+  assert.equal(other.card.number, "02");
+  assert.deepEqual(other.clicks, [
+    { name: "space.select", args: { id: "sp2" } },
+    { name: "tab.select", args: { id: "tab-b" } },
+  ]);
+
+  const here = present(
+    { title: "Update ready", action: { name: "tab.select", args: { id: "tab-a" } } },
+    { ...AGENT_WORLD, panes: [{ pane: "p0", terminal: "t0", tab: "tab-a", focused: true, program: ZSH, title: null }] },
+    false,
+  );
+  assert.equal(here.card.number, "01");
+  assert.deepEqual(here.clicks, [{ name: "tab.select", args: { id: "tab-a" } }]);
+});
+
+test("a vanished agent still attaches through its exact place, clicks to the tab, and invents no agent", () => {
+  const world = {
+    ...EMPTY,
+    spaces: [{ id: "sp9", name: "kumi-secret", active: false, tabs: [{ id: "tab-9", index: 2, name: "Secret Tab", named: true, active: false }] }],
+  };
+  const p = {
+    title: "pi needs you",
+    body: "kumi-secret / Secret Tab",
+    action: { name: "agent.focus", args: { terminal: "gone" } },
+  };
+  const v = present(p, world, true);
+  assert.equal(v.card.number, "02");
+  assert.equal(v.card.message, "An agent needs you");
+  assert.ok(!v.card.space.includes("kumi-secret"), v.card.space);
+  assert.ok(!v.card.title.includes("Secret Tab"), v.card.title);
+  assert.ok(!v.details.includes("kumi-secret"), v.details);
+  assert.ok(!v.details.includes("Secret Tab"), v.details);
+  assert.deepEqual(v.clicks, [
+    { name: "space.select", args: { id: "sp9" } },
+    { name: "tab.select", args: { id: "tab-9" } },
+  ]);
+});
+
+test("a vanished agent with no resolvable tab gets no invented number and no click elsewhere", () => {
+  const p = {
+    title: "pi needs you",
+    body: "ghost-space / ghost-tab",
+    action: { name: "agent.focus", args: { terminal: "gone" } },
+  };
+  const v = present(p, { ...EMPTY, spaces: TWO_SPACES }, true);
+  assert.equal(v.card, null);
+  assert.deepEqual(v.clicks, []);
+  assert.equal(v.title, "An agent needs you");
+});
+
+test("the place fallback requires an unambiguous space / tab", () => {
+  const dup = (id) => ({ id, name: "dup", active: false, tabs: [{ id: `${id}-tab`, index: 1, name: "Tab", named: true, active: false }] });
+  const world = { ...EMPTY, spaces: [dup("spx"), dup("spy")] };
+  const v = present(
+    { title: "pi needs you", body: "dup / Tab", action: { name: "agent.focus", args: { terminal: "gone" } } },
+    world,
+    false,
+  );
+  assert.equal(v.card, null);
+  assert.deepEqual(v.clicks, []);
+});
+
+test("while names are hidden the attached card is masked everywhere, tooltip included", () => {
+  const world = {
+    ...EMPTY,
+    spaces: [{ id: "sp9", name: "kumi-secret", active: false, tabs: [{ id: "tab-9", index: 2, name: "Secret Tab", named: true, active: false }] }],
+    agents: [{ address: "t1", pane: "p1", tab: "tab-9", program: PI }],
+    panes: [{ pane: "p1", terminal: "t1", tab: "tab-9", focused: true, program: PI, title: "Fix the toast" }],
+  };
+  const v = present({ title: "pi needs you", body: "kumi-secret / Secret Tab", action: { name: "agent.focus", args: { terminal: "t1" } } }, world, true);
+  assert.equal(v.card.message, "pi needs you");
+  assert.ok(!v.card.space.includes("kumi-secret"), v.card.space);
+  assert.ok(!v.card.title.includes("Secret Tab"), v.card.title);
+  assert.ok(!v.details.includes("kumi-secret"), v.details);
+  assert.ok(!v.details.includes("Secret Tab"), v.details);
+});
+
+test("no text is ever read as a destination: globals, explicits and space-only actions stay unattached", () => {
+  const global = present({ title: "kumi / 2 · kumi", body: "hello" }, AGENT_WORLD, false);
+  assert.equal(global.card, null);
+  assert.deepEqual(global.clicks, []);
+
+  const settings = { name: "app.settings", args: { section: "updates" } };
+  const explicit = present({ title: "Update ready", action: settings }, AGENT_WORLD, false);
+  assert.equal(explicit.card, null);
+  assert.deepEqual(explicit.clicks, [settings]);
+
+  const spaceOnly = { name: "space.select", args: { id: "sp2" } };
+  const space = present({ title: "Space ready", action: spaceOnly }, AGENT_WORLD, false);
+  assert.equal(space.card, null);
+  assert.deepEqual(space.clicks, [spaceOnly]);
+
+  const missing = present({ title: "Gone", action: { name: "tab.select", args: { id: "missing" } } }, AGENT_WORLD, false);
+  assert.equal(missing.card, null);
+  assert.deepEqual(missing.clicks, []);
+});
+
+test("an agent.focus whose terminal only exists as a terminal keeps its carrier action, without a card", () => {
+  const action = { name: "agent.focus", args: { terminal: "t-orphan" } };
+  const v = present({ title: "pi needs you", action }, { ...EMPTY, terminals: [{ address: "t-orphan" }] }, false);
+  assert.equal(v.card, null);
+  assert.deepEqual(v.clicks, [action]);
+});
+
+test("a fitHeight attached card keeps the complement whole and the space in the tooltip", () => {
+  const v = present(
+    { title: "pi needs you", body: "kumi / 2 · kumi\nsecond detail", fitHeight: true, action: { name: "agent.focus", args: { terminal: "t1" } } },
+    AGENT_WORLD,
+    false,
+  );
+  assert.equal(v.card.message, "pi needs you\nsecond detail");
+  assert.equal(v.details, "kumi\n02 Fix the toast\npi needs you\nsecond detail");
+});
+
+test("a growing hidden card resolves the original space marker but only hints at masked names", () => {
+  const v = present({
+    title: "Check kumi", fitHeight: true, action: { name: "agent.focus", args: { terminal: "t1" } },
+  }, AGENT_WORLD, true);
+  assert.equal(v.card.spaceId, "sp2");
+  assert.equal(v.details, `${alias.project("kumi")}\n02 ${v.card.title}\n${v.card.message}`);
+  assert.doesNotMatch(v.details, /kumi|Fix the toast|sp2/);
+});
+
+test("a moved agent's card drops its old canonical place line, keeping only the real complement", () => {
+  const world = {
+    ...EMPTY,
+    spaces: [
+      { id: "sp-old", name: "old-secret", active: false, tabs: [{ id: "tab-old", index: 1, name: "Old Secret Tab", named: true, active: false }] },
+      { id: "sp2", name: "kumi", active: true, tabs: [{ id: "tab-b", index: 2, name: "2 · kumi", named: false, active: true }] },
+    ],
+    agents: [{ address: "t1", pane: "p1", tab: "tab-b", program: PI }],
+    panes: [{ pane: "p1", terminal: "t1", tab: "tab-b", focused: true, program: PI, title: "Fix the toast" }],
+  };
+  const p = {
+    title: "pi needs you",
+    // The agent moved: this place is canonical (it exists) but no longer its destination.
+    body: "old-secret / Old Secret Tab\ncheck old-secret queue",
+    action: { name: "agent.focus", args: { terminal: "t1" } },
+  };
+  const raw = present(p, world, false);
+  assert.equal(raw.card.number, "02");
+  assert.equal(raw.card.message, "pi needs you\ncheck old-secret queue");
+  assert.ok(!raw.details.includes("Old Secret Tab"), raw.details);
+
+  const masked = present(p, world, true);
+  assert.equal(masked.card.message, `pi needs you\ncheck ${alias.project("old-secret")} queue`);
+  assert.ok(!masked.card.message.includes("old-secret"), masked.card.message);
+  assert.ok(!masked.details.includes("Old Secret Tab"), masked.details);
+});
+
+test("a moved agent's card also drops a place line whose tab no longer exists", () => {
+  const p = {
+    title: "pi needs you",
+    body: "ghost-old / Ghost Tab\nnext step",
+    action: { name: "agent.focus", args: { terminal: "t1" } },
+  };
+  const v = present(p, AGENT_WORLD, false);
+  assert.equal(v.card.message, "pi needs you\nnext step");
+  assert.ok(!v.details.includes("Ghost Tab"), v.details);
+});
+
+test("tab.select by index counts only unsettled tabs, displays the strip position, and clicks by the original index", () => {
+  const world = {
+    ...EMPTY,
+    spaces: [{
+      id: "sp1", name: "home-base", active: true,
+      tabs: [
+        { id: "s1", index: 1, name: "A", named: true, settled: true, active: false },
+        { id: "s2", index: 2, name: "B", named: true, settled: false, active: true },
+        { id: "s3", index: 3, name: "C", named: true, settled: true, active: false },
+        { id: "s4", index: 4, name: "4", named: false, settled: false, active: false },
+      ],
+    }],
+    panes: [{ pane: "p4", terminal: "t4", tab: "s4", focused: true, program: PI, title: "Dee" }],
+  };
+  const action = { name: "tab.select", args: { index: 2 } };
+  const v = present({ title: "Update ready", action }, world, false);
+  // Second unsettled tab is the fourth in the strip.
+  assert.equal(v.card.number, "04");
+  assert.equal(v.card.title, "Dee");
+  assert.deepEqual(v.clicks, [action]);
+
+  const beyond = present({ title: "Update ready", action: { name: "tab.select", args: { index: 3 } } }, world, false);
+  assert.equal(beyond.card, null);
+  assert.deepEqual(beyond.clicks, []);
+});
+
+test("an agent.focus that resolves only through its model pane clicks that pane by id, not by terminal", () => {
+  const world = {
+    ...EMPTY,
+    spaces: TWO_SPACES,
+    panes: [{ pane: "p2", terminal: "t2", tab: "tab-b", focused: true, program: ZSH, title: null }],
+  };
+  const v = present(
+    { title: "pi needs you", body: "kumi / 2 · kumi", action: { name: "agent.focus", args: { terminal: "t2" } } },
+    world,
+    false,
+  );
+  assert.equal(v.card.number, "02");
+  assert.deepEqual(v.clicks, [{ name: "pane.focus", args: { pane: "p2" } }]);
+});
+
+test("a login keeps its format: no card, and Copy still holds the real command", () => {
+  const v = present(
+    { title: "Couldn't create the space", body: "MyVPS-01 needs login; run hc machine login MyVPS-01" },
+    AGENT_WORLD,
+    false,
+  );
+  assert.equal(v.card, null);
+  assert.deepEqual(v.clicks, []);
+  assert.equal(v.login.command, "hc machine login MyVPS-01");
+});

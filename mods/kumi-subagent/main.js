@@ -119,7 +119,7 @@ export default class SubagentView extends View {
   copyPath(cx) {
     if (!this.resolvedPath) return;
     cx.write_to_clipboard(this.resolvedPath);
-    notify({ title: "Transcript path copied", body: this.resolvedPath, level: "success", timeout: 2200 });
+    notify({ title: "Transcript path copied", body: this.resolvedPath, level: "success", timeout: 3700 });
   }
 
   visibleCount() {

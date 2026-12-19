@@ -61,7 +61,7 @@ export async function revealExternal(abs) {
 
 export function copy(cx, text) {
   cx.write_to_clipboard(text);
-  notify({ title: "Copied", body: text, level: "info", timeout: 2000 });
+  notify({ title: "Copied", body: text, level: "info", timeout: 3500 });
 }
 
 // Types "@path " into the agent of the shown tab: through the clipboard (terminal.paste is
@@ -74,7 +74,7 @@ export function sendToAgent(cx, abs) {
   const f = focused(), fp = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
   const inTab = agents().filter((a) => a.tab === f?.tab);
   const address = (fp?.status && fp.terminal) || (inTab.find((a) => a.focused) ?? inTab[0])?.address;
-  if (!address) { notify({ title: "No agent in this tab", body: "Start one, then send the path again", level: "warning", timeout: 3000 }); return; }
+  if (!address) { notify({ title: "No agent in this tab", body: "Start one, then send the path again", level: "warning", timeout: 4500 }); return; }
   const cwd = panes().find((p) => p.terminal === address)?.cwd;
   const rel = relTo(cwd, abs), path = rel || abs;
   const text = `@${/\s/.test(path) ? `"${path}"` : path} `;

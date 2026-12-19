@@ -22,7 +22,7 @@ let views = 0;
 
 function jump(state, anchor) {
   if (state.blocks.some((b) => b.heading?.slug === anchor)) { state.from = anchor; state.raw = false; return true; }
-  notify({ title: "No such heading here", body: `#${anchor}`, level: "info", timeout: 3000 });
+  notify({ title: "No such heading here", body: `#${anchor}`, level: "info", timeout: 4500 });
   return false;
 }
 

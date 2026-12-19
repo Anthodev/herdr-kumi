@@ -1,9 +1,17 @@
 // Hide names in a notification: the title and body the toast draws while shared `names.hidden` is
 // on (alias.js). Pure: the live names come in as `world` ({ spaces, machines, panes, terminals,
-// agents, home }), so it runs under `node` (names.test.mjs). Only what is drawn changes: the
+// agents, home, titles }), so it runs under `node` (names.test.mjs). Only what is drawn changes: the
 // notification's action, and what a Copy copies, stay real.
+//
+// Attached card: when the notification's structured target resolves to a tab, `present` also
+// returns `card` (space, two-digit number, tab title as the tab strip draws it, message) and
+// `clicks` (what a click runs). A destination is read only from `action.args` (a terminal, a
+// pane, a tab id), never from free text; the one fallback is Herdr's own agent alert, whose
+// "<space> / <tab>" body must match exactly one tab. Unresolved: no card, no invented number.
 
 import * as alias from "./alias.js";
+// The tab strip's own title and lead pane (synced from lib/pane-label.js, as in kumi-tabs).
+import { tabLabel, tabLead } from "./pane-label.js";
 
 // Herdr's own agent toast (`alert` in its window.rs): "<name> needs you" or "<name> finished", the
 // name being the terminal's, else its program's, else "An agent"; "<space> / <tab>" below it; and a
@@ -59,17 +67,292 @@ export function hider(world) {
   };
 }
 
+// The agent.focus target: `args.terminal` is a terminal address (agents carry it as `address`),
+// resolved on the agent itself, then its pane (`terminal`), then its terminal (`address`).
+// Its program names and whether it is a shell, or null when nothing resolves.
+function agentTarget(world, id) {
+  if (typeof id !== "string" || !id.trim()) return null;
+  const agent = (world.agents ?? []).find((a) => a?.address === id);
+  if (agent) return { names: [agent.program?.name, agent.app].filter(Boolean), shell: agent.program?.shell === true };
+  const pane = (world.panes ?? []).find((pn) => pn?.terminal === id);
+  if (pane) return { names: [pane.program?.name, pane.app].filter(Boolean), shell: pane.program?.shell === true };
+  const term = (world.terminals ?? []).find((t) => t?.address === id);
+  if (term) return { names: [term.program?.name, term.name].filter(Boolean), shell: term.program?.shell === true };
+  return null;
+}
+
 // The title and body to draw for notification `p`.
 export function shown(p, world) {
   const hide = hider(world);
   const title = String(p.title ?? ""), body = String(p.body ?? "");
   const agent = p.action?.name === "agent.focus" ? AGENT.exec(title) : null;
   if (!agent) return { title: hide(title), body: hide(body) };
-  // A program's name stays, also when its terminal is gone by the time this draws: any program's
-  // name the window knows.
-  const programs = [world.terminals, world.agents, world.panes].flatMap((list) => (list ?? []).map((x) => x.program?.name)).filter(Boolean);
-  const who = agent[1] === ANYONE ? ANYONE : alias.label(agent[1], ...programs);
-  return { title: `${who} ${agent[2]}`, body: place(body, world) ?? hide(body) };
+  // The name is this agent's only when the carried terminal resolves to it: another agent's
+  // program, or a plain word like bash, proves nothing. Unresolved or a shell: "An agent";
+  // resolved, label() keeps its program and masks a custom terminal name.
+  let who = ANYONE;
+  const target = agent[1] === ANYONE ? null : agentTarget(world, p.action?.args?.terminal);
+  if (target && !target.shell) who = alias.label(agent[1], ...target.names);
+  return { title: `${who} ${agent[2]}`, body: maskedPlace(body, world, hide) };
+}
+
+// The machine of a login body ("<machine> needs login; run hc machine login <machine>"), or null.
+// A machine is named as ssh reaches it, a host or a config alias: letters, digits and `.`, `_`, `-`
+// after an alphanumeric first character (a leading `-` would read as a flag), up to a DNS name's
+// length. The two names must be equal and end the body, so nothing else can ride along.
+const LOGIN = /^([A-Za-z0-9][A-Za-z0-9._-]{0,252}) needs login; run hc machine login \1$/;
+
+export function loginName(body) {
+  const m = LOGIN.exec(String(body ?? ""));
+  return m ? m[1] : null;
+}
+
+const joinLines = (...parts) => parts.filter(Boolean).join("\n") || null;
+
+// The login machine's made-up name in a title, even when the world does not list that machine:
+// whole tokens only (at any case) so a name inside another identifier is left alone, and a
+// sentence period after the name is kept (a name's own dots stay inside the replaced token).
+function maskMachine(text, name, fake) {
+  const mine = String(name).toLowerCase();
+  return String(text).split(/([^A-Za-z0-9._-]+)/).map((part) => {
+    if (part.toLowerCase() === mine) return fake;
+    const core = part.replace(/\.+$/, "");
+    return core.toLowerCase() === mine ? fake + part.slice(core.length) : part;
+  }).join("");
+}
+
+const twoDigits = (n) => String(n).padStart(2, "0");
+
+// The space and tab with this id, or null when no space, or more than one, holds it: a tab id
+// in two spaces would make the destination ambiguous.
+function withTab(world, tabId, extra) {
+  if (typeof tabId !== "string" || !tabId) return null;
+  let found = null;
+  for (const space of world?.spaces ?? []) {
+    const tabs = space.tabs ?? [];
+    for (let i = 0; i < tabs.length; i++) {
+      if (tabs[i]?.id !== tabId) continue;
+      if (found) return null;
+      found = { space, tab: tabs[i], at: i, pane: null, agent: null, via: "tab", ...extra };
+    }
+  }
+  return found;
+}
+
+function paneContext(world, pane, via) {
+  if (!pane?.tab) return null;
+  return withTab(world, pane.tab, { pane, via });
+}
+
+// The tab context of a terminal address: its agent, then its pane, then the terminal's own
+// tab or pane as `terminals()` reports it. Null when none of them names a tab that exists.
+function terminalContext(world, id) {
+  const agents = world?.agents ?? [], panes = world?.panes ?? [];
+  const agent = agents.find((a) => a?.address === id) ?? null;
+  if (agent?.tab) {
+    const byAgent = withTab(world, agent.tab, { agent, pane: panes.find((pn) => pn?.pane === agent.pane) ?? null, via: "agent" });
+    if (byAgent) return byAgent;
+  }
+  const byPane = paneContext(world, panes.find((pn) => pn?.terminal === id) ?? null, "pane");
+  if (byPane) return byPane;
+  const term = (world?.terminals ?? []).find((t) => t?.address === id) ?? null;
+  if (term?.tab) {
+    const byTerm = withTab(world, term.tab, { agent, via: "pane" });
+    if (byTerm) return byTerm;
+  }
+  return paneContext(world, panes.find((pn) => pn?.pane === term?.pane) ?? null, "pane");
+}
+
+// Herdr's own agent alert is the one text that may name a place: its body's first line must be
+// exactly "<space> / <tab>" and match one tab only.
+function placeContext(p, world) {
+  if (p.action?.name !== "agent.focus") return null;
+  if (!AGENT.exec(String(p.title ?? ""))) return null;
+  const first = String(p.body ?? "").split("\n", 1)[0];
+  let found = null;
+  for (const space of world?.spaces ?? []) {
+    const tabs = space.tabs ?? [];
+    for (let i = 0; i < tabs.length; i++) {
+      if (`${space.name} / ${tabs[i]?.name}` !== first) continue;
+      if (found) return null;
+      found = { space, tab: tabs[i], at: i, pane: null, agent: null, via: "place" };
+    }
+  }
+  return found;
+}
+
+// The tab a notification points at, from its structured action args only (plus the agent
+// alert's exact place above), or null when it points at no verifiable tab.
+function contextOf(p, world) {
+  const args = p.action?.args ?? {};
+  if (p.action?.name === "agent.focus" && typeof args.terminal === "string") {
+    return terminalContext(world, args.terminal) ?? placeContext(p, world);
+  }
+  // By terminal alone there is no card: pane.focus {terminal} prefers a visible layout
+  // block over the model pane, so the tab it would show is indeterminate. The action
+  // itself is still kept when it resolves (clicksOf); an explicit pane resolves surely.
+  if (p.action?.name === "pane.focus") {
+    if (typeof args.pane !== "string") return null;
+    const pane = (world?.panes ?? []).find((pn) => pn?.pane === args.pane) ?? null;
+    return paneContext(world, pane, "pane");
+  }
+  if (p.action?.name === "tab.select") {
+    if (typeof args.id === "string") return withTab(world, args.id, {});
+    // Natively, an index counts only the space's unsettled tabs (as tab.next/prev do); `at`
+    // stays the tab's place in the full strip, which is the number the card displays.
+    const active = (world?.spaces ?? []).find((s) => s?.active) ?? null;
+    const shown = (active?.tabs ?? []).filter((t) => !t?.settled);
+    const tab = Number.isInteger(args.index) && args.index >= 1 ? shown[args.index - 1] : null;
+    if (!tab) return null;
+    return { space: active, tab, at: (active.tabs ?? []).indexOf(tab), pane: null, agent: null, via: "tabIndex" };
+  }
+  return null;
+}
+
+// Showing a tab in another space goes through its space first.
+function tabClicks(ctx) {
+  const clicks = [];
+  if (ctx.space && !ctx.space.active) clicks.push({ name: "space.select", args: { id: ctx.space.id } });
+  clicks.push({ name: "tab.select", args: { id: ctx.tab.id } });
+  return clicks;
+}
+
+function paneResolves(world, args) {
+  const panes = world?.panes ?? [];
+  if (typeof args?.pane === "string" && panes.some((pn) => pn?.pane === args.pane)) return true;
+  return agentTarget(world, args?.terminal) !== null;
+}
+
+// What a click runs. A carrier that verifiably reaches its target is kept (agent.focus on its
+// agent, pane.focus on its pane); a navigation action whose target resolves to nothing is
+// dropped, so a click never lands somewhere else; any other explicit action is kept as posted.
+function clicksOf(p, world, ctx) {
+  const a = p.action ?? null;
+  if (!a?.name) return ctx ? tabClicks(ctx) : [];
+  if (a.name === "agent.focus") {
+    if (ctx?.via === "agent") return [a];
+    if (ctx?.pane?.pane) return [{ name: "pane.focus", args: { pane: ctx.pane.pane } }];
+    if (ctx) return tabClicks(ctx);
+    return agentTarget(world, a.args?.terminal) ? [a] : [];
+  }
+  if (a.name === "pane.focus") {
+    if (ctx) return [a];
+    return paneResolves(world, a.args) ? [a] : [];
+  }
+  // By index, the posted action stays the carrier: converting it to an id would pin a
+  // destination the native settled-skipping count no longer describes.
+  if (a.name === "tab.select") {
+    if (!ctx) return [];
+    return ctx.via === "tabIndex" ? [a] : tabClicks(ctx);
+  }
+  if (a.name === "space.select") {
+    const spaces = world?.spaces ?? [], args = a.args ?? {};
+    if (typeof args.id === "string") return spaces.some((s) => s?.id === args.id) ? [a] : [];
+    if (Number.isInteger(args.index)) return args.index >= 1 && args.index <= spaces.length ? [a] : [];
+    return [a];
+  }
+  return [a];
+}
+
+// Herdr's agent alert: the one notification whose body opens with a "<space> / <tab>" place.
+const isAgentAlert = (p) => p.action?.name === "agent.focus" && AGENT.test(String(p.title ?? ""));
+
+// Whether this line names a space/tab pair the world holds, exactly.
+function knownPlace(world, line) {
+  for (const space of world?.spaces ?? []) {
+    for (const tab of space.tabs ?? []) if (`${space.name} / ${tab?.name}` === line) return true;
+  }
+  return false;
+}
+
+// The attached card's drawn lines: the space, the tab as the tab strip titles it (masked as
+// the strip masks it), and the message — the drawn title plus any body complement beyond the
+// "<space> / <tab>" place line, masked like the title. That first line is dropped whenever
+// the body opens with a place: the card's own, or an agent alert's canonical one, kept or
+// not by the world — an agent that moved tabs must not reintroduce its old place, raw or
+// masked, into the message or the tooltip. Its program feeds the glyph box.
+function cardOf(p, world, hidden, ctx, shownText) {
+  if (!ctx) return null;
+  const lead = tabLead(ctx.tab.id, world?.panes ?? []);
+  const title = tabLabel(ctx.tab, ctx.space?.name, lead, world?.titles ?? {}, world?.home);
+  const body = String(p.body ?? "");
+  const place = `${ctx.space?.name} / ${ctx.tab?.name}`;
+  const first = body.split("\n", 1)[0];
+  const parts = first.split(" / ");
+  const placeForm = parts.length === 2 && Boolean(parts[0].trim()) && Boolean(parts[1].trim());
+  let complement = body;
+  if (first === place || (isAgentAlert(p) && (knownPlace(world, first) || placeForm))) {
+    complement = body.split("\n").slice(1).join("\n");
+  }
+  let message = shownText.title;
+  if (complement) message = `${shownText.title}\n${hidden ? hider(world)(complement) : complement}`;
+  const at = Number.isInteger(ctx.tab?.index) && ctx.tab.index >= 1 ? ctx.tab.index : ctx.at + 1;
+  return {
+    spaceId: ctx.space?.id,
+    space: hidden ? alias.project(ctx.space?.name) : String(ctx.space?.name ?? ""),
+    number: twoDigits(at),
+    title: hidden ? alias.label(title, lead?.program?.name) : title,
+    message,
+    program: ctx.pane?.program ?? ctx.agent?.program ?? lead?.program ?? null,
+  };
+}
+
+// What the toast draws and what its hover holds, for notification `p` while names are hidden or not:
+// the drawn title and body (a login's body is null: its command row stands in), the login command
+// drawn and real (Copy copies the real one), complete `details` for fixed toasts and for attached
+// cards of either height (their space is a marker and their tab title can truncate),
+// `card` (the attached space/number/tab/message, or null) and `clicks` (what a click runs).
+// `details` is built from the drawn text only, never the raw one.
+export function present(p, world, hidden) {
+  const fitHeight = Boolean(p.fitHeight);
+  const real = { title: String(p.title ?? ""), body: String(p.body ?? "") };
+  const shownText = hidden ? shown(p, world) : real;
+  const ctx = contextOf(p, world);
+  const clicks = clicksOf(p, world, ctx);
+  const name = loginName(real.body);
+  if (!name) {
+    const card = cardOf(p, world, hidden, ctx, shownText);
+    let details = fitHeight ? null : joinLines(shownText.title, shownText.body);
+    if (card) details = joinLines(card.space, `${card.number} ${card.title}`, card.message);
+    return {
+      title: shownText.title,
+      body: shownText.body,
+      login: null,
+      details,
+      fitHeight,
+      action: p.action ?? null,
+      card,
+      clicks,
+    };
+  }
+  const fake = alias.machine(name);
+  const drawnName = hidden ? fake : name;
+  const drawn = `hc machine login ${drawnName}`;
+  const masked = hidden ? maskMachine(shownText.title, name, fake) : shownText.title;
+  const title = masked.trim() ? masked : drawnName;
+  return {
+    title,
+    body: null,
+    login: { name, drawn, command: `hc machine login ${name}` },
+    details: fitHeight ? null : joinLines(title, drawn),
+    fitHeight,
+    action: p.action ?? null,
+    card: null,
+    clicks,
+  };
+}
+
+// The agent body as "<space> / <tab>" drawn, or hide(body) for anything else. A canonical body
+// that no longer resolves masks each segment on its own, so no raw segment shows either.
+function maskedPlace(body, world, hide) {
+  const found = place(body, world);
+  if (found) return found;
+  const parts = body.split(" / ");
+  if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+    return `${alias.project(parts[0])} / ${alias.label(parts[1])}`;
+  }
+  if (parts.length > 1) return "… / …";
+  return hide(body);
 }
 
 // "<space> / <tab>" as the sidebar and the tab bar draw them, or null when it names no tab now.

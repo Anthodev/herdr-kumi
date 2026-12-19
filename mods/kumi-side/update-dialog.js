@@ -106,7 +106,7 @@ export class UpdateDialog {
 
   copy(cx, text) {
     cx.write_to_clipboard(text);
-    notify({ title: "Commands copied to the clipboard", level: "success", timeout: 2500 });
+    notify({ title: "Commands copied to the clipboard", level: "success", timeout: 4000 });
   }
 
   /** @param {Draw} v */

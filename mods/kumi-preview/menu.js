@@ -36,7 +36,7 @@ export class FileMenu {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), { file, on, overlay } = props(), can = commands(this.system, this.tools), reveal = revealLabel(this.system);
     const failed = (what) => (e) => notify({ title: `Couldn't ${what}`, body: String(e?.message ?? e), level: "error" });
     const desktop = ([program, args], what) => exec(program, args).then((r) => { if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim()); }).catch(failed(what));
-    const copy = (cx, text, what) => { cx.write_to_clipboard(text); notify({ title: `${what} copied to the clipboard`, body: text, level: "success", timeout: 2500 }); };
+    const copy = (cx, text, what) => { cx.write_to_clipboard(text); notify({ title: `${what} copied to the clipboard`, body: text, level: "success", timeout: 4000 }); };
     const item = (id, label, run) => div().id(`file-menu-${id}`).h(ROW).px(10).flex().items_center().rounded(6).text_size(13)
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { closeOverlay(overlay); run(cx); })
       .child(label);

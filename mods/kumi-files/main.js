@@ -404,7 +404,7 @@ export default class Files extends View {
         catch (e) {
           if (!this.current(ctx)) return;
           this.folders.delete(d);
-          notify({ title: "Cannot open this folder", body: `${d}: ${message(e)}`, level: "warning", timeout: 3000 });
+          notify({ title: "Cannot open this folder", body: `${d}: ${message(e)}`, level: "warning", timeout: 4500 });
         }
         finally { if (this.current(ctx)) this.pending.delete(d); }
       }));
@@ -622,7 +622,7 @@ export default class Files extends View {
   activate(r, cx) {
     if (!r) return;
     this.cursor = r.rel;
-    if (r.gone) notify({ title: r.dir ? "Deleted folder" : "Deleted file", body: `${r.rel} is no longer on disk`, level: "info", timeout: 2500 });
+    if (r.gone) notify({ title: r.dir ? "Deleted folder" : "Deleted file", body: `${r.rel} is no longer on disk`, level: "info", timeout: 4000 });
     else if (r.dir) this.toggle(r, cx);
     else this.openPreview(r.rel, cx);
   }
@@ -733,7 +733,7 @@ export default class Files extends View {
         if (req.action === "open") await openExternal(abs);
         else if (req.action === "reveal") await revealExternal(abs);
         else if (req.action === "send") sendToAgent(cx, abs);
-      } catch (e) { notify({ title: "Could not open the file", body: message(e), level: "error", timeout: 4000 }); }
+      } catch (e) { notify({ title: "Could not open the file", body: message(e), level: "error", timeout: 5500 }); }
     });
   }
 
