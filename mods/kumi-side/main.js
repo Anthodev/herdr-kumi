@@ -12,7 +12,7 @@ import { PanelsPanel } from "./panels-panel.js";
 import { UpdateDialog } from "./update-dialog.js";
 // kumi: the Edit space dialog, opened as an overlay by the space menu (menus.js).
 import { SpaceEditPanel } from "./space-edit.js";
-import { kanji, kanjiOn, label, monoFont, openLayoutPanel, sizes } from "./eva.js";
+import { isGlassLight, kanji, kanjiOn, label, monoFont, openLayoutPanel, sizes, veil } from "./eva.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, orderedTopButtons, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 // kumi: this mod's own icons (square), else Herdr's workspace-chrome ones.
@@ -84,18 +84,23 @@ export default class SheetSide extends View {
     if (machine) label = shared("names.hidden") === true ? alias.machine(machine) : machine;
     const openMachines = () => openOverlay({ mod: "kumi-side", kind: "popup", width: 220, height: 320,
       props: { menu: "machines" } });
+    // Match the status bar's chrome without painting it twice on idle button frames.
+    const glassLight = isGlassLight();
+    const buttons = glassLight ? { ...t, chrome: veil(t.chrome, "00") } : t;
+    const footer = (narrow ? v_flex() : h_flex()).size_full().items_center()
+      .when(glassLight, el => el.bg(t.chrome))
+      .when(!glassLight, el => el.border_t(1).border_color(t.border));
+    if (narrow) return footer.justify_center()
+      .child(h_flex().gap(2).child(this.button(buttons, "sheet-machines", machine ? "server" : "monitor", label, openMachines, 20))
+        .child(this.button(buttons, "sheet-settings-narrow", "settings", "Settings", () => run("app.settings"), 20)));
+
     const { app, mode } = updates();
     const s = sizes();
-    const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"))
+    const settings = this.button(buttons, "sheet-settings", "settings", "Settings", () => run("app.settings"))
       .relative().when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), el => el.child(div().absolute().top(3).right(3).size(5).bg(t.accent)));
-    if (narrow) return v_flex().size_full().items_center().justify_center().border_t(1).border_color(t.border)
-      .child(h_flex().gap(2).child(this.button(t, "sheet-machines", machine ? "server" : "monitor", label, openMachines, 20))
-        .child(this.button(t, "sheet-settings-narrow", "settings", "Settings", () => run("app.settings"), 20)));
-
-    // A hairline like the one over Agents: a long list ends here instead of running into the footer.
     // kumi: the machine in upper case, square hover frames.
-    return h_flex().size_full().px(s.pad - 4).items_center().justify_between().border_t(1).border_color(t.border)
-      .child(h_flex().id("sheet-machines").h(s.row - 2).min_w(0).px(4).gap(6).items_center().border(1).border_color(t.chrome)
+    return footer.px(s.pad - 4).justify_between()
+      .child(h_flex().id("sheet-machines").h(s.row - 2).min_w(0).px(4).gap(6).items_center().border(1).border_color(buttons.chrome)
         .text_color(t.muted).hover(st => st.border_color(t.raised).text_color(t.foreground)).cursor_pointer().on_click(openMachines)
         .child(icon(machine ? "server" : "monitor", 13))
         .child(div().min_w(0).truncate().text_size(s.label).font_medium().child(label.toUpperCase()))

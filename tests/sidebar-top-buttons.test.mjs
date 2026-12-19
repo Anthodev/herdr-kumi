@@ -2,8 +2,7 @@
 // the `sidebar_icon_order` layout option keeps that order ("default") or swaps the
 // pair ("reverse"), in the wide bar and the folded rail alike. On macOS with the
 // native title bar hidden, the rail stays empty either way. GPUI builders are
-// recording stubs (the pattern of space-mark-layout.test.mjs); only the order of
-// the two button ids in SheetSide.top() is asserted.
+// recording stubs, also used to check the backgrounds of the two sidebar lists.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -37,6 +36,7 @@ const gpuiKit = moduleUrl(`
   export const PathBuilder = { fill: () => path };
   export const div = () => makeNode("div");
   export const svg = (src) => makeNode("svg", src);
+  export const image = (src) => makeNode("image", src);
   ${pathStub}
   ${BUILDER}
 `);
@@ -53,7 +53,7 @@ const gpuiBase = moduleUrl(`
   export const v_virtual_list = () => makeNode("v_virtual_list");
   ${BUILDER}
 `);
-const HERDR_NAMES = "appHome checking closeOverlay exec hc keys layout layouts machines nextCommand notify openOverlay panes props readTextFile run setShared settings shared spaces theme themes updates window writeTextFile".split(" ");
+const HERDR_NAMES = "agents focused home setAgentOrder terminals watchFolder appHome checking closeOverlay exec hc keys layout layouts machines nextCommand notify openOverlay panes props readTextFile run setShared settings shared spaces theme themes updates window writeTextFile".split(" ");
 const herdr = moduleUrl(`
   export const io = { options: {}, window: { platform: "linux", fullscreen: false }, shared: {} };
   ${HERDR_NAMES.map((n) => `export const ${n} = (...a) => io.${n} ? io.${n}(...a) : undefined;`).join("\n")}
@@ -138,4 +138,60 @@ test("the Layout panel offers the option, and its popup height counts its row", 
   assert.ok(term, "options height term found in lib/eva.js");
   assert.equal(Number(term[1]), rows, "one line per OPTIONS row");
   assert.equal(Number(term[2]), rows - 1, "one gap between rows");
+});
+
+test("Glass Light adds list backing only with gaps, but always matches the status bar's chrome in the footer", async () => {
+  const { default: Spaces } = await import("../mods/kumi-spaces/main.js");
+  const { default: Agents } = await import("../mods/kumi-agents/main.js");
+  const { withGlassOpacity } = await import("../mods/kumi-side/glass-opacity.js");
+  const spaces = new Spaces();
+  spaces.grouped = () => [];
+  io.spaces = () => [];
+  io.shared = () => undefined;
+  io.updates = () => ({ app: {} });
+
+  function layers(root) {
+    const colors = [];
+    let node = root;
+    while (node?.props.bg) {
+      colors.push(node.props.bg);
+      node = node.kids.length === 1 ? node.kids[0] : null;
+    }
+    return colors;
+  }
+
+  for (const name of ["kumi-glass-light", "kumi-glass-dark", "kumi-light"]) {
+    const base = JSON.parse(readFileSync(new URL(`../themes/${name}.json`, import.meta.url)));
+    for (const opacity of name === "kumi-light" ? [null] : [null, 0, 40, 100]) {
+      const theme = opacity === null ? name : `${name}-${opacity}`;
+      const colors = opacity === null ? base.colors : withGlassOpacity(base, opacity).colors;
+      io.settings = () => ({ theme });
+      io.theme = () => colors;
+      for (const pane_gaps of ["off", "4", "8", "12"]) {
+        io.options = { pane_gaps };
+        const glassLight = name === "kumi-glass-light";
+        const backed = glassLight && pane_gaps !== "off";
+        const expected = backed ? [colors.background, colors.chrome] : [colors.chrome];
+        for (const collapsed of [false, true]) {
+          io.layout = () => ({ id: "sidebar", size: { px: collapsed ? 44 : 268 } });
+          const label = `${theme}, gaps ${pane_gaps}, collapsed ${collapsed}`;
+          assert.deepEqual(layers(spaces.render()), expected, `Spaces: ${label}`);
+          assert.deepEqual(layers(new Agents().frame({ t: colors, collapsed }, [], [], {})), expected, `Agents: ${label}`);
+          assert.deepEqual(layers(new SheetSide().top(colors, collapsed, false)), [], `Top: ${label}`);
+          const footer = new SheetSide().footer(colors, collapsed);
+          assert.deepEqual(layers(footer), glassLight ? [colors.chrome] : [], `Footer: ${label}`);
+          assert.equal(footer.props.border_t, glassLight ? undefined : 1, `Footer separator: ${label}`);
+          if (!glassLight) assert.equal(footer.props.border_color, colors.border, label);
+          const buttons = collapsed ? footer.kids[0].kids : footer.kids;
+          const frame = glassLight ? `${colors.chrome.slice(0, 7)}00` : colors.chrome;
+          assert.equal(buttons.length, 2, label);
+          for (const button of buttons) {
+            assert.equal(button.props.border_color, frame, `${button.props.id}: ${label}`);
+            button.props.hover(button);
+            assert.equal(button.props.border_color, colors.raised, `${button.props.id} hover: ${label}`);
+          }
+        }
+      }
+    }
+  }
 });

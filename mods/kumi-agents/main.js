@@ -6,7 +6,7 @@ import { View, div, image, svg, Background } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
 // kumi: the EVA look (eva.js): sizes after the `density` option, labels, kanji, state codes.
-import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, treeCell, veil } from "./eva.js";
+import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, treeCell, veil, withSidebarBackdrop } from "./eva.js";
 import { openSubagent } from "./subagent-open.js";
 import { RANK, kidStatus, effectiveStatus, rankStatus } from "./agent-state.js";
 
@@ -603,7 +603,7 @@ export default class Agents extends View {
   frame(v, list, rows, sort) {
     const { t, collapsed } = v;
     const s = sizes();
-    return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(s.text)
+    const root = v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(s.text)
       .when(!collapsed, (el) => el.child(h_flex().pl(s.pad).pr(s.pad - 6).h(s.sec).flex_none().gap(6).items_center()
         .child(heading(t, "Agents", "代理"))
         .child(div().flex_1())
@@ -620,5 +620,6 @@ export default class Agents extends View {
       .when(collapsed, (el) => el.child(h_flex().h(s.row).items_center().justify_center()
         .child(div().id("collapse").text_size(13).text_color(t.dim).hover((h) => h.text_color(t.foreground))
           .on_click(toggleSidebar).child("»"))));
+    return withSidebarBackdrop(t, root);
   }
 }

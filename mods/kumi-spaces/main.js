@@ -22,7 +22,7 @@ import { agentPid, lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { openSubagent } from "./subagent-open.js";
-import { code, heading, monoFont, rail, sizes, treeCell, veil } from "./eva.js";
+import { code, heading, monoFont, rail, sizes, treeCell, veil, withSidebarBackdrop } from "./eva.js";
 
 // kumi: a place key (`where()`, the JSON of [machine, folder]) back to its parts. A broken one,
 // which nothing here writes, reads as no place rather than throwing.
@@ -1653,7 +1653,7 @@ export default class Spaces extends View {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     // kumi: EVA head: SPACES and its kanji in the accent, the count, a square +.
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(s.text)
+    const root = v_flex().size_full().min_h(0).bg(t.chrome).text_size(s.text)
       .child(h_flex().h(s.sec).flex_none().pl(s.pad).pr(s.pad - 6).gap(6).items_center()
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(heading(t, "Spaces", "作業空間")).child(div().flex_1())
@@ -1664,5 +1664,6 @@ export default class Spaces extends View {
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.badgePress = null; cx.notify(); })
         .children(list));
+    return withSidebarBackdrop(t, root);
   }
 }
