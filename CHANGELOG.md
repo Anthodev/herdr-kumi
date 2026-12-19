@@ -12,6 +12,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 - feat(toast): align contextual notifications with Kumi's design language ([`2756d33114d8`](https://github.com/Anthodev/herdr-kumi/commit/2756d33114d868ce9d06022515d7b65fe78f9b6f5b8159f3fda90a6378ac8d3e))
 - feat(spaces): add a second row of marker colors ([`008ffd7536e6`](https://github.com/Anthodev/herdr-kumi/commit/008ffd7536e672f17c7f98d40cc96c09881897518675966c36377d3a7b46b3b4))
 
+### Fixes
+
+- fix(toast): use the sidebar's space marker in notifications
+
 **Full changelog**: [v2.1.0...v2.1.1](https://github.com/Anthodev/herdr-kumi/compare/v2.1.0...v2.1.1)
 
 ## [2.1.0] - 2026-12-19

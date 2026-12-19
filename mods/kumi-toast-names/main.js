@@ -50,14 +50,15 @@ export default class Toast extends View {
         .child(this.copied ? "Copied" : "Copy"));
   }
 
-  // Stock layouts offer color and letter. Also accept off and inherit from custom layouts.
-  // Color always means the square here; only inherit and letter pick up a chosen mark.
+  // Stock layouts offer color and letter; off (not offered by Kumi) and inherit also come from
+  // custom layouts. A chosen mark wins in every mode, as in the Spaces sidebar; without one,
+  // letter draws its tile and every other mode the color square.
   /** @param {Record<string, import("gpui-kit").Color>} t @param {ReturnType<typeof sizes>} s @param {ReturnType<typeof names.present>["card"]} card */
   spaceMark(t, s, card) {
     const mode = layoutOptions().space_marks;
     if (mode === "off") return null;
     const id = card.spaceId;
-    const mark = mode === "inherit" || mode === "letter" ? markOf(shared(SPACE_MARKS_KEY), id) : null;
+    const mark = markOf(shared(SPACE_MARKS_KEY), id);
     const size = s.text + 1;
     if (mark?.emoji) return div().flex_none().text_size(size).line_height(`${s.glyph}px`).child(mark.emoji);
     const color = shared("space.colors")?.[id] ?? "ansi6";

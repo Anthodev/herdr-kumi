@@ -89,11 +89,33 @@ test("compact growing shell card uses the same masked hover and the shell badge"
   assert.equal(message.props.truncate, undefined);
 });
 
-test("color (default) always displays the destination square, even with a custom mark", () => {
-  for (const mode of [undefined, "color", "unknown"]) {
+test("a chosen marker wins over the square in the color mode, as in the Spaces sidebar", () => {
+  for (const mode of [undefined, "color", "letter", "inherit", "unknown"]) {
     const { marker } = render({ mode, mark: { emoji: "🔨" }, color: "#112233" });
-    assert.deepEqual([marker.props.size, marker.props.bg], [7, "#112233"]);
+    assert.equal(marker.kind, "div", String(mode));
+    assert.equal(marker.props.bg, undefined, String(mode));
+    assert.equal(marker.children[0], "🔨", String(mode));
   }
+  const icon = "mods/kumi-side/icons/lucide/hammer.svg";
+  const glyph = render({ mode: "color", mark: { icon }, color: "#112233" }).marker;
+  assert.deepEqual([glyph.kind, glyph.arg, glyph.props.size, glyph.props.text_color], ["svg", icon, 14.5, "#112233"]);
+  // An emoji still wins over an icon, in color mode too (normalizeMark's rule, as in Spaces).
+  assert.equal(render({ mode: "color", mark: { emoji: "🔨", icon }, color: "#112233" }).marker.children[0], "🔨");
+});
+
+test("without a usable chosen marker the color mode keeps its square, in color and in the default", () => {
+  for (const mode of [undefined, "color", "unknown"]) {
+    const { marker } = render({ mode, color: "#112233" });
+    assert.deepEqual([marker.props.size, marker.props.bg], [7, "#112233"], String(mode));
+    const invalid = render({ mode, mark: { emoji: "Secret", icon: "../other.svg" }, color: "#112233" }).marker;
+    assert.deepEqual([invalid.props.size, invalid.props.bg], [7, "#112233"], String(mode));
+  }
+});
+
+test("a chosen marker in color mode stays drawn while Hide Names masks the space name", () => {
+  const { root, marker } = render({ mode: "color", mark: { emoji: "🔨" }, hidden: true });
+  assert.equal(marker.children[0], "🔨");
+  assert.doesNotMatch(root.props.tooltip, /Atelier/);
 });
 
 test("off frees the whole marker slot without moving the badges, pipe or rule", () => {
