@@ -33,7 +33,7 @@ test("Manual input accepts whole percentages, not empty or malformed values", ()
   }
 });
 
-test("Glass Catppuccin keeps Mocha's palette, with Glass Dark alphas and an opaque popup", () => {
+test("Glass Catppuccin keeps Mocha's palette with Glass Dark alphas", () => {
   const mocha = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/themes/catppuccin-mocha.json", import.meta.url)));
   const dark = JSON.parse(readFileSync(new URL("../themes/kumi-glass-dark.json", import.meta.url)));
   const colors = glassCatppuccin(Object.freeze(mocha.colors));
@@ -43,28 +43,34 @@ test("Glass Catppuccin keeps Mocha's palette, with Glass Dark alphas and an opaq
   }
   assert.deepEqual(colors, {
     ...mocha.colors, ...overlays, background: "#1e1e2ec2", chrome: "#181825a6", canvas: "#00000000",
+    popover: "#1e1e2ef6",
   });
-  assert.equal(colors.popover, "#1e1e2e");
-  for (const [percent, alpha] of [[0, "00"], [50, "80"], [100, "ff"]]) {
-    assert.deepEqual(withGlassOpacity({ ...mocha, colors }, percent), {
-      ...mocha, colors: { ...colors, background: "#1e1e2e" + alpha, chrome: "#181825" + alpha },
-    });
-  }
 });
 
-test("Glass opacity changes only the two base surfaces of either palette", () => {
-  for (const mode of ["dark", "light"]) {
-    const theme = JSON.parse(readFileSync(new URL(`../themes/kumi-glass-${mode}.json`, import.meta.url)));
+for (const [name, popover] of [
+  ["kumi-glass-dark", "#1b1b1ff6"],
+  ["kumi-glass-light", "#fbfbfcf4"],
+  ["catppuccin-mocha", "#1e1e2ef6"],
+]) {
+  test(`Glass ${name} keeps 15% of the background transparency on popovers`, () => {
+    const theme = JSON.parse(readFileSync(new URL(`../themes/${name}.json`, import.meta.url)));
+    if (name === "catppuccin-mocha") theme.colors = glassCatppuccin(theme.colors);
+    assert.equal(theme.colors.popover, popover);
     const copy = structuredClone(theme);
-    const changed = withGlassOpacity(theme, 50);
-    assert.deepEqual(changed, {
-      ...copy,
-      colors: {
-        ...copy.colors,
-        background: copy.colors.background.slice(0, 7) + "80",
-        chrome: copy.colors.chrome.slice(0, 7) + "80",
-      },
-    });
+    for (const [percent, alpha, popupAlpha] of [
+      [0, "00", "d9"], [40, "66", "e8"], [41, "69", "e9"],
+      [50, "80", "ec"], [60, "99", "f0"], [100, "ff", "ff"],
+    ]) {
+      assert.deepEqual(withGlassOpacity(theme, percent), {
+        ...copy,
+        colors: {
+          ...copy.colors,
+          background: copy.colors.background.slice(0, 7) + alpha,
+          chrome: copy.colors.chrome.slice(0, 7) + alpha,
+          popover: popover.slice(0, 7) + popupAlpha,
+        },
+      }, `${percent}%`);
+    }
     assert.deepEqual(theme, copy);
-  }
-});
+  });
+}

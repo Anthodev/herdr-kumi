@@ -18,6 +18,20 @@ export function parseGlassOpacity(text) {
   return /^\d{1,3}$/.test(value) ? glassOpacity(Number(value)) : null;
 }
 
+function withAlpha(color, alpha) {
+  return color.slice(0, 7) + alpha.toString(16).padStart(2, "0");
+}
+
+function glassSurfaces(colors, alpha, chromeAlpha = alpha) {
+  // Popovers retain 15% of the background's transparency.
+  const popoverAlpha = Math.round(255 - (255 - alpha) * 0.15);
+  return {
+    background: withAlpha(colors.background, alpha),
+    chrome: withAlpha(colors.chrome, chromeAlpha),
+    popover: withAlpha(colors.popover ?? colors.background, popoverAlpha),
+  };
+}
+
 /** Glass Dark's alphas over Mocha, tinted with its text instead of white.
  * @param {Record<string, string>} colors
  */
@@ -25,8 +39,7 @@ export function glassCatppuccin(colors) {
   const tint = colors.foreground;
   return {
     ...colors,
-    background: colors.background + "c2",
-    chrome: colors.chrome + "a6",
+    ...glassSurfaces(colors, 0xc2, 0xa6),
     canvas: "#00000000",
     surface: tint + "12",
     raised: tint + "24",
@@ -39,14 +52,9 @@ export function glassCatppuccin(colors) {
 
 /** @param {{ colors: Record<string, string> }} theme */
 export function withGlassOpacity(theme, opacity) {
-  const alpha = Math.round(opacity * 255 / 100).toString(16).padStart(2, "0");
-  const { colors } = theme;
+  const alpha = Math.round(opacity * 255 / 100);
   return {
     ...theme,
-    colors: {
-      ...colors,
-      background: colors.background.slice(0, 7) + alpha,
-      chrome: colors.chrome.slice(0, 7) + alpha,
-    },
+    colors: { ...theme.colors, ...glassSurfaces(theme.colors, alpha) },
   };
 }

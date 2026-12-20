@@ -6,6 +6,7 @@ import { ScrollHandle, v_flex } from "gpui-base";
 import {
   checking, closeOverlay, focused, home, notify, panes, props, run, setShared, shared, spaces, theme, watchFolder,
 } from "herdr";
+import { floatingBackground } from "./eva.js";
 import { parseTranscript } from "./subagent-transcript.js";
 import { dirnameOf, liveKid, loadTranscript } from "./resolve.js";
 import { renderEntries, renderHeader, renderMeta } from "./render.js";
@@ -271,7 +272,7 @@ export default class SubagentView extends View {
   render() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     return v_flex().id("kumi-subagent").size_full().min_h(0)
-      .bg(t.background).text_color(t.foreground)
+      .bg(this.float ? floatingBackground(t) : t.background).text_color(t.foreground)
       .when(this.float, (el) => el.border_1().border_color(t.border))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {

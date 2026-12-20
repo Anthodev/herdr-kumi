@@ -11,7 +11,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, closeOverlay, exec, focused, machines, nextCommand, notify, openOverlay, panes, props, run, setShared, shared, spaces, terminalRows, terminals, theme } from "herdr";
-import { label, sizes } from "./eva.js";
+import { floatingBackground, label, sizes } from "./eva.js";
 import { createQuickTerminal, lookupLocalTerminal } from "./controller.js";
 
 // The old singleton had no owner record. Never adopt or stop unrecorded terminals.
@@ -41,7 +41,10 @@ export default class QuickTerminal extends View {
       load: () => shared(OWNERS),
       save: (owners) => setShared(OWNERS, owners),
       sleep: (ms) => cx.sleep(ms),
-      frame: () => ({ background: themeColors().raised, border: themeColors().accent, head: sizes().head }),
+      frame: () => {
+        const t = themeColors();
+        return { background: floatingBackground(t, t.raised), border: t.accent, head: sizes().head };
+      },
     });
     cx.spawn(async () => {
       for (;;) {
@@ -79,7 +82,7 @@ export default class QuickTerminal extends View {
     const t = themeColors();
     const s = sizes();
     return h_flex().size_full().justify_between().items_center().px(s.pad)
-      .bg(t.raised).border_b_1().border_color(t.border)
+      .border_b_1().border_color(t.border)
       .child(label("TERMINAL", t.accent, s.label))
       .child(div().id("kumi-quick-terminal-close").px(6).cursor_pointer().text_color(t.muted)
         .hover((el) => el.bg(t.hover).text_color(t.foreground)).child("×")

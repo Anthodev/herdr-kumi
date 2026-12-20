@@ -166,6 +166,8 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 
 The panel writes to Herdr App’s `settings.json`. It uses your accent to generate the untracked `themes/kumi-catppuccin.json` or `themes/kumi-glass-catppuccin.json` on demand from the bundled [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity on Linux generates a separate file in the Herdr App config (for example, `themes/kumi-glass-catppuccin-65.json` at 65%) without modifying the originals.
 
+In Glass themes, the `popover` color role automatically retains 15% of the theme’s remaining transparency. At 60% theme opacity, the backgrounds of Kumi’s floating windows, menus, dialogs and popups are 94% opaque. This includes Quick Terminal and the sub-agent transcript. No extra setting is needed.
+
 ## Updates
 
 `kumi-tabs` looks for new Kumi releases on GitHub. The **Updates** section of Layout settings shows the installed version, the status, the buttons and the mode.

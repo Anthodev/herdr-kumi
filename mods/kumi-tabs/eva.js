@@ -11,6 +11,17 @@ import { layoutOptions, openOverlay, settings, window } from "herdr";
  */
 export const veil = (c, aa) => /** @type {Color} */ (String(c).slice(0, 7) + aa);
 
+/**
+ * Glass keeps an explicit background alpha even at 100% (ff).
+ * @param {Record<string, Color>} t
+ * @param {Color} [fallback] The original surface on non-Glass themes.
+ * @returns {Color}
+ */
+export function floatingBackground(t, fallback = t.background) {
+  const glass = t.canvas?.slice(7) === "00" && t.background.length === 9;
+  return glass ? t.popover : fallback;
+}
+
 export function isGlassLight() {
   return /^kumi-glass-light(?:-(?:100|[1-9]?\d))?$/.test(String(settings().theme));
 }

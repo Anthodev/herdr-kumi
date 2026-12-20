@@ -270,6 +270,11 @@ real `apply.sh` against a temporary Herdr home.
   frame's `background` surface — the alpha the Glass themes and the custom
   opacity set — is what shows in the central panel. Change
   `lib/eva.js`, not the per-mod copies.
+- In Glass themes, the `popover` color role automatically retains 15% of the
+  theme's remaining transparency. At 60% theme opacity, the backgrounds of
+  Kumi's floating windows, menus, dialogs and popups are 94% opaque. This
+  includes Quick Terminal and the sub-agent transcript. No extra setting is
+  needed.
 - The Layout panel reads `VERSION` from `mods/kumi-tabs/install/VERSION` (the copy
   `kumi-tabs` installs for a gallery copy); there is no `kumi-version` link any more.
   Rerun the linker — or reinstall the mod copy — after updating an existing checkout.
