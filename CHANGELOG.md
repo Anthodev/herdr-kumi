@@ -5,6 +5,23 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-20
+
+### Features
+
+- feat(layout): add Glass Catppuccin with shared Mocha accents ([`3b371822b14f`](https://github.com/Anthodev/herdr-kumi/commit/3b371822b14f79da8132a3e24ec606f1c5b1e4250eafdf37a257c9fe7de97975))
+- feat(subagents): add parent navigation and targeted stop ([`22b8cc31c45d`](https://github.com/Anthodev/herdr-kumi/commit/22b8cc31c45d68ba957423f17ea03d9c4bd8bf67784214e6f1346db7867e102d))
+- feat(agents): add automatic and manual sidebar sizing ([`7dd4c6197df1`](https://github.com/Anthodev/herdr-kumi/commit/7dd4c6197df1516aafa7298ad50b9f56bc94b6a40549e06fbf32c6b0a9e04dbf))
+
+### Fixes
+
+- fix(layout): keep Glass opacity visible after setting a custom value ([`91e28fefc9fb`](https://github.com/Anthodev/herdr-kumi/commit/91e28fefc9fb977e4215030018720d6a00bbc218236615714a24f2bdbe2558f3))
+- fix(sidebar): match Glass Light lists and footer to adjacent panels ([`907e7db4d201`](https://github.com/Anthodev/herdr-kumi/commit/907e7db4d201e5c9eb0c947749f4a41380bb12dc25d2a05f48f5e275d4e89e89))
+- fix(glass): scale floating surface opacity with the theme ([`727a90d5e4d5`](https://github.com/Anthodev/herdr-kumi/commit/727a90d5e4d5d3be274f891d98703208151417a0ae01eeed4e0ac7665d912337))
+- fix(spaces): preserve custom markers across reloads ([`a8ad7353e22d`](https://github.com/Anthodev/herdr-kumi/commit/a8ad7353e22d8247fd6f7a749d845573ffbfd71748192f1907ba12c17c1f5ab9))
+
+**Full changelog**: [v2.1.1...v2.2.0](https://github.com/Anthodev/herdr-kumi/compare/v2.1.1...v2.2.0)
+
 ## [2.1.1] - 2026-12-19
 
 ### Features
