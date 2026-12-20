@@ -12,15 +12,17 @@ import { test } from "node:test";
 const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const BUILDER = `
   const makeNode = (kind, arg) => {
-    const node = { kind, arg, props: {}, calls: [], children: [] };
+    // children stays unset until a child lands, so the builder's .children(list) call
+    // (render's list container) reaches the generic method below instead of an array.
+    const node = { kind, arg, props: {}, calls: [] };
     const proxy = new Proxy(node, {
       get(t, p) {
         if (typeof p === "symbol") return undefined;
         if (p in t) return t[p];
         return (...a) => {
           t.calls.push(p);
-          if (p === "child") t.children.push(a[0]);
-          else if (p === "children") t.children.push(...a[0]);
+          if (p === "child") (t.children ??= []).push(a[0]);
+          else if (p === "children") (t.children ??= []).push(...a[0]);
           else if (p === "when") { if (a[0]) a[1](proxy); }
           else t.props[p] = a.length === 1 ? a[0] : a;
           return proxy;
@@ -93,7 +95,7 @@ function setup({ marks = {}, options = {} } = {}) {
 const flat = (n, out = []) => {
   if (n && typeof n === "object") {
     out.push(n);
-    for (const c of n.children ?? []) flat(c, out);
+    for (const c of Array.isArray(n.children) ? n.children : []) flat(c, out);
   } else if (n !== undefined) out.push(n);
   return out;
 };
@@ -155,7 +157,7 @@ test("the slot also holds in compact density", () => {
 test("the default fallback still shows its number, in its own box", () => {
   const mark = spaceMark({ i: 0 });
   assert.ok(texts(mark).includes("01"));
-  const box = flat(mark).find((n) => typeof n === "object" && n.children?.includes("01"));
+  const box = flat(mark).find((n) => typeof n === "object" && Array.isArray(n.children) && n.children.includes("01"));
   assert.equal(box.props.w, NUMBER_W);
 });
 
@@ -223,4 +225,76 @@ test("on the compact rail the chosen mark sits in that centred box too", () => {
     assert.ok(mark.calls.includes("items_center"));
     assert.ok(mark.calls.includes("justify_center"));
   }
+});
+
+// The real render() over a changing spaces() list: a partial list (at startup, or a
+// machine away) must not erase stored colors/marks for the spaces it does not show.
+const freshView = () => Object.assign(Object.create(Spaces.prototype), {
+  git: {}, shown: new Set(), first: new Set(), born: {}, start: Date.now(),
+  pressed: null, over: null, shut: new Set(), cards: {}, machines: [],
+  reconnecting: {}, procKids: [], kin: { all: [], listed: new Map(), parentOf: new Map() },
+  scroll: { scroll_to_item() {} }, activeAt: -1, quiet: false, left: true,
+});
+function stageHost(getList) {
+  io.spaces = () => getList();
+  io.panes = () => [];
+  io.agents = () => [];
+  io.terminals = () => [];
+  io.machines = () => [];
+  io.layout = () => ({});
+  io.props = () => ({});
+  io.home = () => "";
+  io.window = () => null;
+  io.theme = () => ({ ...T, ansi1: "#f00", ansi2: "#0f0", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi6: "#0ff" });
+  io.setShared = (key, value) => { if (key === "space.marks") io.marks = value; else io.colors = value; };
+}
+const showsIcon = (root) => flat(root).some((n) => typeof n === "object" && n.kind === "svg" && n.arg === ICON);
+
+test("render keeps stored colors and marks for spaces missing from a partial list, then shows them restored", () => {
+  const marks = { rocket: { emoji: "🚀" }, star: { icon: ICON } };
+  setup({ marks });
+  io.colors = { rocket: "ansi4", star: "ansi2" };
+  let list = [{ id: "fresh", name: "Fresh", active: true }];
+  stageHost(() => list);
+  const v = freshView();
+  const partial = v.render();
+  assert.ok(texts(partial).includes("Fresh"));
+  assert.ok(!texts(partial).includes("🚀"), "a missing space is not drawn");
+  // The partial draw erased nothing, and the new visible space got an automatic color.
+  assert.deepEqual(io.marks, marks);
+  assert.equal(io.colors.rocket, "ansi4");
+  assert.equal(io.colors.star, "ansi2");
+  const freshColor = io.colors.fresh;
+  assert.ok(freshColor, "the visible new space still gets an automatic color");
+  list = [
+    { id: "fresh", name: "Fresh", active: true },
+    { id: "rocket", name: "Rocket", active: false },
+    { id: "star", name: "Star", active: false },
+  ];
+  const restored = v.render();
+  assert.ok(texts(restored).includes("🚀"), "the stored emoji shows again");
+  assert.ok(showsIcon(restored), "the stored icon shows again");
+  assert.deepEqual(io.marks, marks);
+  assert.equal(io.colors.rocket, "ansi4");
+  assert.equal(io.colors.star, "ansi2");
+  assert.equal(io.colors.fresh, freshColor);
+});
+
+test("render balances automatic colors on the visible spaces only, absent stored colors aside", () => {
+  setup({});
+  io.colors = { v1: "ansi6", v2: "ansi3", gone1: "ansi4", gone2: "ansi4" };
+  const list = [
+    { id: "v1", name: "One", active: true },
+    { id: "v2", name: "Two", active: false },
+    { id: "fresh", name: "Fresh", active: false },
+  ];
+  stageHost(() => list);
+  freshView().render();
+  // Visible uses: ansi6 and ansi3 once each, so the least-used visible tone is ansi4:
+  // the absent ansi4 entries stay stored but do not weigh on the balance.
+  assert.equal(io.colors.fresh, "ansi4");
+  assert.equal(io.colors.gone1, "ansi4");
+  assert.equal(io.colors.gone2, "ansi4");
+  assert.equal(io.colors.v1, "ansi6");
+  assert.equal(io.colors.v2, "ansi3");
 });

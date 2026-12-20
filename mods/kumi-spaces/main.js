@@ -16,7 +16,7 @@ import { clean, paneLabel, SESSION_TITLES } from "./pane-label.js";
 // kumi: where each agent works (jj bookmark or git branch, workspace or worktree), under its name.
 import { lookWhere, AGENT_WHERE } from "./agent-where.js";
 // kumi: a space's chosen marker (shared space.marks), apart from its name (space-mark.js).
-import { SPACE_MARKS_KEY, markOf, normalizeMarks } from "./space-mark.js";
+import { SPACE_MARKS_KEY, markOf } from "./space-mark.js";
 // kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
 import { agentPid, lookProcKids, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
@@ -1629,21 +1629,18 @@ export default class Spaces extends View {
     if (this.quiet && this.left && !shared(MENU_OPEN)) this.quiet = false;
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
-    const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
+    // kumi: spaces() can be partial (at startup, a machine away): a space absent from this
+    // draw is not deleted, so its stored color stays, and the palette balances only the
+    // spaces in front of us (absent entries do not weigh). A marker is the same: no
+    // cleanup here, readers normalize per entry (markOf).
+    const stored = /** @type {Record<string, string>} */ (shared("space.colors") ?? {});
+    const assigned = /** @type {Record<string, string>} */ ({});
     for (const p of sp) {
-      if (kept[p.id] || p.name === "~") continue;
-      const uses = (/** @type {string} */ c) => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
-      changed = true;
+      if (stored[p.id] || assigned[p.id] || p.name === "~") continue;
+      const uses = (/** @type {string} */ c) => sp.filter((q) => (assigned[q.id] ?? stored[q.id]) === c).length;
+      assigned[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
     }
-    if (changed) setShared("space.colors", kept);
-    // kumi: a marker whose space is gone is pruned like its color above; a stored value that
-    // normalizes to fewer entries is rewritten clean (readers normalize either way).
-    const marks = normalizeMarks(shared(SPACE_MARKS_KEY));
-    const keptMarks = Object.fromEntries(Object.entries(marks).filter(([id]) => ids.has(id)));
-    if (Object.keys(keptMarks).length !== Object.keys(marks).length) setShared(SPACE_MARKS_KEY, keptMarks);
+    if (Object.keys(assigned).length) setShared("space.colors", { ...stored, ...assigned });
     const list = this.grouped(t, collapsed);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
