@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { glassOpacity, parseGlassOpacity, showGlassOpacity, withGlassOpacity } from "../mods/kumi-side/glass-opacity.js";
+import { glassCatppuccin, glassOpacity, parseGlassOpacity, showGlassOpacity, withGlassOpacity } from "../mods/kumi-side/glass-opacity.js";
 
 test("Glass opacity stays visible only on Linux for base and canonical Glass themes", () => {
-  const themes = [{ theme: "kumi-glass-light" }, { theme: "kumi-glass-dark" }];
+  const themes = ["dark", "catppuccin", "light"].map(mode => ({ theme: `kumi-glass-${mode}` }));
   const visible = (current, linux = true) => showGlassOpacity({ linux, current }, themes);
   for (const { theme } of themes) {
     const variants = Array.from({ length: 101 }, (_, opacity) => `${theme}-${opacity}`);
@@ -30,6 +30,25 @@ test("Manual input accepts whole percentages, not empty or malformed values", ()
   }
   for (const input of ["", " ", "-1", "101", "1.5", "1e2", "0x10", "50%", "../50"]) {
     assert.equal(parseGlassOpacity(input), null);
+  }
+});
+
+test("Glass Catppuccin keeps Mocha's palette, with Glass Dark alphas and an opaque popup", () => {
+  const mocha = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/themes/catppuccin-mocha.json", import.meta.url)));
+  const dark = JSON.parse(readFileSync(new URL("../themes/kumi-glass-dark.json", import.meta.url)));
+  const colors = glassCatppuccin(Object.freeze(mocha.colors));
+  const overlays = {};
+  for (const role of ["surface", "raised", "hover", "selected", "border", "input"]) {
+    overlays[role] = mocha.foreground + dark.colors[role].slice(7);
+  }
+  assert.deepEqual(colors, {
+    ...mocha.colors, ...overlays, background: "#1e1e2ec2", chrome: "#181825a6", canvas: "#00000000",
+  });
+  assert.equal(colors.popover, "#1e1e2e");
+  for (const [percent, alpha] of [[0, "00"], [50, "80"], [100, "ff"]]) {
+    assert.deepEqual(withGlassOpacity({ ...mocha, colors }, percent), {
+      ...mocha, colors: { ...colors, background: "#1e1e2e" + alpha, chrome: "#181825" + alpha },
+    });
   }
 });
 

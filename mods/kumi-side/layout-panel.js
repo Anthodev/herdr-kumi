@@ -2,7 +2,7 @@
 // settings"). It picks the theme (Dark, Catppuccin with one of its 14 accents, Light; Glass, made
 // for macOS), whether the theme follows the system's appearance, the density, the kanji and the
 // layout's other options. It writes settings.json (`appearance`, `layouts.<layout>.<option>`)
-// and, for Catppuccin, themes/kumi-catppuccin.json (Catppuccin Mocha with the chosen accent),
+// and generates the Catppuccin palettes and custom Glass opacities under themes/,
 // then runs app.theme, which records the choice in the layout's root `theme`. Its Updates section
 // shows kumi-tabs' updater (shared `kumi.update`) and sets its mode (shared `kumi.updates`).
 import { div, Background } from "gpui-kit";
@@ -10,7 +10,7 @@ import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, closeOverlay, layout, layoutOptions, layouts, notify, openOverlay, props, readTextFile, run, settings, setShared, shared, themes, updates, window, writeTextFile } from "herdr";
 import { heading, kanji, kanjiOn, label, monoFont, paint, segment, sizes, toggle, veil } from "./eva.js";
 import { PANEL_SETTINGS_KEY, panelEntries } from "./panel-settings.js";
-import { glassOpacity, parseGlassOpacity, showGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
+import { glassBase, glassCatppuccin, glassOpacity, parseGlassOpacity, showGlassOpacity, withGlassOpacity } from "./glass-opacity.js";
 import { icon } from "./menus.js";
 import { actionButtons, statusView } from "./update-dialog.js";
 import { UPDATE_MODE_KEY, UPDATE_STATUS_KEY, effectiveMode, modeNote, readUpdate } from "./update-state.js";
@@ -26,6 +26,9 @@ export const MOCHA = Object.freeze({
 
 const CATPPUCCIN = "kumi-catppuccin";
 const CATPPUCCIN_BASE = "catppuccin-mocha";
+const GLASS_DARK = "kumi-glass-dark";
+const GLASS_CATPPUCCIN = "kumi-glass-catppuccin";
+const GLASS_LIGHT = "kumi-glass-light";
 const HOME_LAYOUT = "herdr-kumi";
 const GLASS_LAYOUT = "herdr-kumi-glass";
 const GLASS_OPACITY = "kumi.glassOpacity";
@@ -40,8 +43,9 @@ const THEMES = [
   { name: "Light", jp: "明", theme: "kumi-light", dark: false, glass: false },
 ];
 const GLASS = [
-  { name: "Dark", jp: "夜", theme: "kumi-glass-dark", dark: true, glass: true },
-  { name: "Light", jp: "昼", theme: "kumi-glass-light", dark: false, glass: true },
+  { name: "Dark", jp: "夜", theme: GLASS_DARK, dark: true, glass: true },
+  { name: "Catppuccin", jp: "猫", theme: GLASS_CATPPUCCIN, dark: true, glass: true },
+  { name: "Light", jp: "昼", theme: GLASS_LIGHT, dark: false, glass: true },
 ];
 
 // The layout options the panel sets, with short labels for its segmented controls.
@@ -73,12 +77,17 @@ const declaredOptions = list => {
 };
 
 const settingsPath = () => `${appHome()}/settings.json`;
-const isCatppuccin = name => name === CATPPUCCIN || name === CATPPUCCIN_BASE;
+const themeSource = name => name === CATPPUCCIN || name === GLASS_CATPPUCCIN ? CATPPUCCIN_BASE : name;
+
+function matchesTheme(entry, name) {
+  if (entry.glass) return glassBase(name) === entry.theme;
+  return entry.theme === name || (entry.theme === CATPPUCCIN && name === CATPPUCCIN_BASE);
+}
 
 /** The chosen Catppuccin accent (shared `kumi.accent`), lavender by default. */
 export function currentAccent() {
   const name = shared("kumi.accent");
-  return typeof name === "string" && name in MOCHA ? name : "lavender";
+  return typeof name === "string" && typeof MOCHA[name] === "string" ? name : "lavender";
 }
 
 /** A JSON object from text; null when it isn't one (a file being written, a hand edit gone wrong). */
@@ -102,55 +111,45 @@ async function editJson(path, mutate) {
   }
 }
 
-/** themes/kumi-catppuccin.json: Catppuccin Mocha with `accent`. */
-async function writeCatppuccin(accent) {
-  const base = await readTextFile(`${appHome()}/${INSTALL}/themes/${CATPPUCCIN_BASE}.json`);
-  if (!base) return;
-  const data = parseObject(base);
-  if (!data) return;
-  data.colors = { ...data.colors, accent: MOCHA[accent] ?? MOCHA.lavender };
-  const path = `${appHome()}/themes/${CATPPUCCIN}.json`;
-  const text = `${JSON.stringify(data, null, 2)}\n`;
-  const old = await readTextFile(path);
-  if (old !== text) await writeTextFile(path, text, old);
+// Draw the cards from the same sources as the files, never a previously generated accent.
+function paletteColors(base, colors, opacity) {
+  if (base === GLASS_CATPPUCCIN) colors = glassCatppuccin(colors);
+  if (themeSource(base) === CATPPUCCIN_BASE) colors = { ...colors, accent: MOCHA[currentAccent()] };
+  return opacity === null ? colors : withGlassOpacity({ colors }, opacity).colors;
 }
 
-function glassThemeName(base, opacity) {
-  return opacity === null ? base : `${base}-${opacity}`;
+/** @returns {Record<string, Color>} */
+function themeColors(entry, opacity) {
+  const colors = themes().find(x => x.name === themeSource(entry.theme))?.colors;
+  if (!colors) return {};
+  return paletteColors(entry.theme, colors, entry.glass ? opacity : null);
 }
 
-async function prepareGlassTheme(entry, opacity) {
-  const name = glassThemeName(entry.theme, opacity);
-  if (opacity === null) return name;
-  const base = parseObject(await readTextFile(`${appHome()}/${INSTALL}/themes/${entry.theme}.json`));
-  if (!base?.colors?.background || !base.colors.chrome) return null;
+async function prepareTheme(base, opacity) {
+  const source = themeSource(base);
+  if (source === base && opacity === null) return base;
+  const data = parseObject(await readTextFile(`${appHome()}/${INSTALL}/themes/${source}.json`));
+  if (!data?.colors?.background || !data.colors.chrome || !data.colors.foreground) return null;
+  data.colors = paletteColors(base, data.colors, opacity);
+  const name = opacity === null ? base : `${base}-${opacity}`;
   const path = `${appHome()}/themes/${name}.json`;
-  const text = `${JSON.stringify(withGlassOpacity(base, opacity), null, 2)}\n`;
+  const text = `${JSON.stringify(data, null, 2)}\n`;
   const old = await readTextFile(path);
   if (old !== text) await writeTextFile(path, text, old);
   return name;
 }
 
-async function prepareGlassThemes(opacity) {
-  const names = await Promise.all(GLASS.map(entry => prepareGlassTheme(entry, opacity)));
+// app.theme sets only one half. A Light or opacity click keeps the existing night palette.
+async function prepareGlassThemes(opacity, entry = null) {
+  const st = settings();
+  const night = entry?.dark ? entry.theme : glassBase(String(st.theme_dark ?? st.theme ?? ""));
+  const pair = [night === GLASS_CATPPUCCIN ? GLASS_CATPPUCCIN : GLASS_DARK, GLASS_LIGHT];
+  const names = await Promise.all(pair.map(base => prepareTheme(base, opacity)));
   return names.every(Boolean) ? names : null;
 }
 
-function applyGlassThemes(names) {
-  // app.theme sets only the light or dark half; keep both in sync with automatic appearance.
+function applyThemes(names) {
   for (const name of names) run("app.theme", { name });
-}
-
-/**
- * A theme's colors by name, for its card. Catppuccin falls back to the Mocha file and the accent.
- * @returns {Record<string, Color>}
- */
-function themeColors(name) {
-  const all = themes();
-  const found = all.find(x => x.name === name);
-  if (found) return /** @type {Record<string, Color>} */ (found.colors);
-  const base = all.find(x => x.name === CATPPUCCIN_BASE)?.colors ?? {};
-  return /** @type {Record<string, Color>} */ ({ ...base, accent: MOCHA[currentAccent()] });
 }
 
 /** The Kumi layout to switch to for `entry`, when the active one is its other variant; else null. */
@@ -231,13 +230,11 @@ export class LayoutPanel {
       return;
     }
     cx.spawn(async cx => {
-      const useLinuxGlass = entry.glass && window()?.platform === "linux";
-      const names = useLinuxGlass ? await prepareGlassThemes(glassOpacity(shared(GLASS_OPACITY))) : null;
-      if (useLinuxGlass && !names) return;
-      if (entry.theme === CATPPUCCIN) await writeCatppuccin(currentAccent());
+      const opacity = window()?.platform === "linux" ? glassOpacity(shared(GLASS_OPACITY)) : null;
+      const names = entry.glass ? await prepareGlassThemes(opacity, entry) : [await prepareTheme(entry.theme, null)];
+      if (!names?.[0]) return;
       if (target !== null) run("layout.switch", { name: target });
-      if (names) applyGlassThemes(names);
-      else run("app.theme", { name: entry.theme });
+      applyThemes(names);
       if (typeof this.appearance === "string") await this.setAppearance(entry.dark ? "dark" : "light");
       cx.notify();
     });
@@ -268,7 +265,7 @@ export class LayoutPanel {
       if (shared("layout") === GLASS_LAYOUT) {
         const names = await prepareGlassThemes(opacity);
         if (!names) return;
-        applyGlassThemes(names);
+        applyThemes(names);
       }
       if (opacity !== null) setShared(GLASS_OPACITY_CUSTOM, opacity);
       setShared(GLASS_OPACITY, opacity);
@@ -276,9 +273,9 @@ export class LayoutPanel {
     });
   }
 
-  accent(name, cx) {
+  accent(entry, name, cx) {
     setShared("kumi.accent", name);
-    this.pick(THEMES[1], cx);
+    this.pick(entry, cx);
   }
 
   async setAppearance(value) {
@@ -331,29 +328,28 @@ export class LayoutPanel {
 
   card(v, entry) {
     const { t, s } = v;
-    const name = entry.glass ? glassThemeName(entry.theme, v.opacity) : entry.theme;
-    const on = v.current === name || v.current === entry.theme || (entry.theme === CATPPUCCIN && v.current === CATPPUCCIN_BASE);
+    const on = matchesTheme(entry, v.current);
     let tag = "";
-    if (v.follow && (name === v.day || entry.theme === v.day)) tag = "DAY";
-    if (v.follow && (name === v.night || entry.theme === v.night)) tag = "NIGHT";
+    if (v.follow && matchesTheme(entry, v.day)) tag = "DAY";
+    if (v.follow && matchesTheme(entry, v.night)) tag = "NIGHT";
     return v_flex().id(`theme-${entry.theme}`).flex_1().min_w(0).gap(5).p(4).pb(6).relative()
       .border(1).border_color(on ? t.accent : t.border).bg(t.chrome)
       .cursor_pointer().hover(st => st.border_color(on ? t.accent : t.raised))
       .on_click((_e, cx) => this.pick(entry, cx))
-      .child(swatch(themeColors(entry.theme), s, entry.glass))
+      .child(swatch(themeColors(entry, v.opacity), s, entry.glass))
       .child(h_flex().gap(5).px(2).items_center().child(label(entry.name, on ? t.foreground : t.muted, s.label))
         .when(kanjiOn(), el => el.child(kanji(entry.jp, t.dim, s.label))))
       .when(Boolean(tag), el => el.child(div().absolute().top(8).right(8).px(3).py(1).bg(t.accent)
         .font_family(monoFont()).text_size(8).font_semibold().text_color(t.accent_foreground).child(tag)));
   }
 
-  accentRow(v) {
+  accentRow(v, entry) {
     const { t, s } = v;
     const accent = currentAccent();
     const swatches = h_flex().flex_none().gap(3).w_full().children(Object.entries(MOCHA).map(([name, c]) =>
       div().id(`accent-${name}`).flex_1().h(16).bg(/** @type {Color} */ (c)).border(1)
         .border_color(name === accent ? t.foreground : veil(t.foreground, "00"))
-        .tooltip(name).cursor_pointer().on_click((_e, cx) => this.accent(name, cx))));
+        .tooltip(name).cursor_pointer().on_click((_e, cx) => this.accent(entry, name, cx))));
     return v_flex().flex_none().gap(4)
       .child(this.row(v, "Accent", "強調", label(accent, t.dim, s.label)))
       .child(swatches);
@@ -362,13 +358,11 @@ export class LayoutPanel {
   // Glass is made for macOS's window blur but open everywhere: elsewhere the blur, if any, comes
   // from the system or compositor.
   glassRow(v) {
-    const { t, s } = v;
-    const note = div().flex_1().min_w(0).text_size(s.mono - 1).text_color(t.dim)
-      .child(v.mac ? "Desktop shows through, blurred" : "Blur depends on your compositor");
+    const note = v.mac ? "Desktop shows through, blurred" : "Blur depends on your compositor";
     return v_flex().flex_none().gap(4)
-      .child(this.row(v, "Glass", "硝子", null))
-      .child(h_flex().flex_none().gap(6).items_center()
-        .children(GLASS.map(entry => this.card(v, entry))).child(note))
+      .child(this.row(v, "Glass", "硝子", null).id("layout-glass").tooltip(note))
+      .child(h_flex().flex_none().gap(6).children(GLASS.map(entry => this.card(v, entry))))
+      .when(matchesTheme(GLASS[1], v.current), el => el.child(this.accentRow(v, GLASS[1])))
       .when(showGlassOpacity(v, GLASS), el => el.child(this.glassOpacityRow(v)));
   }
 
@@ -398,7 +392,7 @@ export class LayoutPanel {
       .child(this.row(v, "Theme", "配色", null))
       .child(h_flex().flex_none().gap(6).children(THEMES.map(entry => this.card(v, entry))))
       // kumi: a theme's own settings show only while it is chosen.
-      .when(isCatppuccin(v.current), el => el.child(this.accentRow(v)))
+      .when(matchesTheme(THEMES[1], v.current), el => el.child(this.accentRow(v, THEMES[1])))
       .child(this.glassRow(v))
       .child(h_flex().id("layout-follow").flex_none().w_full().cursor_pointer().tooltip("Light by day, your dark theme by night")
         .on_click((_e, cx) => this.follow(cx)).child(div().flex_1().child(this.row(v, "Follow system", "自動", followRight))));

@@ -1,6 +1,10 @@
+export function glassBase(name) {
+  return name.replace(/-(?:100|[1-9]?\d)$/, "");
+}
+
 export function showGlassOpacity({ linux, current }, glassThemes) {
   if (!linux) return false;
-  const base = current.replace(/-(?:100|[1-9]?\d)$/, "");
+  const base = glassBase(current);
   return glassThemes.some(entry => entry.theme === base);
 }
 
@@ -12,6 +16,25 @@ export function glassOpacity(value) {
 export function parseGlassOpacity(text) {
   const value = text.trim();
   return /^\d{1,3}$/.test(value) ? glassOpacity(Number(value)) : null;
+}
+
+/** Glass Dark's alphas over Mocha, tinted with its text instead of white.
+ * @param {Record<string, string>} colors
+ */
+export function glassCatppuccin(colors) {
+  const tint = colors.foreground;
+  return {
+    ...colors,
+    background: colors.background + "c2",
+    chrome: colors.chrome + "a6",
+    canvas: "#00000000",
+    surface: tint + "12",
+    raised: tint + "24",
+    hover: tint + "0d",
+    selected: tint + "1a",
+    border: tint + "17",
+    input: tint + "2e",
+  };
 }
 
 /** @param {{ colors: Record<string, string> }} theme */

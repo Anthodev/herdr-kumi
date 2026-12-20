@@ -22,9 +22,9 @@ the window, with quotas and machine stats on the bottom edge.
   and terminal-font numbers. Dark uses a zinc background (`#09090b`), a
   `#1f1f23` selection and a `#d5b465` amber accent. The focused pane row gets
   a 2 px accent rail. Light and Catppuccin Mocha use the same structure;
-  Glass Dark and Light use translucent colors, made for macOS's window blur. Compact density
-  shrinks the 46 px top bars to 30 px and the status bar and pane headers to
-  22 px.
+  Glass Dark, Glass Catppuccin and Glass Light use translucent colors, made for
+  macOS's window blur. Compact density shrinks the 46 px top bars to 30 px and
+  the status bar and pane headers to 22 px.
 
 ## How it behaves
 
@@ -125,9 +125,14 @@ their `LICENSE` beside them) by `node scripts/vendor-lucide.mjs` from a pinned
 `lucide-static`, and they arrive with the `kumi-side` mod — `./link.sh` no longer links
 `icons/`; a panel's chosen icon is stored as `mods/kumi-side/icons/lucide/<name>.svg`, and
 a choice saved at the old `kumi/icons/lucide/<name>.svg` place is moved there automatically.
-The Layout panel writes settings and generates the Catppuccin theme
-from the chosen accent. The Glass variant is generated from the source
-layout. Upstream mods and their versions are listed in
+The Layout panel writes settings and generates both Catppuccin palettes from
+the same Mocha accent (14 choices, lavender by default). Both rows list Dark,
+Catppuccin and Light in that order. With **Follow system**, Glass Light pairs
+with Glass Dark by default or with Glass Catppuccin if selected.
+The panel generates `themes/kumi-glass-catppuccin.json` on demand from the bundled
+`themes/catppuccin-mocha.json`. It reuses the existing accent key and the Glass
+layout generated from the source layout. No extra theme is required.
+Upstream mods and their versions are listed in
 [Requirements](README.md#requirements).
 
 The spaces mod runs `git` for repository details and `hc` for remote state.
@@ -257,8 +262,10 @@ real `apply.sh` against a temporary Herdr home.
   outside `checking()`; otherwise the layout can redraw in a loop.
 - Theme and Glass changes use theme files and the generated Glass layout,
   not layout-option patches for colors or window blur. On Linux, the Layout panel
-  keeps the chosen Glass opacity in shared state and generates light and dark
-  variants without changing the shipped themes. The generated Glass layout also
+  keeps the chosen Glass opacity in shared state and generates custom variants
+  for all three palettes without changing the shipped themes. For Glass Catppuccin,
+  the file is `themes/kumi-glass-catppuccin-<N>.json`, where `N` is the opacity
+  percentage. The generated Glass layout also
   sets `terminal_opacity` 0: terminal cells paint no background, so the pane
   frame's `background` surface — the alpha the Glass themes and the custom
   opacity set — is what shows in the central panel. Change

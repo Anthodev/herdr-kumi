@@ -45,7 +45,7 @@ Screenshots use fictional projects and simulated agent activity. Click a screens
 
 ### Glass
 
-Glass Dark and Glass Light use translucent surfaces. They are made for macOS's window blur but work on every system; elsewhere, the blur depends on the compositor. These full-interface previews come from the [web prototype](prototypes/eva-ui/index.html), with simulated window blur and fictional data. They are not native macOS captures.
+Glass Dark, Glass Catppuccin and Glass Light use translucent surfaces. They are made for macOS's window blur but work on every system; elsewhere, the blur depends on the compositor. These full-interface previews come from the [web prototype](prototypes/eva-ui/index.html), with simulated window blur and fictional data. They are not native macOS captures.
 
 | Glass Dark | Glass Light |
 | --- | --- |
@@ -155,7 +155,8 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 
 | Setting | Choices |
 | --- | --- |
-| Theme | Dark (default), Light, or Catppuccin Mocha with any of its 14 accents (lavender by default). Glass Dark and Glass Light, made for macOS. |
+| Theme | Both the standard and Glass rows offer Dark (default), Catppuccin Mocha and Light, in that order. Both Catppuccin variants share one accent choice (14 accents, lavender by default). |
+| Follow system | In the Glass row, use Glass Light by day and Glass Dark by night, or choose Glass Catppuccin as the dark theme. |
 | Glass opacity (Linux) | Default or Custom (0–100%). Type a percentage and press Enter or click Custom. Changes the Glass background and sidebar, not the text or the compositor’s blur. |
 | Density | Normal (default) or Compact |
 | Layout options | Kanji, Pane gaps, Sidebar button, Sidebar icon order, Space marks, and Sub-agents |
@@ -163,7 +164,7 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 | Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), and their order |
 | Updates | Notify (default; Off while Herdr's own updates are off), Auto or Off, beside the status and the **Check now**, **Update**, **Notes** and **Undo** buttons (see [Updates](#updates)) |
 
-The panel writes to Herdr App’s `settings.json`. Changing the Catppuccin accent generates an untracked `themes/kumi-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity likewise generates theme variants in the Herdr App config without modifying the originals.
+The panel writes to Herdr App’s `settings.json`. It uses your accent to generate the untracked `themes/kumi-catppuccin.json` or `themes/kumi-glass-catppuccin.json` on demand from the bundled [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity on Linux generates a separate file in the Herdr App config (for example, `themes/kumi-glass-catppuccin-65.json` at 65%) without modifying the originals.
 
 ## Updates
 

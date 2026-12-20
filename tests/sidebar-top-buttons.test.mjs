@@ -32,9 +32,10 @@ const pathStub = `
 `;
 const gpuiKit = moduleUrl(`
   export class View {}
-  export const Background = {};
+  export const Background = { linear_gradient: (...args) => args };
   export const PathBuilder = { fill: () => path };
   export const div = () => makeNode("div");
+  globalThis.window = { paint_path: div };
   export const svg = (src) => makeNode("svg", src);
   export const image = (src) => makeNode("image", src);
   ${pathStub}
@@ -42,8 +43,10 @@ const gpuiKit = moduleUrl(`
 `);
 const gpuiBase = moduleUrl(`
   export class HoverCard {}
-  export class Input {}
-  export class InputState {}
+  export const Input = { new: state => makeNode("input", state) };
+  export const InputState = {
+    new: ({ value }) => ({ value: () => value, set_value: v => { value = v; }, on() {} }),
+  };
   export class Scrollbar {}
   export class TextView {}
   export class VirtualListScrollHandle {}
@@ -193,5 +196,165 @@ test("Glass Light adds list backing only with gaps, but always matches the statu
         }
       }
     }
+  }
+});
+
+const { LayoutPanel } = await import("../mods/kumi-side/layout-panel.js");
+const mocha = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/themes/catppuccin-mocha.json", import.meta.url)));
+const nodes = node => [node, ...(node.kids ?? []).flatMap(nodes)];
+const GLASS_CAT = "kumi-glass-catppuccin";
+
+async function layoutPanel({ platform = "linux", appearance = "light", opacity = null } = {}) {
+  const values = { layout: "herdr-kumi", "kumi.glassOpacity": opacity };
+  const layouts = {
+    "herdr-kumi": { dark: "kumi-dark", light: "kumi-light" },
+    "herdr-kumi-glass": { dark: "kumi-glass-dark", light: "kumi-glass-light" },
+  };
+  const files = { "/app/settings.json": JSON.stringify({ appearance }) };
+  const palettes = ["kumi-dark", "kumi-light", "catppuccin-mocha", "kumi-glass-dark", "kumi-glass-light"];
+  for (const name of palettes) {
+    files[`/app/mods/kumi-tabs/install/themes/${name}.json`] =
+      readFileSync(new URL(`../mods/kumi-tabs/install/themes/${name}.json`, import.meta.url), "utf8");
+  }
+  const commands = [];
+  const palette = name => JSON.parse(files[`/app/themes/${name}.json`] ?? files[`/app/mods/kumi-tabs/install/themes/${name}.json`]);
+  Object.assign(io, {
+    options: {}, appHome: () => "/app", window: () => ({ platform }), updates: () => ({ app: {} }),
+    layout: () => ({}), layouts: () => Object.keys(layouts),
+    shared: key => values[key], setShared: (key, value) => { values[key] = value; },
+    readTextFile: async path => files[path] ?? null,
+    writeTextFile: async (path, text, old) => {
+      assert.equal(old, files[path] ?? null);
+      files[path] = text;
+    },
+    themes: () => palettes.map(name => ({ name, colors: palette(name).colors })),
+    settings: () => {
+      const pair = layouts[values.layout];
+      const dark = (JSON.parse(files["/app/settings.json"]).appearance ?? "dark") === "dark";
+      return { dark, theme: dark ? pair.dark : pair.light, theme_dark: pair.dark, theme_light: pair.light };
+    },
+    run: (command, { name }) => {
+      commands.push(name);
+      if (command === "layout.switch") values.layout = name;
+      if (command === "app.theme") layouts[values.layout][name.includes("light") ? "light" : "dark"] = name;
+    },
+  });
+  let task;
+  const cx = { spawn: fn => { task = fn(cx); }, notify() {} };
+  const panel = new LayoutPanel(cx);
+  await task;
+  const render = () => nodes(panel.render(t));
+  const get = id => render().find(node => node.props?.id === id);
+  const click = async id => {
+    commands.length = 0;
+    const node = get(id);
+    assert.ok(node, id);
+    node.props.on_click({}, cx);
+    await task;
+    return [...commands];
+  };
+  return { render, get, click, palette, values, files, layouts, palettes };
+}
+
+test("both palette rows have three equal cards and preview the current Mocha accent before generation", async () => {
+  const { render, get, values, files, palettes } = await layoutPanel();
+  const rows = render().filter(n => n.kids?.some(k => k.props?.id?.startsWith("theme-")));
+  const ids = ["dark", "catppuccin", "light"];
+  assert.deepEqual(rows.map(row => row.kids.map(k => k.props.id)), [
+    ids.map(id => "theme-kumi-" + id), ids.map(id => "theme-kumi-glass-" + id),
+  ]);
+  assert.ok(rows.every(row => row.kids.every(card => card.calls.includes("flex_1") && card.props.min_w === 0)));
+  const backgrounds = id => nodes(get("theme-" + id)).map(n => n.props?.bg);
+  assert.ok(backgrounds(GLASS_CAT).includes("#1e1e2ec2"));
+  assert.ok(backgrounds(GLASS_CAT).includes("#181825a6"));
+  assert.ok(backgrounds(GLASS_CAT).includes(mocha.colors.accent));
+  assert.ok(render().some(n => n.props?.tooltip === "Blur depends on your compositor"));
+  assert.equal(get("accent-lavender"), undefined);
+  for (const name of ["kumi-catppuccin", GLASS_CAT]) {
+    files[`/app/themes/${name}.json`] = JSON.stringify({ colors: { accent: "#000000" } });
+    palettes.push(name);
+  }
+  values["kumi.accent"] = "peach";
+  for (const name of ["kumi-catppuccin", GLASS_CAT]) {
+    assert.ok(backgrounds(name).includes("#fab387"));
+    assert.ok(!backgrounds(name).includes("#000000"));
+  }
+});
+
+test("Catppuccin clicks share one accent but apply it only to the selected layout", async () => {
+  const { click, render, get, palette, values } = await layoutPanel();
+  const checkAccent = glass => {
+    const tree = render();
+    const ids = tree.map(n => n.props?.id ?? "");
+    assert.equal(tree.filter(n => n === "ACCENT").length, 1);
+    assert.equal(ids.filter(id => id.startsWith("accent-")).length, 14);
+    assert.equal(ids.indexOf("accent-lavender") > ids.indexOf("theme-kumi-glass-light"), glass);
+  };
+  assert.deepEqual(await click("theme-" + GLASS_CAT), ["herdr-kumi-glass", GLASS_CAT, "kumi-glass-light"]);
+  checkAccent(true);
+  assert.equal(get("theme-" + GLASS_CAT).props.border_color, t.accent);
+  assert.ok(get("glass-opacity-custom"));
+  assert.equal(palette(GLASS_CAT).colors.accent, "#b4befe");
+  assert.deepEqual(palette(GLASS_CAT).ansi, mocha.ansi);
+  assert.equal(palette(GLASS_CAT).colors.chrome, "#181825a6");
+  assert.deepEqual(await click("accent-green"), [GLASS_CAT, "kumi-glass-light"]);
+  assert.equal(values["kumi.accent"], "green");
+  assert.equal(palette(GLASS_CAT).colors.accent, "#a6e3a1");
+  assert.deepEqual(await click("theme-kumi-catppuccin"), ["herdr-kumi", "kumi-catppuccin"]);
+  checkAccent(false);
+  assert.equal(palette("kumi-catppuccin").colors.accent, "#a6e3a1");
+  assert.equal(get("glass-opacity-custom"), undefined);
+  assert.deepEqual(await click("accent-rosewater"), ["kumi-catppuccin"]);
+  assert.deepEqual(palette("kumi-catppuccin"), { ...mocha, colors: { ...mocha.colors, accent: "#f5e0dc" } });
+  await click("theme-" + GLASS_CAT);
+  assert.equal(palette(GLASS_CAT).colors.accent, "#f5e0dc");
+});
+
+test("Light, opacity and Follow system preserve exactly one Glass night, even with a suffix", async () => {
+  const { click, render, get, palette, values } = await layoutPanel({ opacity: 57 });
+  for (const night of [GLASS_CAT, "kumi-glass-dark"]) {
+    const pair = suffix => [night + suffix, "kumi-glass-light" + suffix];
+    values["kumi.glassOpacity"] = 57;
+    const switching = values.layout !== "herdr-kumi-glass";
+    const expected = switching ? ["herdr-kumi-glass", ...pair("-57")] : pair("-57");
+    assert.deepEqual(await click("theme-" + night), expected);
+    assert.equal(io.settings().theme, night + "-57");
+    if (night === GLASS_CAT) {
+      assert.deepEqual(await click("accent-red"), pair("-57"));
+      assert.equal(palette(night + "-57").colors.accent, "#f38ba8");
+    }
+    assert.deepEqual(await click("theme-kumi-glass-light"), pair("-57"));
+    assert.equal(io.settings().theme, "kumi-glass-light-57");
+    assert.equal(get("accent-red"), undefined);
+    values["kumi.glassOpacity"] = null;
+    assert.equal(get("theme-kumi-glass-light").props.border_color, t.accent);
+    render().find(n => n.kind === "input").arg.set_value("0");
+    assert.deepEqual(await click("glass-opacity-custom"), pair("-0"));
+    assert.equal(values["kumi.glassOpacity"], 0);
+    for (const name of pair("-0")) assert.ok(palette(name).colors.chrome.endsWith("00"));
+    await click("layout-follow");
+    assert.equal(io.settings().theme, night + "-0");
+    assert.ok(nodes(get("theme-" + night)).includes("NIGHT"));
+    assert.ok(nodes(get("theme-kumi-glass-light")).includes("DAY"));
+    const cards = render().filter(n => n.props?.id?.startsWith("theme-"));
+    assert.deepEqual(cards.filter(card => nodes(card).includes("NIGHT")).map(card => card.props.id), ["theme-" + night]);
+    assert.deepEqual(await click("glass-opacity-default"), pair(""));
+    await click("layout-follow");
+  }
+});
+
+test("macOS and Windows generate Glass Catppuccin at default opacity and respect Follow system", async () => {
+  for (const platform of ["macos", "windows"]) {
+    const { click, get, palette, files, render } = await layoutPanel({ platform, appearance: null, opacity: 0 });
+    assert.deepEqual(await click("theme-" + GLASS_CAT), ["herdr-kumi-glass", GLASS_CAT, "kumi-glass-light"]);
+    assert.equal(palette(GLASS_CAT).colors.background, "#1e1e2ec2");
+    assert.equal(get("glass-opacity-custom"), undefined);
+    assert.ok(get("accent-lavender"));
+    assert.ok(nodes(get("theme-" + GLASS_CAT)).includes("NIGHT"));
+    const note = platform === "macos" ? "Desktop shows through, blurred" : "Blur depends on your compositor";
+    assert.ok(render().some(n => n.props?.tooltip === note));
+    assert.deepEqual(await click("accent-sky"), [GLASS_CAT, "kumi-glass-light"]);
+    assert.equal(palette(GLASS_CAT).colors.accent, "#89dceb");
+    assert.equal(JSON.parse(files["/app/settings.json"]).appearance, null);
   }
 });
