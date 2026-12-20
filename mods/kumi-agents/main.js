@@ -1,10 +1,10 @@
 // From Herdr Roundup's roundup-agents 0.12.0; see licenses/.
 // kumi: fit the block to its rows and use the session title from Spaces.
-// Props: block (default agents), max (default 420 px).
+// Props: block (default agents), max (optional explicit height limit in layout px).
 
 import { View, div, image, svg, Background } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, settings, checking } from "herdr";
 // kumi: the EVA look (eva.js): sizes after the `density` option, labels, kanji, state codes.
 import { code, hatch, heading, label, monoFont, paint, rail, sizes, stateColor, treeCell, veil, withSidebarBackdrop } from "./eva.js";
 import { openSubagent } from "./subagent-open.js";
@@ -104,6 +104,7 @@ function title(tab, l) {
   const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
 }
+const manualKey = () => `kumi.agentsManual.${shared("layout")}`;
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
@@ -220,19 +221,54 @@ export default class Agents extends View {
     return v.effective?.get(a.address) ?? a.status;
   }
 
-  // kumi: the block as high as what it draws (at most `max`). After the paint, and only
-  // when the node isn't that high already: a resize redraws the layout.
+  // kumi: native drags commit to the layout on release. Only compare declared
+  // sizes: zoom and a squeezed window can change the painted height independently.
+  /** @param {string} key @param {number} now */
+  canFit(key, now) {
+    const sameLayout = this.heightKey === key;
+    const sent = sameLayout && this.sentFit;
+    if (sent && now === sent.from && !shared(key)) return Date.now() >= sent.retryAt;
+
+    const dragged = sameLayout && now !== this.confirmedPx && now !== sent?.px;
+    this.heightKey = key;
+    this.confirmedPx = now;
+    this.sentFit = null;
+    if (shared(key)) return false;
+    if (dragged) setShared(key, true);
+    return !dragged;
+  }
+
   /** @param {number} want @param {any} cx */
   fit(want, cx) {
+    if (checking()) return;
     const id = props()?.block ?? "agents";
-    const px = Math.round(Math.min(props()?.max ?? 420, want));
+    const key = manualKey();
     const now = find(layout(), id)?.size?.px;
-    if (checking() || now === undefined || Math.abs(now - px) < 1 || this.fitting === px) return;
-    this.fitting = px;
+    this.pendingFit = null;
+    if (now === undefined || !this.canFit(key, now)) return;
+
+    const spaces = Number(shared("kumi.spacesHeight"));
+    const zoom = Number(settings()?.zoom) || 1;
+    const measured = spaces > 0 && this.height > 0;
+    const cap = measured ? Math.floor((spaces + this.height) * 0.4 / zoom) : 420;
+    const px = Math.max(36, Math.min(Math.round(want), cap, props()?.max ?? Infinity));
+    if (now === px) return;
+    const request = { id, px };
+    this.pendingFit = request;
     cx.spawn(async (/** @type {any} */ cx) => {
       await cx.sleep(0);
-      run("layout.resize", { id, px });
-      this.fitting = null;
+      if (this.pendingFit !== request || manualKey() !== key || shared(key)) return;
+      if (find(layout(), id)?.size?.px !== now) return;
+      // run() queues the command; layout() can still expose the previous size.
+      // Wake once on timeout, then let later renders retry without a redraw loop.
+      const retry = this.sentFit?.px === px;
+      const wait = 500;
+      const sent = { from: now, px, retryAt: Date.now() + wait };
+      this.sentFit = sent;
+      run("layout.resize", request);
+      if (retry) return;
+      await cx.sleep(wait);
+      if (this.sentFit === sent) cx.notify();
     });
   }
 
@@ -241,6 +277,14 @@ export default class Agents extends View {
     const s = sizes();
     const on = sortOf().id;
     return v_flex().w_full().p(4).bg(t.popover).text_size(s.text)
+      .child(h_flex().id("ag-auto").h(s.row + 2).px(8).items_center().text_color(t.foreground)
+        .hover((el) => el.bg(t.hover))
+        .on_click(() => {
+          setShared(manualKey(), false);
+          closeOverlay(props().overlay);
+        })
+        .child("Automatic height").child(div().flex_1())
+        .when(!shared(manualKey()), (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).text_color(t.accent))))
       .child(h_flex().px(8).pt(4).pb(6).child(heading(t, "Sort agents", "並替", t.muted)))
       .children(SORTS.map((x) => h_flex()
         .id(`sort-${x.id}`).h(s.row + 2).px(8).gap(9).items_center().text_color(t.foreground)
@@ -604,6 +648,12 @@ export default class Agents extends View {
     const { t, collapsed } = v;
     const s = sizes();
     const root = v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(s.text)
+      .id("ag-root").on_size_change(({ height }, cx) => {
+        const px = Math.round(height);
+        if (px === this.height) return;
+        this.height = px;
+        cx.notify();
+      })
       .when(!collapsed, (el) => el.child(h_flex().pl(s.pad).pr(s.pad - 6).h(s.sec).flex_none().gap(6).items_center()
         .child(heading(t, "Agents", "代理"))
         .child(div().flex_1())
@@ -611,7 +661,7 @@ export default class Agents extends View {
         .child(div().id("ag-sort").size(s.row - 6).flex_none().flex().items_center().justify_center()
           .border(1).border_color(veil(t.raised, "00")).text_color(t.dim)
           .hover((h) => h.border_color(t.raised).text_color(t.foreground))
-          .on_click(() => openOverlay({ mod: "kumi-agents", kind: "popup", width: 210, height: 2 * (s.row + 2) + s.sec + 14, props: { sortMenu: true } }))
+          .on_click(() => openOverlay({ mod: "kumi-agents", kind: "popup", width: 210, height: 3 * (s.row + 2) + s.sec + 14, props: { sortMenu: true } }))
           .tooltip(`Sort agents: ${sort.label}`)
           .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(s.mono)))))
       .when(list.length === 0 && !collapsed, (el) => el.child(div().h(s.row).px(s.pad).flex().items_center()

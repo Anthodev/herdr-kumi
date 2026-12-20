@@ -420,16 +420,15 @@
                   "content": {
                     "mod": "kumi-agents",
                     "props": {
-                      "block": "agents",
-                      "max": 420
+                      "block": "agents"
                     }
                   },
                   "size": {
                     "px": 80
-                  }
+                  },
+                  "min": 36
                 }
-              ],
-              "resizable": false
+              ]
             }
           ]
         },

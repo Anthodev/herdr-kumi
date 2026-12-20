@@ -202,6 +202,119 @@ test("Glass Light adds list backing only with gaps, but always matches the statu
 const { LayoutPanel } = await import("../mods/kumi-side/layout-panel.js");
 const mocha = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/themes/catppuccin-mocha.json", import.meta.url)));
 const nodes = node => [node, ...(node.kids ?? []).flatMap(nodes)];
+
+test("Agents fits 40% of both lists, preserves native drags and resets from a separate menu", async () => {
+  const { default: Spaces } = await import("../mods/kumi-spaces/main.js");
+  const { default: Agents } = await import("../mods/kumi-agents/main.js");
+  const spaces = new Spaces();
+  spaces.grouped = () => [];
+  const state = new Map([["layout", "herdr-kumi"]]);
+  const size = { px: 225 }; // previously saved by the old auto fit
+  const writes = [], tasks = [];
+  const cx = { notify() {}, spawn: fn => tasks.push(fn), sleep: async () => {} };
+  Object.assign(io, {
+    shared: key => state.get(key), setShared: (key, value) => state.set(key, value),
+    options: {}, settings: () => ({ zoom: 1.5 }), theme: () => t, spaces: () => [],
+    props: () => ({}), layout: () => ({ id: "sidebar", size: { px: 268 }, children: [{ id: "agents", size }] }),
+    run: (command, args) => { assert.equal(command, "layout.resize"); writes.push(args.px); size.px = args.px; },
+    closeOverlay() {},
+  });
+  let agents = new Agents();
+  const measure = (a, b) => {
+    spaces.render().props.on_size_change({ height: a }, cx);
+    agents.frame({ t, collapsed: false }, [], [], {}).props.on_size_change({ height: b }, cx);
+  };
+  const flush = async () => { for (const task of tasks.splice(0)) await task(cx); };
+  const fit = async want => { agents.fit(want, cx); await flush(); };
+  measure(1462.5, 337.5);
+  await fit(900);
+  assert.equal(size.px, 480, "no fixed 420 ceiling on tall windows");
+  measure(1080, 720);
+  await fit(117);
+  assert.equal(size.px, 117);
+  measure(450, 150); // squeezed: rendered height differs from declared px
+  await fit(500);
+  assert.equal(size.px, 160);
+  agents.fit(100, cx);
+  size.px = 63.5; // native drag commits before the pending resize
+  await flush();
+  await fit(600);
+  agents = new Agents();
+  measure(600, 95.25);
+  await fit(50);
+  assert.deepEqual(writes, [480, 117, 160]);
+  const menu = nodes(new Agents().sortMenu(t));
+  for (const sort of ["priority", "grouped"]) {
+    menu.find(n => n.props?.id === "sort-" + sort).props.on_click();
+    assert.equal(state.get("agents.sort"), sort);
+    await fit(300);
+    assert.equal(size.px, 63.5);
+  }
+  menu.find(n => n.kids?.includes("Automatic height")).props.on_click();
+  await fit(150);
+  assert.equal(size.px, 150);
+  size.px = 110;
+  await fit(250);
+  assert.equal(size.px, 110);
+});
+
+test("Agents distinguishes delayed acknowledgements, drags and unacknowledged resizes", async (t) => {
+  const { default: Agents } = await import("../mods/kumi-agents/main.js");
+  const state = new Map([["layout", "herdr-kumi"]]);
+  const size = { px: 80 };
+  const writes = [], tasks = [];
+  const cx = { notify() {}, spawn: fn => tasks.push(fn), sleep: async () => {} };
+  const { run, layout, shared, setShared } = io;
+  t.after(() => Object.assign(io, { run, layout, shared, setShared }));
+  Object.assign(io, {
+    run: (_, args) => writes.push(args.px),
+    layout: () => ({ id: "agents", size }),
+    shared: key => state.get(key),
+    setShared: (key, value) => state.set(key, value),
+  });
+  let time = 0;
+  t.mock.method(Date, "now", () => time);
+  const agents = new Agents();
+  const flush = async () => { for (const task of tasks.splice(0)) await task(cx); };
+  const fit = async want => { agents.fit(want, cx); await flush(); };
+
+  await fit(152);
+  await fit(152);
+  await fit(180);
+  assert.deepEqual(writes, [152], "wait for the old size to change");
+  assert.notEqual(state.get("kumi.agentsManual.herdr-kumi"), true);
+  size.px = 152;
+  await fit(180);
+  assert.deepEqual(writes, [152, 180]);
+  size.px = 93;
+  await fit(220);
+  assert.equal(state.get("kumi.agentsManual.herdr-kumi"), true, "third size is a drag before acknowledgement");
+  assert.deepEqual(writes, [152, 180]);
+
+  state.set("kumi.agentsManual.herdr-kumi", false);
+  await fit(200);
+  time += 2000;
+  await fit(200);
+  assert.deepEqual(writes, [152, 180, 200, 200], "retry a refused resize");
+  time += 2000;
+  agents.fit(210, cx);
+  size.px = 60;
+  await flush();
+  await fit(210);
+  assert.deepEqual(writes, [152, 180, 200, 200], "a drag wins against a queued retry");
+  assert.equal(state.get("kumi.agentsManual.herdr-kumi"), true);
+});
+
+test("both sidebar layouts allow dragging while keeping the Agents header accessible", () => {
+  for (const name of ["herdr-kumi", "herdr-kumi-glass"]) {
+    const layout = JSON.parse(readFileSync(new URL("../layouts/" + name + ".json", import.meta.url)));
+    const find = node => node.id === "sidebar-lists" ? node : node.children?.map(find).find(Boolean);
+    const lists = find(layout);
+    assert.notEqual(lists.resizable, false);
+    assert.ok(lists.children[1].min >= 33);
+    assert.equal(lists.children[1].content.props.max, undefined);
+  }
+});
 const GLASS_CAT = "kumi-glass-catppuccin";
 
 async function layoutPanel({ platform = "linux", appearance = "light", opacity = null } = {}) {

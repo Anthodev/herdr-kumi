@@ -1651,6 +1651,11 @@ export default class Spaces extends View {
     }
     // kumi: EVA head: SPACES and its kanji in the accent, the count, a square +.
     const root = v_flex().size_full().min_h(0).bg(t.chrome).text_size(s.text)
+      // kumi: publish window pixels; Agents adds its own height before removing zoom.
+      .id("spaces-root").on_size_change(({ height }) => {
+        const px = Math.round(height);
+        if (!checking() && shared("kumi.spacesHeight") !== px) setShared("kumi.spacesHeight", px);
+      })
       .child(h_flex().h(s.sec).flex_none().pl(s.pad).pr(s.pad - 6).gap(6).items_center()
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(heading(t, "Spaces", "作業空間")).child(div().flex_1())

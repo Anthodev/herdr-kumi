@@ -10,7 +10,9 @@ the window, with quotas and machine stats on the bottom edge.
 
 - **Left — sidebar.** Starts at 268 px wide. The 46 px header holds the layout
   name, settings and fold controls. Spaces take the free height. The agent
-  list grows upward with its rows up to 420 px, above a 28 px footer.
+  list grows upward with its rows to 40% of the combined Spaces and Agents
+  height, above a 28 px footer. Drag its top edge to keep a fixed height.
+  Choose **Automatic height** in the Agents sort menu to fit the rows again.
 - **Right — work area.** A 46 px tab bar sits above the active tab. Each pane
   has a 32 px header with its work title and, for supported agents, a context
   meter. A 368 px panel on the right is hidden by default; it can show files,
@@ -101,7 +103,7 @@ active tab. Below it, `status-row` draws the meters, not the collectors.
 | Role | Blocks and mods |
 | --- | --- |
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
-| Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows (`block: "agents", max: 420`). Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
+| Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows in automatic mode. Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
 | Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button statically. |
 | Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` completes the row. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
@@ -347,8 +349,9 @@ real `apply.sh` against a temporary Herdr home.
   context without changing the order. A space with multiple panes puts the
   single selection on the pane in front, with a fallback to the space when
   that pane is hidden.
-- Four agent states render distinctly. The list grows upward and stops at
-  420 px. Clicking an agent focuses its pane; unfolding sub-agents preserves
+- Four agent states render distinctly. The list stops at 40% in automatic mode.
+  A dragged height survives changes to the agent list until **Automatic height**
+  is selected. Clicking an agent focuses its pane; unfolding sub-agents preserves
   the hierarchy.
 - The panel buttons show the expected views. The meters show details on
   hover. Theme and density changes keep sidebar, tab bar, headers and status
