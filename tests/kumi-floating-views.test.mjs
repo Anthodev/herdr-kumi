@@ -27,8 +27,9 @@ const modules = {
   herdr: stub(`
     export const state = {}, props = () => state.props, theme = () => state.theme;
     export const checking = () => true, settings = () => ({}), layoutOptions = settings;
-    export let closeOverlay, exec, focused, home, notify, openOverlay, panes, readTextFile, run,
+    export let closeOverlay, exec, focused, home, notify, openOverlay, panes, readTextFile, writeTextFile, run,
       setShared, shared, spaces, watchFolder, window;
+    export const agents = () => [], terminals = () => [];
   `),
 };
 const hooks = registerHooks({

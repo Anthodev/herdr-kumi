@@ -4,15 +4,17 @@
 import { View } from "gpui-kit";
 import { ScrollHandle, v_flex } from "gpui-base";
 import {
-  checking, closeOverlay, focused, home, notify, panes, props, run, setShared, shared, spaces, theme, watchFolder,
+  agents, checking, closeOverlay, focused, home, notify, panes, props, run, setShared, shared, spaces, terminals, theme, watchFolder,
 } from "herdr";
 import { floatingBackground } from "./eva.js";
 import { parseTranscript } from "./subagent-transcript.js";
+import { PiStop } from "./pi-stop.js";
 import { dirnameOf, liveKid, loadTranscript } from "./resolve.js";
 import { renderEntries, renderHeader, renderMeta } from "./render.js";
 
 const TABS_KEY = "kumi-subagent.tabs";
 const POLL_MS = 1500;
+const KILL_ARM_MS = 4000;
 
 /** @param {string} address */
 function openTabPane(address) {
@@ -73,6 +75,9 @@ export default class SubagentView extends View {
     this.watchingDir = null;
     this.closed = false;
     this.tabRequested = false;
+    this.piStop = this.float && this.address.startsWith("pi:") ? new PiStop(this) : null;
+    this.killArmed = null;
+    this.killTimer = null;
 
     if (!this.float && this.address) {
       const own = panes().find((x) => x.mod === "kumi-subagent" && x.focused);
@@ -80,13 +85,17 @@ export default class SubagentView extends View {
     }
 
     if (checking()) return;
+    this.piStop?.sync(cx);
     this.refresh(cx);
     this.poll = cx.timer.every(POLL_MS, (cx) => this.tick(cx));
   }
 
   close() {
     this.closed = true;
+    this.piStop?.close();
+    this.parentTimer?.cancel?.();
     this.watchingDir = null;
+    this.disarmKill();
     this.poll?.cancel?.();
     this.scroll?.release?.();
   }
@@ -95,16 +104,147 @@ export default class SubagentView extends View {
     this.handle?.focus();
   }
 
-  focusParent() {
-    if (this.root) run("pane.focus", { terminal: this.root });
+  // A parked terminal still exists in terminals(), but has no pane to focus.
+  parentTarget() {
+    const root = this.root;
+    if (!root || root === this.address) return null;
+    const all = panes() ?? [];
+    let pane = all.find((p) => p.terminal === root);
+    if (!pane) {
+      const agent = (agents() ?? []).find((a) => a.address === root);
+      if (!agent?.pane) return null;
+      pane = all.find((p) => !p.terminal && p.pane === agent.pane && p.tab === agent.tab);
+    }
+    if (!pane?.pane || !pane.tab) return null;
+    for (const space of spaces() ?? []) {
+      const tab = space.tabs.find((t) => t.id === pane.tab);
+      if (space.id && tab) return { pane: pane.pane, tab, space };
+    }
+    return null;
+  }
+
+  /** @param {any} cx */
+  goParent(cx) {
+    this.disarmKill();
+    if (this.parentTimer || this.closed) return;
+    const warn = (cx) => {
+      notify({
+        title: "Cannot focus parent",
+        body: this.root ? `No focused parent pane for ${this.root}` : "This sub-agent has no parent agent",
+        level: "warning", timeout: 4500,
+      });
+      cx.notify();
+    };
+    const target = this.parentTarget();
+    if (!target) return warn(cx);
+    const { space, tab, pane } = target;
+    try {
+      if (!space.active) run("space.select", { id: space.id });
+      if (!tab.active) run("tab.select", { id: tab.id });
+      run("pane.focus", { pane });
+    } catch { return warn(cx); }
+
+    // run() returns null before the commands take effect.
+    let tries = 6;
+    const verify = (cx) => {
+      this.parentTimer = null;
+      if (this.closed) return;
+      const current = focused();
+      if (this.parentTarget()?.pane !== pane) return warn(cx);
+      if (current?.space === space.id && current.tab === tab.id && current.pane === pane) {
+        if (this.float) this.closeWindow();
+        return;
+      }
+      if (--tries === 0) return warn(cx);
+      this.parentTimer = cx.timer.after(100, verify);
+    };
+    this.parentTimer = cx.timer.after(100, verify);
+  }
+
+  /** Pi requires an active detached task. For core terminals, only their own
+   *  row proves liveness: the proc-kids snapshot doesn't include them.
+   *  @returns {{ address: string | null, reason: string }} */
+  killState() {
+    const addr = this.address;
+    if (!addr || addr === this.root) return { address: null, reason: "No sub-agent terminal to stop" };
+    if (addr.startsWith("pi:")) {
+      if (this.piStop?.available()) return { address: addr, reason: "" };
+      const reason = this.piStop?.pending ? "Waiting for Pi to confirm the stop" : "No active detached task with Pi stop enabled";
+      return { address: null, reason };
+    }
+    if (addr.startsWith("proc:") || addr.startsWith("file:")) {
+      return { address: null, reason: "No stop command for this sub-agent" };
+    }
+    const t = (terminals() ?? []).find((x) => x?.address === addr);
+    if (!t) {
+      const reason = this.status === "done" ? "Sub-agent already finished" : "Sub-agent terminal not found";
+      return { address: null, reason };
+    }
+    if (t.state !== "live") return { address: null, reason: "Sub-agent terminal is not live" };
+    if (typeof this.root !== "string" || !this.root || t.parent !== this.root) {
+      return { address: null, reason: "Cannot verify the sub-agent's parent" };
+    }
+    return { address: addr, reason: "" };
+  }
+
+  /** @returns {string | null} the address an armed confirmation belongs to, if it is this agent's */
+  killArmedFor() {
+    return this.killArmed && this.killArmed === this.address ? this.killArmed : null;
+  }
+
+  disarmKill() {
+    this.killArmed = null;
+    this.killTimer?.cancel?.();
+    this.killTimer = null;
+  }
+
+  /** @param {string} addr @param {any} cx */
+  armKill(addr, cx) {
+    this.killArmed = addr;
+    this.killTimer?.cancel?.();
+    this.killTimer = cx.timer.after(KILL_ARM_MS, (/** @type {any} */ cx) => {
+      if (this.killArmed === addr) {
+        this.killArmed = null;
+        this.killTimer = null;
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  /** Two explicit clicks stop the displayed sub-agent: the first only arms, keyed to its
+   *  address so a confirmation can never fire for a different agent. `run` acknowledges
+   *  nothing, so the toast says stopping, never stopped. @param {any} cx */
+  requestKill(cx) {
+    const state = this.killState();
+    if (!state.address) {
+      this.disarmKill();
+      notify({ title: "Cannot stop this sub-agent", body: state.reason, level: "warning", timeout: 4500 });
+      cx.notify();
+      return;
+    }
+    if (this.killArmed !== state.address) {
+      this.armKill(state.address, cx);
+      return;
+    }
+    this.disarmKill();
+    if (state.address.startsWith("pi:")) {
+      this.piStop.send(cx);
+      return;
+    }
+    run("terminal.kill", { terminal: state.address });
+    notify({ title: `Stopping ${this.name}`, body: state.address, level: "warning", timeout: 4000 });
+    cx.notify();
   }
 
   closeWindow() {
+    this.disarmKill();
     if (this.overlay) closeOverlay(this.overlay);
   }
 
   /** @param {any} cx */
   toggleThinking(cx) {
+    this.disarmKill();
     this.showThinking = !this.showThinking;
     cx.notify();
   }
@@ -141,6 +281,7 @@ export default class SubagentView extends View {
   /** Promote the floating window to a dedicated tab (or focus it if already open).
    *  @param {any} cx */
   toTab(cx) {
+    this.disarmKill();
     if (this.tabRequested) return;
     this.tabRequested = true;
     const existing = this.address ? openTabPane(this.address) : null;
@@ -222,11 +363,13 @@ export default class SubagentView extends View {
 
   /** @param {any} cx */
   tick(cx) {
+    this.piStop?.sync(cx);
     const changed = this.syncLive();
     if (this.status !== "done" || changed || !this.lastRaw) {
       this.refresh(cx);
       return;
     }
+    if (this.piStop?.pending) return;
     this.poll?.cancel?.();
     this.poll = null;
   }

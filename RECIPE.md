@@ -43,6 +43,31 @@ the window, with quotas and machine stats on the bottom edge.
   beside its session (one listing every 5 s). The **Sub-agents** option starts the trees open or
   folded; a click on an agent's chevron keeps the exception.
   A space's **+** opens a terminal or an installed agent in that space.
+- **Sub-agent actions.** **Parent** focuses the parent pane from a transcript tab or
+  floating window. Only the floating window has **Kill**. Click once to arm, then
+  again on the same child within four seconds. A crossed, dimmed button explains
+  why it cannot act on hover. Dedicated child terminals still open Herdr's native interactive
+  preview, which has no custom buttons. A process (`proc:`) or transcript
+  (`file:`) alone never grants control. No process signals or commands go to the parent.
+- **Pi stop.** See [Usage](README.md#usage) for installation. The local Pi TUI
+  extension (Pi 1.10.0,
+  `@tintinweb/pi-subagents` 0.27.0, RPC v2 with `list`, `owned-lifecycle`
+  and `stop-settles`) advertises only queued or running top-level tasks it saw
+  created in the background. Nested, workflow and foreground runs, older snapshots
+  and missing extensions stay read-only. A private per-session folder under
+  `~/.cache/herdr-roundup/context/pi/` holds one request at a time. Herdr replaces
+  the current challenge conditionally. Pi checks the session, exact `pi:` address,
+  run start time, snapshot and fresh manager list before asking `subagents:rpc:stop`.
+  Only a matching `settled: true` reply confirms success. A timeout does not imply
+  that the child stopped. The extension removes the mailbox on session shutdown.
+  **Default on in local Kumi terminals.** At Pi session startup, the extension
+  checks the layout with `herdr-app status` and finds `HC_TERMINAL_ID` in a local
+  space with `herdr-app ls`. Each command is read-only and has a one-second timeout.
+  Both Kumi layouts qualify; the launcher is immaterial, including a `pi` command
+  typed into a terminal already open in Herdr. No change to a shell profile or
+  launcher is needed. A missing terminal, a different layout or an unreachable app
+  leaves automatic stop disabled. `KUMI_PI_STOP=0` opts out; `KUMI_PI_STOP=1`
+  explicitly opts in without layout detection. Neither changes a session already running.
 - **Agents.** Group by space, then by state: **NEED** is a filled plate for
   blocked agents, **DONE** is colored text, **RUN** breathes while working,
   and **IDLE** is quiet text. Selecting a listed agent focuses its pane.

@@ -118,6 +118,16 @@ herdr-app do layout.switch '{"name":"herdr-kumi"}'
 
 Select a pane under its space, or pick an agent from the list below. Use the space’s **+** button to open a terminal or start an installed agent. The GitLab button never changes state: it shows GitLab's default icon (or your chosen one) and a plain `GitLab` tooltip.
 
+In a sub-agent transcript, **Parent** focuses the parent pane. In a floating window, click **Kill** twice within four seconds to stop the displayed child. A dimmed **Kill** with a cross has no action; hover for the reason. A dedicated child terminal keeps Herdr’s native interactive preview. Process and file rows (`proc:`, `file:`) are read-only.
+
+**Pi in-process tasks** — Install the optional Pi context extension from your installed Kumi mods:
+
+```sh
+sh "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/kumi-pane/integrations/agent-integrations.sh" install pi
+```
+
+With Pi 1.10.0 and `@tintinweb/pi-subagents` 0.27.0, **Kill** is available by default for active top-level background tasks in a new local Pi session under Kumi or Kumi Glass. This includes Pi started from a menu or typed into an existing Herdr terminal. Start Pi with `KUMI_PI_STOP=0` to opt out or `KUMI_PI_STOP=1` to opt in explicitly. Existing sessions, remote terminals and sessions under other layouts are not enabled automatically. See the [recipe](RECIPE.md#how-it-behaves) for the local control channel and confirmation rules.
+
 The Jujutsu panel is optional. To add it, install `herdr-jj` and add a block with ID `jj` and `content.mod` set to `herdr-jj` under the `panel-body` stack in your layout. The toolbar shows the Jujutsu button only when that block is present.
 
 ### Panels

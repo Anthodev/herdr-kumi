@@ -5,12 +5,9 @@ import { code, label, monoFont, rail, sizes, veil } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
 import { tildePath } from "./resolve.js";
 
-/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {(cx: any) => void} onClick @param {boolean} [active] */
-function actionChip(t, id, text, tip, onClick, active = false) {
+/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {import("gpui-kit").Color} fg @param {import("gpui-kit").Color} bd @param {import("gpui-kit").Color} bg @param {(cx: any) => void} onClick */
+function plateChip(t, id, text, tip, fg, bd, bg, onClick) {
   const s = sizes();
-  const fg = active ? t.accent : t.muted;
-  const bd = active ? t.accent : t.border;
-  const bg = active ? veil(t.accent, "1f") : t.surface;
   return h_flex().id(id).h(22).px(7).flex_none().items_center().gap(4)
     .bg(bg).border_1().border_color(bd).cursor_pointer()
     .font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(fg)
@@ -19,6 +16,53 @@ function actionChip(t, id, text, tip, onClick, active = false) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
     .child(text);
+}
+
+/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {(cx: any) => void} onClick @param {boolean} [active] */
+function actionChip(t, id, text, tip, onClick, active = false) {
+  const fg = active ? t.accent : t.muted;
+  const bd = active ? t.accent : t.border;
+  const bg = active ? veil(t.accent, "1f") : t.surface;
+  return plateChip(t, id, text, tip, fg, bd, bg, onClick);
+}
+
+/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {(cx: any) => void} onClick */
+function dangerChip(t, id, text, tip, onClick) {
+  return plateChip(t, id, text, tip, t.blocked, t.blocked, veil(t.blocked, "18"), onClick);
+}
+
+/** A chip for an action that does not apply right now: same plate, no pointer, no promise.
+ *  @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip */
+function dimChip(t, id, text, tip) {
+  const s = sizes();
+  return h_flex().id(id).h(22).px(7).flex_none().items_center().gap(4)
+    .bg(t.surface).border_1().border_color(t.border)
+    .font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(t.dim)
+    .tooltip(tip)
+    .child(text);
+}
+
+/** Parent always sits in the header: live when the parent can be shown, inert with the
+ *  reason when it cannot. @param {any} view @param {Record<string, import("gpui-kit").Color>} t */
+function parentButton(view, t) {
+  if (!view.parentTarget()) {
+    return dimChip(t, "sub-parent", "PARENT", view.root ? "No parent pane available" : "No parent agent");
+  }
+  return actionChip(t, "sub-parent", "PARENT", "Go to parent agent", (cx) => view.goParent(cx));
+}
+
+/** Only a supported target gets a click handler.
+ *  @param {any} view @param {Record<string, import("gpui-kit").Color>} t */
+function killButton(view, t) {
+  const state = view.killState();
+  if (!state.address) {
+    return dimChip(t, "sub-kill", "KILL", state.reason)
+      .child(svg("mods/workspace-chrome/x.svg").size(12));
+  }
+  const armed = view.killArmedFor() === state.address;
+  const tip = armed ? `Click again to stop ${view.name}` : "Stop this sub-agent";
+  if (armed) return dangerChip(t, "sub-kill", "KILL?", tip, (cx) => view.requestKill(cx));
+  return actionChip(t, "sub-kill", "KILL", tip, (cx) => view.requestKill(cx));
 }
 
 /** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} icon @param {string} tip @param {(cx: any) => void} onClick */
@@ -55,9 +99,8 @@ export function renderHeader(view, t) {
     .when(thinkCount > 0, (el) => el.child(
       actionChip(t, "sub-think", `THINK ${thinkCount}`, "Toggle thinking blocks", (cx) => view.toggleThinking(cx), view.showThinking),
     ))
-    .when(!view.float && Boolean(view.root), (el) => el.child(
-      actionChip(t, "sub-parent", "PARENT", "Focus parent terminal", () => view.focusParent()),
-    ))
+    .when(view.float || Boolean(view.root), (el) => el.child(parentButton(view, t)))
+    .when(view.float, (el) => el.child(killButton(view, t)))
     .when(view.float, (el) => el.child(
       actionChip(t, "sub-tab", "TAB", "Open in a dedicated tab", (cx) => view.toTab(cx)),
     ))
@@ -170,8 +213,8 @@ export function renderEmpty(view, t) {
     .on_mouse_down("left", (_e, cx) => { view.focusSelf(); cx.stop_propagation(); })
     .child(div().text_size(s.text).font_semibold().text_color(t.muted).child(headline))
     .child(div().text_size(s.text - 1).text_color(t.dim).child(detail))
-    .when(Boolean(view.root), (el) => el.child(
-      div().pt(6).child(actionChip(t, "sub-empty-parent", "FOCUS PARENT TERMINAL", "Jump to parent terminal", () => view.focusParent(), true)),
+    .when(Boolean(view.parentTarget()), (el) => el.child(
+      div().pt(6).child(actionChip(t, "sub-empty-parent", "FOCUS PARENT TERMINAL", "Jump to parent terminal", (cx) => view.goParent(cx), true)),
     ));
 }
 
