@@ -4,10 +4,20 @@ All notable changes to this layout. A release's notes are its section below, tak
 commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
+
+### Changed
+
+- chore(release): bump version to 2.2.1
+
+## [2.2.1] - 2026-12-21
+
 ### Fixes
-- fix(spaces): detect OMP sessions from open transcripts
-- fix(subagents): detect pi-jar workers on macOS and Windows
-- fix(spaces): detect OMP sessions on macOS
+
+- fix(spaces): detect OMP sessions from open transcripts ([`ae7fb5bd7575`](https://github.com/Anthodev/herdr-kumi/commit/ae7fb5bd7575c441c80165f85f3f5b19b2bf5635474286f55ce0c46af6761b9f))
+- fix(subagents): detect pi-jar workers on macOS and Windows ([`b0ea2da77e09`](https://github.com/Anthodev/herdr-kumi/commit/b0ea2da77e09bfc57bfc66be7ada731aa8c60724f5e4d6e869cf3a745eca07d5))
+- fix(spaces): detect OMP sessions on macOS ([`ddb9940031a5`](https://github.com/Anthodev/herdr-kumi/commit/ddb9940031a589d2ae5dcc6a8c5952b2a6d5ac4060c5d96300433813ef376e46))
+
+**Full changelog**: [v2.2.0...v2.2.1](https://github.com/Anthodev/herdr-kumi/compare/v2.2.0...v2.2.1)
 
 ## [2.2.0] - 2026-12-20
 
