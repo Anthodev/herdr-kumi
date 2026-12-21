@@ -211,12 +211,27 @@ async function codexTitle(file, id, h) {
 }
 
 // kumi: omp names a working folder's sessions folder after its path from the home folder
-// (`-dev-api`, `-` for the home folder itself), or its whole path outside it (`-tmp`).
+// (`-dev-api`, `-` for the home folder itself), or, outside it, pi's way (`--private-tmp--`).
 /** @param {string} cwd */
 function ompSlug(cwd) {
   const h = home().replace(/\/+$/, "");
-  const rel = cwd === h || cwd.startsWith(`${h}/`) ? cwd.slice(h.length + 1) : cwd.replace(/^[/\\]/, "");
-  return `-${rel.replace(/[/\\:]/g, "-")}`;
+  if (cwd === h || cwd.startsWith(`${h}/`)) return `-${cwd.slice(h.length + 1).replace(/[/\\:]/g, "-")}`;
+  return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
+// kumi: `ps -o etime=` (`[[dd-]hh:]mm:ss`, GNU and BSD alike; `etimes` is GNU's only) in seconds.
+/** @param {string} text */
+function etimeSeconds(text) {
+  const m = String(text ?? "").trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
+  if (!m) return null;
+  return ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4]);
+}
+
+// kumi: the `YYYY-MM-DDTHH-MM-SS` stamp pi-like tools open a transcript name with, as digits.
+/** @param {string} path */
+function nameStamp(path) {
+  const m = basename(path).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/);
+  return m ? m.slice(1).join("") : "";
 }
 
 // pi-like, from its folder: the id of the newest transcript in `<agent dir>/sessions/<slug>/`
@@ -229,10 +244,51 @@ async function newestPiLike(tool, fg, h) {
   if (!front || !fg.cwd || !fg.pid) return null;
   const slug = tool === "omp" ? ompSlug(fg.cwd) : `--${fg.cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
   const dir = `${h[tool]}/sessions/${slug}`;
-  const script = 'up=$(ps -o etimes= -p "$2" | tr -d " ") && [ -n "$up" ] && start=$(( $(date +%s) - up )) && ' +
-    'find "$1" -maxdepth 1 -name "*.jsonl" -type f -newermt "@$start" -printf "%T@ %f\\n" 2>/dev/null | sort -rn | head -1';
-  const r = await exec("sh", ["-c", script, "sh", dir, String(fg.pid)]).catch(() => null);
-  return r?.stdout.match(UUID)?.[0] ?? null;
+  // kumi: probe the exact capabilities the GNU pipeline needs — GNU find's `-newermt`/`-printf`
+  // and GNU ps's `etimes` on this pid — never `stat`, which says nothing about find. A plain
+  // command whose exit code is read: a pipeline's last stage would mask a find failure.
+  const probe = await exec("sh", ["-c",
+    'find / -maxdepth 0 -newermt "@0" -printf "" >/dev/null 2>&1 && ps -o etimes= -p "$1" >/dev/null 2>&1',
+    "sh", String(fg.pid)]).catch(() => null);
+  if (probe?.code === 0) {
+    // The original GNU pipeline unchanged: the threshold comes from the shell's own
+    // `date +%s` right after its `ps`, and sort/head keep a single line in flight
+    // (thousands of transcripts are not shipped to JS on Linux).
+    const script = 'up=$(ps -o etimes= -p "$2" | tr -d " ") && [ -n "$up" ] && start=$(( $(date +%s) - up )) && ' +
+      'find "$1" -maxdepth 1 -name "*.jsonl" -type f -newermt "@$start" -printf "%T@ %f\\n" 2>/dev/null | sort -rn | head -1';
+    const r = await exec("sh", ["-c", script, "sh", dir, String(fg.pid)]).catch(() => null);
+    return r?.stdout.match(UUID)?.[0] ?? null;
+  }
+  // BSD or mixed tools: `ps` and the wall time are captured in the same shell,
+  // `date +%s` immediately after `ps` and before the traversal, so a delayed
+  // delivery of this exec's result cannot move the threshold — no JS clock here.
+  // BSD stat's `%F` is its floating-point output for timespec fields (`%.9F`: nanoseconds,
+  // FreeBSD/macOS), probed on stat itself so a GNU stat beside a BSD find still works.
+  const bsdScript = 'age=$(ps -o etime= -p "$2") || exit 1; now=$(date +%s); printf "%s\\n%s\\n" "$age" "$now"; ' +
+    'if stat -f "%.9Fm %N" / >/dev/null 2>&1; then find "$1" -maxdepth 1 -name "*.jsonl" -type f -exec stat -f "%.9Fm %N" {} + 2>/dev/null; ' +
+    'elif stat -f "%m" / >/dev/null 2>&1; then find "$1" -maxdepth 1 -name "*.jsonl" -type f -exec stat -f "%m %N" {} + 2>/dev/null; ' +
+    'elif stat -c "%Y %n" / >/dev/null 2>&1; then find "$1" -maxdepth 1 -name "*.jsonl" -type f -exec stat -c "%Y %n" {} + 2>/dev/null; fi';
+  const r = await exec("sh", ["-c", bsdScript, "sh", dir, String(fg.pid)]).catch(() => null);
+  const [age, captured, ...lines] = (r?.stdout ?? "").split("\n");
+  const up = etimeSeconds(age);
+  const now = /^\d+$/.test((captured ?? "").trim()) ? Number(captured) : null;
+  if (up === null || now === null) return null;
+  // Both shell readings are whole seconds: the earliest possible start is now-up-1,
+  // so a transcript from the process's first second still counts.
+  const start = now - up - 1;
+  let newest = null;
+  for (const line of lines) {
+    const m = line.match(/^(\d+(?:\.\d+)?) (.+)$/);
+    if (!m || Number(m[1]) < start) continue;
+    const cand = { at: Number(m[1]), stamp: nameStamp(m[2]), path: m[2] };
+    // Newest mtime wins; an exact tie goes to the later name stamp (pi/omp name
+    // transcripts by their second), then to the greatest path — never to find's order.
+    if (!newest || cand.at > newest.at ||
+      (cand.at === newest.at && (cand.stamp > newest.stamp ||
+        (cand.stamp === newest.stamp && cand.path > newest.path)))) newest = cand;
+  }
+  if (!newest) return null;
+  return basename(newest.path).match(UUID)?.[0] ?? null;
 }
 
 // The id of the session a local agent terminal runs, or null. `alone`: no other agent of this

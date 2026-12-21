@@ -4,6 +4,8 @@ All notable changes to this layout. A release's notes are its section below, tak
 commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
+### Fixes
+- fix(spaces): detect OMP sessions on macOS
 
 ## [2.2.0] - 2026-12-20
 
