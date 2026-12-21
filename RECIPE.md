@@ -38,8 +38,14 @@ the window, with quotas and machine stats on the bottom edge.
   space row carries the highlight. Expand an agent's sub-agents as a tree:
   the terminals it started with `hc run`, and those without a terminal, where a click opens
   its live conversation in a floating `kumi-subagent` window (with an action to open it in a
-  dedicated tab, which keeps a button to focus the parent pane): on Linux the copies of its own program a pi agent
-  runs as child processes (read from `/proc` every 5 s, no process started), pi's in-process
+  dedicated tab, which keeps a button to focus the parent pane). These include pi's child
+  processes, checked every 5 s when Herdr reports the local foreground PID. Linux and WSL
+  read `/proc` directly. macOS uses one `ps` snapshot and, when opening a pi-jar transcript,
+  `lsof` to match the working directory and process age against sessions in `$TMPDIR` and
+  `/tmp`. Ambiguous matches stay unread. Native Windows uses Windows PowerShell 5.1 and
+  CIM, without Git Bash or WSL, and requires pi-jar's explicit `--session-dir` to distinguish
+  a worker from other Node processes. Process rows have no terminal to stop.
+  The tree also includes pi's in-process
   sub-agents (reported by `pi-context.js` from `pi.events` into its terminal cache file), and
   Claude Code's and omp's, which run inside their parent and are read from the transcripts
   beside its session (one listing every 5 s). The **Sub-agents** option starts the trees open or

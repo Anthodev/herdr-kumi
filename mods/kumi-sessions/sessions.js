@@ -1,8 +1,8 @@
 // Past agent sessions on disk: where Claude Code, Codex, omo, omp and pi keep them, a cached index,
 // full-text search, the preview, which ones are running now, and bringing one back.
-import { agents, appHome, exec, hc, home, notify, readTextFile, run, terminals } from "herdr";
+import { agents, appHome, exec, hc, home, notify, readTextFile, run, settings, terminals, window } from "herdr";
 import * as fs from "fs/promises";
-import { agentPid } from "./proc-kids.js";
+import { agentPid, processLook } from "./proc-kids.js";
 
 const expand = (p) => (p === "~" || p.startsWith("~/") ? home() + p.slice(1) : p);
 const dirname = (p) => p.replace(/\/[^/]*$/, "") || "/";
@@ -533,6 +533,8 @@ async function ompSession(h, pid) {
 // id; the terminal's foreground process gives the pid. A session started with a resume
 // command is known from its arguments.
 export async function live() {
+  const platform = window()?.platform;
+  const look = processLook(platform, platform === "windows" && settings()?.wsl, exec);
   const h = await homes();
   const byAddress = Object.fromEntries(terminals().map((t) => [t.address, t]));
   const out = {};
@@ -549,7 +551,7 @@ export async function live() {
     const tool = harnessOf(a);
     // kumi: a launcher shell may be in front (`fish -ic 'command claude; exec fish -i'`): the
     // files below are keyed by the agent's own pid.
-    const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile) : null;
+    const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile, look) : null;
     if (pid && tool === "claude") {
       id = (await readJson(`${h.claude}/sessions/${pid}.json`))?.sessionId ?? id;
     } else if (pid && tool === "omo") {

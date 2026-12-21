@@ -8,7 +8,9 @@ const herdr = moduleUrl(`
   export const io = {};
   ${"agents checking exec hc home machines panes readTextFile setShared shared spaces terminals".split(" ")
     .map((name) => `export const ${name} = (...args) => io.${name}(...args);`).join("\n")}
-  export let layout, layoutOptions, openOverlay, props, run, settings, theme, watchFolder, window;
+  export let layout, layoutOptions, openOverlay, props, run, theme, watchFolder;
+  export const window = () => ({ platform: io.platform });
+  export const settings = () => ({ wsl: io.wsl });
 `);
 const modules = {
   herdr,
@@ -62,6 +64,7 @@ function fixture(t, addresses = ["t2"], previous = [...otherRows, ...addresses.m
   };
   const sharedRows = () => state.get(KIDS);
   Object.assign(io, {
+    platform: 'linux', wsl: null,
     agents: () => addresses.map(piAgent),
     checking: () => false,
     lookSessions: async () => ({}),
@@ -97,6 +100,78 @@ function fixture(t, addresses = ["t2"], previous = [...otherRows, ...addresses.m
     },
   };
 }
+
+test("native Windows does not scan for a parent when Herdr supplies no PID", async (t) => {
+  const f = fixture(t, ["a"], []);
+  io.platform = "windows";
+  io.terminals = () => [{ address: "a", foreground: {} }];
+  f.mount();
+  await setImmediate();
+  assert.ok(!f.commands.some(({ cmd }) => cmd === "powershell.exe"));
+  assert.deepEqual(f.sharedRows(), []);
+});
+
+test("native Windows shares a single scan across Pi parents and polls, with hc for missing foreground PID", async (t) => {
+  const f = fixture(t, ["a", "b"], []);
+  io.platform = "windows";
+  io.terminals = () => [{ address: "a", foreground: {} }, { address: "b", foreground: { pid: 43 } }];
+  io.hc = async () => ({ ...ok, stdout: '{"foreground":{"pid":42}}' });
+  let calls = 0;
+  io.exec = async cmd => {
+    if (cmd === "hc") return io.hc();
+    if (cmd !== "powershell.exe") throw new Error("no shell");
+    calls++;
+    const rows = [42, 43, 44].map(pid => ({
+      name: "node.exe", pid, ppid: pid === 44 ? 42 : 1, ticks: 2, born: pid,
+      line: pid === 44 ? "node cli.js --session-dir C:/tmp/pi-jar-fork-01 --prompt private" : null,
+    }));
+    return { ...ok, stdout: JSON.stringify(rows) };
+  };
+  f.mount();
+  await setImmediate();
+  assert.equal(calls, 1);
+  assert.deepEqual(f.sharedRows().map(k => [k.address, k.root, k.tool]), [["proc:44", "a", "pi"]]);
+  assert.doesNotMatch(JSON.stringify(f.sharedRows()), /private/);
+  assert.ok(f.reads.includes(piPath("a")));
+  await f.tick();
+  assert.equal(calls, 2);
+});
+
+test("a lost ps reply cannot freeze the main poll or overwrite the next generation", async (t) => {
+  const f = fixture(t, ["a"], []);
+  io.platform = "macos";
+  const first = Promise.withResolvers();
+  let calls = 0;
+  io.exec = async cmd => {
+    if (cmd !== "ps") return ok;
+    if (++calls === 1) return first.promise;
+    return { ...ok, stdout: "42 1 0:00.01 pi\n44 42 0:00.07 pi" };
+  };
+  const old = Promise.withResolvers();
+  let titles = 0;
+  io.lookSessions = async memo => {
+    if (++titles === 1) {
+      await old.promise;
+      memo.a = { key: "late" };
+      return { a: "late" };
+    }
+    memo.a = { key: "new" };
+    return { a: "new" };
+  };
+  const view = f.mount();
+  await setImmediate();
+  for (let i = 0; i < 15; i++) await f.tick();
+  assert.ok(calls <= 16);
+  assert.deepEqual(f.sharedRows().map(k => k.pid), [44]);
+  assert.equal(view.sessionMemo.a.key, "new");
+  first.resolve({ ...ok, stdout: "42 1 0:00.01 pi\n43 42 0:00.03 pi" });
+  old.resolve();
+  await setImmediate();
+  assert.deepEqual(f.sharedRows().map(k => k.pid), [44]);
+  assert.ok(view.procMemo[44] && !view.procMemo[43]);
+  assert.equal(view.sessionMemo.a.key, "new");
+  assert.deepEqual(view.titles, { a: "new" });
+});
 
 test("a valid empty Pi file clears a resumed stale row even when titles and the process scan hang", async (t) => {
   const f = fixture(t);

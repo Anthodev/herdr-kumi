@@ -18,7 +18,7 @@ import { lookWhere, AGENT_WHERE } from "./agent-where.js";
 // kumi: a space's chosen marker (shared space.marks), apart from its name (space-mark.js).
 import { SPACE_MARKS_KEY, markOf } from "./space-mark.js";
 // kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
-import { agentPid, lookProcKids, PROC_KIDS } from "./proc-kids.js";
+import { agentPid, lookProcKids, processLook, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { openSubagent } from "./subagent-open.js";
@@ -74,24 +74,25 @@ const INSIDE = new Set(["claude", "claude-code", "omp"]);
 // The pid is the agent's own (agentPid), not its launcher shell's; the foreground comes from
 // terminals(), else `hc get`.
 /** @param {(a: import("herdr").AgentInfo) => boolean} keep */
-async function localAgents(keep) {
+async function localAgents(keep, look) {
   const byAddress = new Map((terminals() ?? []).map((k) => [k.address, k]));
-  const found = await Promise.all(agents().filter((a) => !a.address.includes("/") && keep(a)).map((a) => localAgent(a, byAddress.get(a.address))));
+  const found = await Promise.all(agents().filter((a) => !a.address.includes("/") && keep(a)).map((a) => localAgent(a, byAddress.get(a.address), { look })));
   return found.filter(Boolean);
 }
 /** @param {import("herdr").AgentInfo} a @param {ReturnType<typeof terminals>[number]} [k] */
-async function localAgent(a, k, { read = readTextFile, runHc = hc } = {}) {
-  const fg = k?.foreground ?? (await hcForeground(a.address, runHc));
-  if (!fg?.pid) return null;
-  const pid = await agentPid(fg.pid, [a.app, a.program?.key, a.program?.name], read);
-  return { address: a.address, pid, program: k?.program };
+async function localAgent(a, k, { read = readTextFile, runHc = hc, look = null } = {}) {
+  const fg = k?.foreground?.pid ? k.foreground : await hcForeground(a.address, runHc);
+  if (!Number.isInteger(fg?.pid) || fg.pid <= 0) return null;
+  const pid = await agentPid(fg.pid, [a.app, a.program?.key, a.program?.name], read, look);
+  if (!pid) return null;
+  return { address: a.address, pid, program: k?.program ?? a.program };
 }
 /** @param {string} address @param {typeof hc} runHc */
 async function hcForeground(address, runHc) {
   const r = await runHc(["get", address, "--json"]).catch(() => null);
   try { return JSON.parse(r.stdout).foreground ?? null; } catch { return null; }
 }
-const agentProcs = () => localAgents((a) => !INSIDE.has(a.app) && !INSIDE.has(a.program?.key));
+const agentProcs = (look) => localAgents((a) => !INSIDE.has(a.app) && !INSIDE.has(a.program?.key), look);
 /** @param {import("herdr").AgentInfo} a */
 const isLocalPi = (a) => !a.address.includes("/") && (a.app === "pi" || a.program?.key === "pi");
 // kumi: each agent's sub-agent folder (session-kids.js), from the session file session-titles.js
@@ -166,6 +167,15 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 // kumi: how often the agents' session titles are looked at (session-titles.js).
 const SESSION_MS = 5000;
 const PI_DEADLINE_MS = 10_000;
+const LOOK_DEADLINE_MS = 15_000;
+
+// Title and CPU records are updated in place. A lost host reply must not
+// let an expired poll mutate the records committed by its replacement.
+function copyRecords(memo) {
+  const copy = {};
+  for (const [k, v] of Object.entries(memo)) copy[k] = v && typeof v === "object" ? { ...v } : v;
+  return copy;
+}
 const PI_MAX_RETRY_DELAY_MS = 60_000;
 /** @typedef {{ deadline: number }} PiRead */
 /** @typedef {{ active: PiRead | null, retryAt: number, retryDelay: number }} PiPoll */
@@ -315,16 +325,33 @@ export default class Spaces extends View {
     this.titles = /** @type {Record<string, string>} */ (shared(SESSION_TITLES) ?? {});
     this.whereMemo = {};
     this.where = /** @type {Record<string, { text: string, tip: string }>} */ (shared(AGENT_WHERE) ?? {});
-    this.lookingSessions = false;
+    this.sessionLook = null;
     const look = (/** @type {any} */ cx) => {
-      if (this.lookingSessions || checking()) return;
-      this.lookingSessions = true;
+      if (checking()) return;
+      const platform = window()?.platform;
+      const wsl = platform === "windows" && settings()?.wsl;
+      const processes = processLook(platform, wsl, exec);
+      // The independent Pi watchdog must run even when a previous title lookup hangs.
+      this.pollPiKids(cx, processes, platform === "windows" && !wsl);
+      if (this.sessionLook && Date.now() < this.sessionLook.deadline) return;
+      const job = { deadline: Date.now() + LOOK_DEADLINE_MS };
+      this.sessionLook = job;
+      const sessionMemo = copyRecords(this.sessionMemo);
+      const procMemo = copyRecords(this.procMemo);
+      const whereMemo = { ...this.whereMemo };
+      const kidsMemo = { ...this.kidsMemo };
       cx.spawn(async (/** @type {any} */ cx) => {
         try {
           const [titles, where, ownProcs, inside] = await Promise.all([
-            lookSessions(this.sessionMemo), lookWhere(this.whereMemo),
-            agentProcs().then((procs) => lookProcKids(procs, readTextFile, this.procMemo)), sessionKids(this.sessionMemo, this.kidsMemo),
+            lookSessions(sessionMemo, processes), lookWhere(whereMemo),
+            agentProcs(processes).then((procs) => lookProcKids(procs, readTextFile, procMemo, Date.now(), processes)),
+            sessionKids(sessionMemo, kidsMemo),
           ]);
+          if (this.sessionLook !== job || Date.now() >= job.deadline) return;
+          this.sessionMemo = sessionMemo;
+          this.procMemo = procMemo;
+          this.whereMemo = whereMemo;
+          this.kidsMemo = kidsMemo;
           this.otherKids = [...ownProcs, ...inside];
           let changed = this.publishProcKids();
           if (JSON.stringify(titles) !== JSON.stringify(this.titles)) {
@@ -338,16 +365,17 @@ export default class Spaces extends View {
             changed = true;
           }
           if (changed) cx.notify();
-        } catch { /* the next look tries again */ } finally { this.lookingSessions = false; }
+        } catch { /* the next look tries again */ } finally {
+          if (this.sessionLook === job) this.sessionLook = null;
+        }
       });
     };
-    this.initPiKids(cx);
+    this.initPiKids();
     look(cx);
     cx.timer.every(SESSION_MS, look);
   }
 
-  /** @param {any} cx */
-  initPiKids(cx) {
+  initPiKids() {
     this.otherKids = [];
     /** @type {Map<string, { rows: any[], missed: boolean }>} */
     this.piKids = new Map();
@@ -363,9 +391,6 @@ export default class Spaces extends View {
       last.rows.push(row);
       this.piKids.set(row.root, last);
     }
-    if (checking()) return;
-    this.pollPiKids(cx);
-    cx.timer.every(SESSION_MS, (/** @type {any} */ cx) => this.pollPiKids(cx));
   }
 
   publishProcKids() {
@@ -379,7 +404,7 @@ export default class Spaces extends View {
   // kumi: Pi's context files do not depend on session discovery. The Herdr tick is also
   // the watchdog in case the bridge misses a subprocess reply.
   /** @param {any} cx */
-  pollPiKids(cx, now = Date.now()) {
+  pollPiKids(cx, processes, windows, now = Date.now()) {
     const parents = new Map(agents().filter(isLocalPi).map((a) => [a.address, a]));
     let removed = false;
     for (const [address, poll] of this.piReads) {
@@ -403,14 +428,14 @@ export default class Spaces extends View {
       const job = { deadline: now + PI_DEADLINE_MS };
       poll.active = job;
       this.piReads.set(address, poll);
-      cx.spawn((/** @type {any} */ cx) => this.readPiKids(cx, agent, byAddress.get(address), poll, job));
+      cx.spawn((/** @type {any} */ cx) => this.readPiKids(cx, agent, byAddress.get(address), poll, job, processes, windows));
     }
   }
 
   /** @param {any} cx @param {import("herdr").AgentInfo} agent
    *  @param {ReturnType<typeof terminals>[number]} terminal
    *  @param {PiPoll} poll @param {PiRead} job */
-  async readPiKids(cx, agent, terminal, poll, job) {
+  async readPiKids(cx, agent, terminal, poll, job, processes, windows) {
     const { address } = agent;
     // readTextFile and hc have no timeout option. Give each Pi subprocess only
     // the time left in this job so the host can also stop the underlying work.
@@ -422,6 +447,7 @@ export default class Spaces extends View {
     };
     /** @param {string} path */
     const read = async (path) => {
+      if (windows) return readTextFile(path);
       const r = await runBounded("sh", ["-c", 'if [ -e "$1" ]; then exec cat "$1"; fi; exit 44', "kumi-pi-read", path]);
       if (r.code === 44) return null;
       if (r.code !== 0) throw new Error("Pi poll could not read file");
@@ -429,7 +455,7 @@ export default class Spaces extends View {
     };
     let rows;
     try {
-      const parent = await localAgent(agent, terminal, { read, runHc: (args) => runBounded("hc", args) });
+      const parent = await localAgent(agent, terminal, { read, look: processes, runHc: (args) => runBounded("hc", args) });
       if (poll.active === job) {
         rows = parent ? await lookPiKids(parent, `${home()}/.cache/herdr-roundup/context/pi`, read) : [];
       }

@@ -4,12 +4,12 @@
 import { View } from "gpui-kit";
 import { ScrollHandle, v_flex } from "gpui-base";
 import {
-  agents, checking, closeOverlay, focused, home, notify, panes, props, run, setShared, shared, spaces, terminals, theme, watchFolder,
+  agents, checking, closeOverlay, focused, notify, panes, props, run, setShared, shared, spaces, terminals, theme, watchFolder,
 } from "herdr";
 import { floatingBackground } from "./eva.js";
 import { parseTranscript } from "./subagent-transcript.js";
 import { PiStop } from "./pi-stop.js";
-import { dirnameOf, liveKid, loadTranscript } from "./resolve.js";
+import { dirnameOf, liveKid, loadTranscript, underHome } from "./resolve.js";
 import { renderEntries, renderHeader, renderMeta } from "./render.js";
 
 const TABS_KEY = "kumi-subagent.tabs";
@@ -345,8 +345,7 @@ export default class SubagentView extends View {
    *  @param {string | null} path @param {any} cx */
   ensureWatch(path, cx) {
     const dir = dirnameOf(path);
-    const h = home();
-    if (!dir || !h || !dir.startsWith(`${h}/`) || dir === this.watchingDir) return;
+    if (!underHome(dir) || dir === this.watchingDir) return;
     this.watchingDir = dir;
     cx.spawn(async (cx) => {
       try {
@@ -381,6 +380,7 @@ export default class SubagentView extends View {
     cx.spawn(async (cx) => {
       try {
         const res = await loadTranscript({
+          root: this.root,
           file: this.file,
           output: this.output,
           pid: this.pid,
