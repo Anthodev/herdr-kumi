@@ -8,6 +8,10 @@
 //   `agent-integrations.sh install pi`), which follows /new and /resume; else `pi --session <id|file>`.
 // - Claude Code: <claude home>/sessions/<pid>.json; else `claude --resume <id>`.
 // - Codex, omo, omp: `resume <id>`, `--session`/`--resume <file>` on the command line.
+// - omp, exactly: the transcript it keeps open (Linux `/proc/<pid>/fd`, else `lsof -Fn` on Unix),
+//   which beats a stale `--resume` after an in-process /new or /resume. Native Windows has neither:
+//   there an explicit id is named by a PowerShell lookup by name, else a process-start/file-mtime
+//   heuristic under omp's slug folder stands in.
 // - pi, omo, omp otherwise: the newest transcript of the folder they keep for the working folder,
 //   written since the process started, when no other agent of the same tool works in that folder.
 // Another machine's agents (`vps/t7`) get none: their files are there.
@@ -15,11 +19,12 @@
 // Mods can't import each other: harnessOf, resumedId, homes, cleanPrompt, shortTitle and the
 // grep patterns are kumi-sessions' (sessions.js), trimmed to what this needs.
 
-import { agents, appHome, exec, hc, home, readTextFile, terminals } from "herdr";
+import { agents, appHome, exec, hc, home, readTextFile, settings, terminals, window } from "herdr";
 import { agentPid } from "./proc-kids.js";
-import { etimeSeconds } from "./native-process.js";
+import { etimeSeconds, nativeWindows, powershell } from "./native-process.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const UUID_ANY = new RegExp(UUID.source, "i");
 // One JSON string character: anything but a quote or backslash, or an escape pair (grep -E).
 const CH = String.raw`([^"\\]|\\.)`;
 const PI_LIKE = ["omo", "omp", "pi"];
@@ -32,6 +37,19 @@ const basename = (/** @type {string} */ p) => p.replace(/\/+$/, "").replace(/^.*
 const readJson = async (/** @type {string} */ path) => {
   try { return JSON.parse(await readTextFile(path)); } catch { return null; }
 };
+
+/** Native Windows (not WSL, whose exec runs inside Linux): the window/settings reading kumi-spaces makes. */
+function nativeWin() {
+  const platform = window()?.platform;
+  return nativeWindows(platform, platform === "windows" && settings()?.wsl);
+}
+
+/** macOS, from the same window reading `nativeWin` and proc-kids' `processLook` use. The
+ *  `/proc`-vs-`lsof` route cannot say it (lsof runs on Linux too), and a Linux `/private` is a
+ *  real folder of its own, never macOS's alias prefix. */
+function isMac() {
+  return window()?.platform === "macos";
+}
 
 /** @type {Record<string, string> | null} */
 let located = null;
@@ -162,13 +180,8 @@ async function sessionFile(tool, id, h) {
 }
 
 // omo, omp and pi: the name in `session_info` (omo, pi) or `title` / `title_change` (omp), the
-// newest winning; the prompts of `message` records.
-/** @param {any} file */
-async function piTitle(file) {
-  const [heads, said] = await Promise.all([
-    grepFile(file, [String.raw`^\{"type":"(session|session_info|title|title_change)",.*`], 10_000),
-    grepFile(file, [String.raw`"role":"user","content":\[\{"type":"text","text":"${CH}{0,240}`], 20),
-  ]);
+// newest winning; the prompts of `message` records. `captured` holds the first user texts.
+function piHeadline(heads, captured, windowsPath = false) {
   let title = null, cwd = null;
   for (const m of heads) {
     let j;
@@ -179,7 +192,47 @@ async function piTitle(file) {
     } else if (j.type === "session_info" && j.name) title = j.name;
     else if (j.title) title = j.title;
   }
-  return headline(chosenTitle(title, cwd), said.map((/** @type {string} */ m) => m.replace(/^.*?"text":"/, "")));
+  const where = windowsPath ? String(cwd ?? "").replace(/\\/g, "/") || null : cwd;
+  return headline(chosenTitle(title, where), captured);
+}
+
+/** @param {any} file */
+async function piTitle(file) {
+  const [heads, said] = await Promise.all([
+    grepFile(file, [String.raw`^\{"type":"(session|session_info|title|title_change)",.*`], 10_000),
+    grepFile(file, [String.raw`"role":"user","content":\[\{"type":"text","text":"${CH}{0,240}`], 20),
+  ]);
+  return piHeadline(heads, said.map((/** @type {string} */ m) => m.replace(/^.*?"text":"/, "")));
+}
+
+const WIN_USER_TEXT = '"role":"user","content":[{"type":"text","text":"';
+// kumi: grep's whole job in one shared stream (the writer keeps the file, we only read): the title
+// records and the first user texts, as piTitle's two greps would print them. $path is the file.
+const WIN_OMP_TITLE = [
+  `$f = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')`,
+  `try {`,
+  `  $r = [IO.StreamReader]::new($f, [Text.Encoding]::UTF8)`,
+  `  $heads = 0`,
+  `  $said = 0`,
+  `  while ($heads -lt 10000 -or $said -lt 20) {`,
+  `    $line = $r.ReadLine()`,
+  `    if ($null -eq $line) { break }`,
+  `    if ($heads -lt 10000 -and $line -match '^\\{"type":"(session|session_info|title|title_change)",') { [Console]::WriteLine($line); $heads++ }`,
+  `    elseif ($said -lt 20 -and $line.Contains('${WIN_USER_TEXT}')) { [Console]::WriteLine($line); $said++ }`,
+  `  }`,
+  `} finally { if ($r) { $r.Dispose() } }`,
+].join("\n");
+
+/** piTitle's parse over the lines the PowerShell scan above prints (native Windows: no grep). */
+async function windowsPiTitle(file) {
+  const out = await powershell(exec, WIN_OMP_TITLE, file);
+  if (!out) return null;
+  const heads = [], captured = [];
+  for (const line of out.split("\n")) {
+    if (/^\{"type":"(session|session_info|title|title_change)",/.test(line)) heads.push(line);
+    else if (line.includes(WIN_USER_TEXT)) captured.push(line.slice(line.indexOf(WIN_USER_TEXT) + WIN_USER_TEXT.length).match(/^((?:[^"\\]|\\.){0,240})/)?.[1] ?? "");
+  }
+  return piHeadline(heads, captured, true);
 }
 
 // Claude Code: its ai-title, a custom title that says more than the folder, or an old summary.
@@ -220,13 +273,154 @@ function ompSlug(cwd) {
   return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }
 
-
-
 // kumi: the `YYYY-MM-DDTHH-MM-SS` stamp pi-like tools open a transcript name with, as digits.
 /** @param {string} path */
 function nameStamp(path) {
   const m = basename(path).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/);
   return m ? m.slice(1).join("") : "";
+}
+
+/** Digits only, as a pid: built text from it is a pid, never shell syntax. */
+function safePid(pid) {
+  const s = String(pid ?? "").trim();
+  const n = /^\d+$/.test(s) ? Number(s) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? String(n) : null;
+}
+
+/** macOS resolves /tmp and /var through /private; the configured homes use the short names.
+ *  Only ever applied on macOS (`isMac`): on Linux `/private/tmp/…` is a real, different path. */
+const canonicalPath = (/** @type {string} */ p) => p.replace(/^\/private\/(tmp|var)\//, "/$1/");
+
+/** omp's main transcripts among `paths`: exactly `<ompHome>/sessions/<slug>/<uuid…>.jsonl` — one
+ *  slug level, no sub-agent files nested deeper, no deleted descriptors, aliases deduped.
+ *  `macos` turns on the `/private` alias matching; either way the file returned is the path as
+ *  printed (the actual readable one), never a rewritten string. Exported for its parsing tests. */
+export function ompMainFiles(paths, ompHome, macos = false) {
+  const canon = (/** @type {string} */ p) => (macos ? canonicalPath(p) : p);
+  const root = `${canon(String(ompHome ?? "").replace(/\/+$/, ""))}/sessions`;
+  const found = new Map();
+  for (const raw of paths ?? []) {
+    const file = String(raw ?? "").replace(/\r$/, "");
+    const p = canon(file);
+    if (!file || file.endsWith(" (deleted)") || !p.startsWith(`${root}/`)) continue;
+    const parts = p.slice(root.length + 1).split("/");
+    if (parts.length !== 2) continue;
+    const [slug, base] = parts;
+    if (!slug || slug === "." || slug === ".." || !base.endsWith(".jsonl")) continue;
+    const id = base.slice(0, -".jsonl".length).match(UUID_ANY)?.[0];
+    if (id && !found.has(p)) found.set(p, { file, id });
+  }
+  return [...found.values()];
+}
+
+/** The one main transcript `pidText` holds open: `{ file, id }`, `"many"` when several are open
+ *  (a switch in flight: never pick one), else null. Linux answers from `/proc/<pid>/fd` alone;
+ *  only a miss there falls through to `lsof -a -p <pid> -Fn` (the `n` lines name its files). */
+async function ompOpenFile(pidText, ompHome) {
+  // One multi-operand `readlink` for every descriptor at once (GNU and BusyBox alike), not one
+  // process per fd per poll. Its stdout is parsed whatever the exit code: a descriptor closing
+  // mid-read makes `readlink` exit nonzero after printing the rest. No probe beyond this — a
+  // miss (no `/proc`, an unknown pid) is just an empty stdout and falls through to lsof.
+  const proc = await exec("sh", ["-c", 'readlink /proc/$1/fd/* 2>/dev/null', "sh", pidText]).catch(() => null);
+  let found = ompMainFiles((proc?.stdout ?? "").split("\n"), ompHome, isMac());
+  if (!found.length) {
+    const r = await exec("lsof", ["-a", "-p", pidText, "-Fn"]).catch(() => null);
+    const names = (r?.stdout ?? "").split("\n").filter((l) => l.startsWith("n")).map((l) => l.slice(1));
+    found = ompMainFiles(names, ompHome, isMac());
+  }
+  return found.length > 1 ? "many" : found[0] ?? null;
+}
+
+// kumi: the Windows temp root, asked once: `[IO.Path]::GetTempPath()` reads TMP, then TEMP,
+// then USERPROFILE, then the Windows folder itself (the Win32 API behind it). `herdr`'s exec
+// takes no `env` option and runs with the user's real environment, so the child PowerShell
+// reads them; the shared `powershell()` helper keeps its signature for its other callers.
+/** @type {string | null} */
+let winTemp = null;
+async function windowsTempRoot() {
+  if (winTemp) return winTemp;
+  const out = await powershell(exec, "[Console]::WriteLine([IO.Path]::GetTempPath())");
+  winTemp = out?.trim() || null;
+  return winTemp;
+}
+
+/** ompSlug for a Windows cwd, mirroring upstream omp v19.8.6 (`getDefaultSessionDirName`): the
+ *  temp root wins (`-tmp…`), then home (`-…`), else the legacy absolute form (`--…--`); every
+ *  `/`, `\` and `:` becomes a dash (a separator left in would nest the folder), roots compared
+ *  without case. Unverified on native Windows — no harness runs there. */
+function ompSlugWin(cwd, homeDir, tempDir) {
+  const norm = (/** @type {any} */ s) => String(s ?? "").replace(/\\/g, "/")
+    .replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\//, "").replace(/\/+$/, "");
+  const c = norm(cwd);
+  const rel = (/** @type {any} */ root) => {
+    const r = norm(root);
+    if (!r) return null;
+    const lc = c.toLowerCase(), lr = r.toLowerCase();
+    if (lc === lr) return "";
+    return lc.startsWith(`${lr}/`) ? c.slice(r.length + 1) : null;
+  };
+  const enc = (/** @type {any} */ s) => String(s).replace(/[/\\:]/g, "-");
+  const t = rel(tempDir);
+  if (t !== null) return t ? `-tmp-${enc(t)}` : "-tmp";
+  const h = rel(homeDir);
+  if (h !== null) return h ? `-${enc(h)}` : "-";
+  return `--${enc(c.replace(/^\//, ""))}--`;
+}
+
+// kumi: native Windows offers no open-file list, so the heuristic stands in for ompOpenFile: the
+// newest transcript in the slug folder written since this process started. Process StartTime and
+// files' LastWriteTime are both local times and are compared inside PowerShell; the folder is one
+// literal path ($path, encoded by powershell()), the pid digits only. Never exact — alone-guarded.
+async function windowsOmpFile(pidText, fg, h) {
+  if (!fg?.cwd) return null;
+  const dir = `${h.omp}/sessions/${ompSlugWin(fg.cwd, home(), await windowsTempRoot())}`;
+  const script = [
+    `$start = (Get-Process -Id ${pidText}).StartTime`,
+    `Get-ChildItem -LiteralPath $path -File -Filter '*.jsonl' | ForEach-Object {`,
+    `  if ($_.LastWriteTime -ge $start) { [Console]::WriteLine(([long](($_.LastWriteTime - $start).TotalMilliseconds)).ToString() + [char]9 + $_.FullName) }`,
+    `}`,
+  ].join("\n");
+  const out = await powershell(exec, script, dir);
+  if (!out) return null;
+  let best = null;
+  for (const line of out.split("\n")) {
+    const tab = line.indexOf("\t");
+    if (tab <= 0) continue;
+    const file = line.slice(tab + 1).replace(/\r$/, "");
+    const base = file.split(/[\\/]/).pop() ?? "";
+    const id = base.slice(0, -".jsonl".length).match(UUID_ANY)?.[0];
+    const age = Number(line.slice(0, tab));
+    if (!file || !id || !Number.isFinite(age)) continue;
+    const cand = { age, stamp: nameStamp(base), path: file, id };
+    if (!best || cand.age > best.age || (cand.age === best.age && (cand.stamp > best.stamp || (cand.stamp === best.stamp && cand.path > best.path)))) best = cand;
+  }
+  return best ? { file: best.path, id: best.id } : null;
+}
+
+/** Native Windows, explicit id: the one main transcript whose name carries the id, among the
+ *  files directly inside `<omp home>/sessions/<folder>/` — by name only, never by mtime, so a
+ *  folder's age says nothing about which session an explicit `--resume` meant. The id is a
+ *  validated UUID (hex and dashes only), safe inside the quoted pattern; several files naming
+ *  it is ambiguity, never a pick. */
+async function windowsOmpFileById(id, h) {
+  const want = String(id).match(UUID_ANY)?.[0]?.toLowerCase();
+  if (!want) return null;
+  const script = [
+    `Get-ChildItem -LiteralPath $path -Directory | ForEach-Object {`,
+    `  Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.jsonl' | Where-Object { $_.Name -like '*${want}*' } | ForEach-Object { [Console]::WriteLine($_.FullName) }`,
+    `}`,
+  ].join("\n");
+  const out = await powershell(exec, script, `${h.omp}/sessions`);
+  if (!out) return null;
+  const found = new Map();
+  for (const line of out.split("\n")) {
+    const file = line.replace(/\r$/, "");
+    const base = file.split(/[\\/]/).pop() ?? "";
+    if (!file || !base.toLowerCase().endsWith(".jsonl")) continue;
+    const got = base.slice(0, -".jsonl".length).match(UUID_ANY)?.[0]?.toLowerCase();
+    if (got === want) found.set(file, { file, id: want });
+  }
+  return found.size === 1 ? [...found.values()][0] : null;
 }
 
 // pi-like, from its folder: the id of the newest transcript in `<agent dir>/sessions/<slug>/`
@@ -286,13 +480,34 @@ async function newestPiLike(tool, fg, h) {
   return basename(newest.path).match(UUID)?.[0] ?? null;
 }
 
-// The id of the session a local agent terminal runs, or null. `alone`: no other agent of this
-// tool works in its folder (the pi-like fallback can't tell two apart).
+/** Native Windows explicit `--resume`: name its transcript by id alone (no open-file list
+ *  there). An explicit id is never overridden by the mtime heuristic in `sessionId`'s `!id`
+ *  branch; no hit (or several) leaves `file` as it was, fail-closed.
+ *  @param {string} tool @param {string | null} id @param {string | null} file @param {any} h */
+async function explicitWinOmpFile(tool, id, file, h) {
+  if (file || tool !== "omp" || !id || !nativeWin()) return file;
+  const hit = await windowsOmpFileById(id, h);
+  if (hit) return hit.file;
+  return file;
+}
+
+// The session a local agent terminal runs: `{ id, file }`, file set only when the exact source
+// (omp's open transcript, the Windows explicit lookup or heuristic) already named it. `alone`:
+// this tool works in its folder (the pi-like fallback can't tell two apart).
 /** @param {any} a @param {string} tool @param {any} fg @param {any} h @param {any} alone */
 async function sessionId(a, tool, fg, h, alone, look) {
   let id = resumedId((fg.argv ?? []).map(String));
+  let file = null;
   // A launcher shell may be in front: the files below name the agent's own pid.
   const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile, look) : null;
+  const pidText = pid ? safePid(pid) : null;
+  if (tool === "omp" && pidText && !nativeWin()) {
+    // The transcript omp keeps open is its session exactly — a launched --resume, stale after an
+    // in-process /new or /resume, cannot override it. Several open at once: a switch is in flight.
+    const open = await ompOpenFile(pidText, h.omp);
+    if (open === "many") return { id: null, file: null, ambiguous: true };
+    if (open) { id = open.id; file = open.file; }
+  }
   if (tool === "pi" && pid) {
     const c = await readJson(`${home()}/.cache/herdr-roundup/context/pi/${a.address}.json`);
     if (c?.pid === pid && UUID.test(String(c.session ?? ""))) id = String(c.session).match(UUID)[0];
@@ -300,8 +515,14 @@ async function sessionId(a, tool, fg, h, alone, look) {
     const s = await readJson(`${h.claude}/sessions/${pid}.json`);
     if (UUID.test(String(s?.sessionId ?? ""))) id = String(s.sessionId).match(UUID)[0];
   }
-  if (!id && alone && PI_LIKE.includes(tool)) id = await newestPiLike(tool, fg, h);
-  return id;
+  file = await explicitWinOmpFile(tool, id, file, h);
+  if (!id && alone && PI_LIKE.includes(tool)) {
+    if (tool === "omp" && nativeWin()) {
+      const win = pidText ? await windowsOmpFile(pidText, fg, h) : null;
+      if (win) { id = win.id; file = win.file; }
+    } else id = await newestPiLike(tool, fg, h);
+  }
+  return { id, file };
 }
 
 // One terminal's title. `memo` keeps, per terminal, the session last seen: its key (tool and id),
@@ -316,17 +537,25 @@ async function sessionId(a, tool, fg, h, alone, look) {
 async function titleOf(a, fg, h, memo, alone, look) {
   const tool = harnessOf(a);
   if (!tool || !fg) return null;
-  const id = await sessionId(a, tool, fg, h, alone, look);
-  if (!id) return null;
+  const found = await sessionId(a, tool, fg, h, alone, look);
+  // Confirmed ambiguity (omp switch in flight, several transcripts open): drop the memo entry
+  // outright, or main.js keeps reading the old session's sub-agent folder from it.
+  if (found?.ambiguous) delete memo[a.address];
+  if (!found?.id) return null;
+  const id = found.id;
   const key = `${tool}:${id}`;
   let m = memo[a.address];
   if (m?.key !== key) m = memo[a.address] = { key, file: null, title: null, at: 0 };
+  if (found.file) m.file = found.file;
   if (m.title && Date.now() - m.at < REREAD_MS) return m.title;
+  // Native Windows omp names its file only above (explicit lookup or heuristic); POSIX find cannot.
+  if (!m.file && tool === "omp" && nativeWin()) return null;
   m.file ??= await sessionFile(tool, id, h);
   if (!m.file) return null;
   let title = null;
   if (tool === "claude") title = await claudeTitle(m.file, fg.cwd ?? null);
   else if (tool === "codex") title = await codexTitle(m.file, id, h);
+  else if (tool === "omp" && nativeWin()) title = await windowsPiTitle(m.file);
   else title = await piTitle(m.file);
   m.title = title;
   m.at = Date.now();

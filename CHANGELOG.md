@@ -5,6 +5,7 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 ### Fixes
+- fix(spaces): detect OMP sessions from open transcripts
 - fix(subagents): detect pi-jar workers on macOS and Windows
 - fix(spaces): detect OMP sessions on macOS
 
