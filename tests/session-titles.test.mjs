@@ -6,6 +6,7 @@
 // `etimes`, BSD stat has no `-c`), so both run on any host.
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +16,7 @@ import { after, before, test } from "node:test";
 const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = moduleUrl(`
   export const io = {};
-  ${"agents appHome exec hc home readTextFile terminals".split(" ")
+  ${"agents appHome exec hc home readTextFile settings terminals window".split(" ")
     .map((name) => `export const ${name} = (...args) => io.${name}(...args);`).join("\n")}
 `);
 const hooks = registerHooks({
@@ -23,7 +24,7 @@ const hooks = registerHooks({
     return specifier === "herdr" ? { url: herdr, shortCircuit: true } : next(specifier, context);
   },
 });
-const { lookSessions } = await import("../mods/kumi-spaces/session-titles.js").finally(() => hooks.deregister());
+const { lookSessions, ompMainFiles } = await import("../mods/kumi-spaces/session-titles.js").finally(() => hooks.deregister());
 const { io } = await import(herdr);
 
 const state = {
@@ -34,9 +35,14 @@ const state = {
   etime: null,
   transportDelayMs: 0,
   realFind: "",
+  platform: "linux",
+  wsl: null,
+  calls: [],
+  lsofFile: null,
 };
 
 function run(cmd, args) {
+  state.calls.push(`${cmd} ${(args ?? []).join(" ")}`);
   return new Promise((resolve) => {
     const env = { ...process.env };
     // homes() reads these; keep the usual places whatever the host exports.
@@ -46,6 +52,7 @@ function run(cmd, args) {
     if (state.binDir) env.PATH = `${state.binDir}:${env.PATH}`;
     if (state.etime !== null) env.KUMI_FAKE_ETIME = state.etime;
     if (state.realFind) env.KUMI_REAL_FIND = state.realFind;
+    if (state.lsofFile) env.KUMI_FAKE_LSOF_FILE = state.lsofFile;
     execFile(cmd, args, { encoding: "utf8", env, timeout: 10_000 }, async (error, stdout, stderr) => {
       // Simulated transport delay: the command has finished (and captured its
       // wall time in the shell) long before the result reaches the module.
@@ -73,6 +80,8 @@ Object.assign(io, {
   exec: run,
   hc: async () => ({ code: 0, stdout: "", stderr: "" }),
   home: () => state.homeDir,
+  settings: () => ({ wsl: state.wsl }),
+  window: () => (state.platform ? { platform: state.platform, visible: true } : null),
   readTextFile: async (p) => {
     try { return await fs.promises.readFile(p, "utf8"); } catch { return null; }
   },
@@ -144,6 +153,14 @@ process.exit(1);
     await fs.promises.writeFile(file, body);
     await fs.promises.chmod(file, 0o755);
   };
+  // Simulated lsof (run on this Linux host): prints $KUMI_FAKE_LSOF_FILE, else fails like an absent process.
+  const lsof = `#!/usr/bin/env node
+const fs = require("fs");
+const f = process.env.KUMI_FAKE_LSOF_FILE;
+if (!f || !fs.existsSync(f)) process.exit(1);
+process.stdout.write(fs.readFileSync(f, "utf8"));
+`;
+  await writeShim(shimDir, "lsof", lsof);
   await writeShim(shimDir, "ps", ps);
   await writeShim(shimDir, "stat", stat);
   await writeShim(gnuPsDir, "ps", psGnu);
@@ -162,6 +179,10 @@ function reset() {
   state.binDir = null;
   state.etime = null;
   state.transportDelayMs = 0;
+  state.platform = "linux";
+  state.wsl = null;
+  state.calls = [];
+  state.lsofFile = null;
 }
 
 /** BSD tools in PATH, answering `etime` with the given process age. */
@@ -204,6 +225,26 @@ function transcript(tool, slug, title, mtimeMs, opts = {}) {
   const at = new Date(mtimeMs);
   fs.utimesSync(file, at, at);
   return id;
+}
+
+/** A real process keeping `files` open for writing, like omp keeps its transcript. */
+async function holdOpen(t, files) {
+  const script = path.join(root, "hold-open.cjs");
+  await fs.promises.writeFile(script, 'const fs = require("fs"); for (const p of process.argv.slice(2)) fs.openSync(p, "a"); process.stdout.write("ready\\n"); setInterval(() => {}, 1000);\n');
+  const child = spawn(process.execPath, [script, ...files], { stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => child.kill("SIGKILL"));
+  await once(child.stdout, "data");
+  return child;
+}
+
+const ompFile = (slug, id, stamp = "2026-06-01T12-00-00") =>
+  path.join(state.homeDir, ".omp/agent/sessions", slug, `${stamp}_${id}.jsonl`);
+
+/** Simulated lsof output (this suite runs on the host; no native macOS lsof). */
+async function fakeLsof(lines) {
+  const f = path.join(root, "lsof-out.txt");
+  await fs.promises.writeFile(f, `${lines.join("\n")}\n`);
+  state.lsofFile = f;
 }
 
 function agent(address, tool, cwd, pid, argv = [tool]) {
@@ -390,4 +431,152 @@ test("mixed tools: GNU stat with a BSD find still finds the newest transcript", 
   transcript("omp", "-dev-mixedcase", "Mixed Newest Session", Date.now() - 30_000);
   agent("t1", "omp", cwd, 424_242);
   assert.deepEqual(await lookSessions({}), { t1: "Mixed Newest Session" });
+});
+
+test("ompMainFiles parsing (from this Linux host): only main files under the configured omp home", () => {
+  const home = "/custom omp/home";
+  const slug = "-dev-api";
+  const id = "11111111-2222-4333-8444-111111111111";
+  const id2 = "22222222-2222-4333-8444-222222222222";
+  const main = `${home}/sessions/${slug}/2026-06-01T12-00-00_${id}.jsonl`;
+  assert.deepEqual(ompMainFiles([main], `${home}/`), [{ file: main, id }]);
+  // Nested child files, uuid-less names, other homes and deleted descriptors are not main files.
+  assert.deepEqual(ompMainFiles([
+    `${home}/sessions/${slug}/${id}/${id2}.jsonl`,
+    `${home}/sessions/${slug}/SidebarProbe.jsonl`,
+    `${home}/sessions/${slug}/changes.jsonl`,
+    `${home}-evil/sessions/${slug}/2026-06-01T12-00-00_${id}.jsonl`,
+    `${main} (deleted)`,
+    `pipe:[123]`,
+  ], home), []);
+  // macOS /private aliases of the same file dedupe; the path returned is the first as printed.
+  const aliasHome = "/tmp/omp-home";
+  const aliasMain = `${aliasHome}/sessions/${slug}/2026-06-01T12-00-00_${id}.jsonl`;
+  assert.deepEqual(ompMainFiles([`/private${aliasMain}`, aliasMain], aliasHome, true), [{ file: `/private${aliasMain}`, id }]);
+  // Linux (the default): /private is a real folder — no alias matching either way, and a home
+  // under a real /private/tmp is kept verbatim, file path as printed.
+  assert.deepEqual(ompMainFiles([`/private${aliasMain}`], aliasHome), []);
+  assert.deepEqual(ompMainFiles([aliasMain], `/private${aliasHome}`), []);
+  assert.deepEqual(ompMainFiles([`/private${aliasMain}`], `/private${aliasHome}`), [{ file: `/private${aliasMain}`, id }]);
+  // Spaces in home and slug survive.
+  const spaceMain = `${home}/sessions/-dev api/2026-06-01T12-00-00_${id2}.jsonl`;
+  assert.deepEqual(ompMainFiles([spaceMain], home), [{ file: spaceMain, id: id2 }]);
+});
+
+test("Linux: omp's open transcript (/proc/<pid>/fd) beats a stale --resume and a newer fallback file, without find or lsof", async (t) => {
+  if (process.platform !== "linux") { t.skip("Linux /proc fixture"); return; }
+  reset();
+  const slug = "-dev-exactcase";
+  const cwd = path.join(state.homeDir, "dev", "exactcase");
+  const held = transcript("omp", slug, "Exact Held Session", Date.now() - HOUR);
+  transcript("omp", slug, "Newer Fallback Session", Date.now());
+  const stale = transcript("omp", slug, "Stale Resumed Session", Date.now() - 2 * HOUR);
+  const child = await holdOpen(t, [ompFile(slug, held)]);
+  agent("t1", "omp", cwd, child.pid, ["omp", "--resume", stale]);
+  assert.deepEqual(await lookSessions({}), { t1: "Exact Held Session" });
+  assert.ok(state.calls.some((c) => c.includes("readlink /proc/$1/fd/*")), state.calls.join("\n"));
+  assert.ok(!state.calls.some((c) => c.includes("for f in /proc")), state.calls.join("\n"));
+  assert.ok(!state.calls.some((c) => c.startsWith("find ")), state.calls.join("\n"));
+  assert.ok(!state.calls.some((c) => c.startsWith("lsof ")), state.calls.join("\n"));
+});
+
+test("Linux: two omp in one folder each get the title of the transcript their own process holds open", async (t) => {
+  if (process.platform !== "linux") { t.skip("Linux /proc fixture"); return; }
+  reset();
+  const slug = "-dev-twopen";
+  const cwd = path.join(state.homeDir, "dev", "twopen");
+  const idA = transcript("omp", slug, "First Open Session", Date.now() - HOUR);
+  const idB = transcript("omp", slug, "Second Open Session", Date.now());
+  const a = await holdOpen(t, [ompFile(slug, idA)]);
+  const b = await holdOpen(t, [ompFile(slug, idB)]);
+  agent("t1", "omp", cwd, a.pid);
+  agent("t2", "omp", cwd, b.pid);
+  assert.deepEqual(await lookSessions({}), { t1: "First Open Session", t2: "Second Open Session" });
+});
+
+test("Linux: nested child and deleted descriptors held by omp are ignored beside the main transcript", async (t) => {
+  if (process.platform !== "linux") { t.skip("Linux /proc fixture"); return; }
+  reset();
+  const slug = "-dev-exactnested";
+  const cwd = path.join(state.homeDir, "dev", "exactnested");
+  const held = transcript("omp", slug, "Exact Main Session", Date.now() - HOUR);
+  const heldFile = ompFile(slug, held);
+  const nestedDir = heldFile.slice(0, -".jsonl".length);
+  fs.mkdirSync(nestedDir, { recursive: true });
+  const nested = path.join(nestedDir, "SidebarProbe.jsonl");
+  fs.writeFileSync(nested, `${JSON.stringify({ type: "session", id: uuid(), cwd: "/x", title: "Nested Child Session" })}\n`);
+  const dead = transcript("omp", slug, "Deleted Session", Date.now() - 2 * HOUR);
+  const deadFile = ompFile(slug, dead);
+  const child = await holdOpen(t, [heldFile, nested, deadFile]);
+  fs.unlinkSync(deadFile);
+  agent("t1", "omp", cwd, child.pid, ["omp", "--resume", dead]);
+  assert.deepEqual(await lookSessions({}), { t1: "Exact Main Session" });
+});
+
+test("simulated lsof (Linux host): the open main file wins (aliases deduped), and a switch under the same pid is followed", async () => {
+  reset();
+  state.platform = "macos";
+  useBsd("01:00");
+  const slug = "-dev-mac case";
+  const cwd = path.join(state.homeDir, "dev", "mac case");
+  const idA = transcript("omp", slug, "Mac First Session", Date.now() - HOUR);
+  const idB = transcript("omp", slug, "Mac Second Session", Date.now());
+  const fileA = ompFile(slug, idA);
+  const fileB = ompFile(slug, idB);
+  await fakeLsof(["p424242", "f3", `n${fileA}`, `n/private${fileA}`, "n/dev/null"]);
+  agent("t1", "omp", cwd, 424_242, ["omp", "--resume", idB]);
+  const memo = {};
+  assert.deepEqual(await lookSessions(memo), { t1: "Mac First Session" });
+  assert.ok(state.calls.some((c) => c.startsWith("lsof ")), state.calls.join("\n"));
+  assert.ok(!state.calls.some((c) => c.startsWith("find ")), state.calls.join("\n"));
+  await fakeLsof(["p424242", `n${fileB}`, `n${path.dirname(fileB)}/SidebarProbe.jsonl`]);
+  assert.deepEqual(await lookSessions(memo), { t1: "Mac Second Session" });
+});
+
+test("simulated lsof (Linux host): two main files open for one pid is ambiguous, no arbitrary pick", async () => {
+  reset();
+  state.platform = "macos";
+  useBsd("01:00");
+  const slug = "-dev-ambiguous-open";
+  const idA = transcript("omp", slug, "Ambiguous One Session", Date.now() - HOUR);
+  const idB = transcript("omp", slug, "Ambiguous Two Session", Date.now());
+  await fakeLsof([`n${ompFile(slug, idA)}`, `n${ompFile(slug, idB)}`]);
+  agent("t1", "omp", path.join(state.homeDir, "dev", "ambiguous-open"), 424_242);
+  assert.deepEqual(await lookSessions({}), {});
+});
+
+test("simulated lsof (Linux host): an established omp session whose switch is in flight (many open) loses its memo, then resolves again", async () => {
+  reset();
+  state.platform = "macos";
+  useBsd("01:00");
+  const slug = "-dev-switchmemo";
+  const idA = transcript("omp", slug, "Before Switch Session", Date.now() - HOUR);
+  const idB = transcript("omp", slug, "After Switch Session", Date.now());
+  const fileA = ompFile(slug, idA);
+  const fileB = ompFile(slug, idB);
+  await fakeLsof([`n${fileA}`]);
+  agent("t1", "omp", path.join(state.homeDir, "dev", "switchmemo"), 424_242);
+  const memo = {};
+  assert.deepEqual(await lookSessions(memo), { t1: "Before Switch Session" });
+  assert.equal(memo.t1?.file, fileA);
+  // Several transcripts open at once: confirmed ambiguity drops the memo entry outright, so
+  // main.js stops deriving the old session's sub-agent folder from it.
+  await fakeLsof([`n${fileA}`, `n${fileB}`]);
+  assert.deepEqual(await lookSessions(memo), {});
+  assert.equal(memo.t1, undefined);
+  await fakeLsof([`n${fileB}`]);
+  assert.deepEqual(await lookSessions(memo), { t1: "After Switch Session" });
+});
+
+test("a non-numeric omp pid reaches neither /proc enumeration nor lsof", async () => {
+  reset();
+  state.platform = "macos";
+  useBsd("01:00");
+  const slug = "-dev-badpid";
+  transcript("omp", slug, "Bad Pid Session", Date.now());
+  const cwd = path.join(state.homeDir, "dev", "badpid");
+  agent("t1", "omp", cwd, "4242;touch-pwned");
+  agent("t2", "omp", cwd, 424_243);
+  assert.deepEqual(await lookSessions({}), {});
+  assert.ok(!state.calls.some((c) => c.includes("touch-pwned")), state.calls.join("\n"));
 });
