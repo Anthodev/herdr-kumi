@@ -17,6 +17,7 @@
 
 import { agents, appHome, exec, hc, home, readTextFile, terminals } from "herdr";
 import { agentPid } from "./proc-kids.js";
+import { etimeSeconds } from "./native-process.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 // One JSON string character: anything but a quote or backslash, or an escape pair (grep -E).
@@ -219,13 +220,7 @@ function ompSlug(cwd) {
   return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }
 
-// kumi: `ps -o etime=` (`[[dd-]hh:]mm:ss`, GNU and BSD alike; `etimes` is GNU's only) in seconds.
-/** @param {string} text */
-function etimeSeconds(text) {
-  const m = String(text ?? "").trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
-  if (!m) return null;
-  return ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4]);
-}
+
 
 // kumi: the `YYYY-MM-DDTHH-MM-SS` stamp pi-like tools open a transcript name with, as digits.
 /** @param {string} path */
@@ -294,10 +289,10 @@ async function newestPiLike(tool, fg, h) {
 // The id of the session a local agent terminal runs, or null. `alone`: no other agent of this
 // tool works in its folder (the pi-like fallback can't tell two apart).
 /** @param {any} a @param {string} tool @param {any} fg @param {any} h @param {any} alone */
-async function sessionId(a, tool, fg, h, alone) {
+async function sessionId(a, tool, fg, h, alone, look) {
   let id = resumedId((fg.argv ?? []).map(String));
   // A launcher shell may be in front: the files below name the agent's own pid.
-  const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile) : null;
+  const pid = fg.pid ? await agentPid(fg.pid, [tool, a.app, a.program?.key], readTextFile, look) : null;
   if (tool === "pi" && pid) {
     const c = await readJson(`${home()}/.cache/herdr-roundup/context/pi/${a.address}.json`);
     if (c?.pid === pid && UUID.test(String(c.session ?? ""))) id = String(c.session).match(UUID)[0];
@@ -318,10 +313,10 @@ async function sessionId(a, tool, fg, h, alone) {
  * @param {Record<string, any>} memo
  * @param {boolean} alone
  */
-async function titleOf(a, fg, h, memo, alone) {
+async function titleOf(a, fg, h, memo, alone, look) {
   const tool = harnessOf(a);
   if (!tool || !fg) return null;
-  const id = await sessionId(a, tool, fg, h, alone);
+  const id = await sessionId(a, tool, fg, h, alone, look);
   if (!id) return null;
   const key = `${tool}:${id}`;
   let m = memo[a.address];
@@ -341,7 +336,7 @@ async function titleOf(a, fg, h, memo, alone) {
 /** `{ terminal address: title }` for this machine's agents whose session is known and says
  *  something. `memo` is the caller's, kept between looks.
  *  @param {Record<string, any>} memo @returns {Promise<Record<string, string>>} */
-export async function lookSessions(memo) {
+export async function lookSessions(memo, look = null) {
   const h = await homes();
   const byAddress = Object.fromEntries(terminals().map((t) => [t.address, t]));
   const local = agents().filter((a) => !a.address.includes("/"));
@@ -358,7 +353,7 @@ export async function lookSessions(memo) {
   const count = {};
   local.forEach((a, i) => { count[folder(a, i)] = (count[folder(a, i)] ?? 0) + 1; });
   await Promise.all(local.map(async (a, i) => {
-    const title = await titleOf(a, fgs[i], h, memo, count[folder(a, i)] === 1).catch(() => null);
+    const title = await titleOf(a, fgs[i], h, memo, count[folder(a, i)] === 1, look).catch(() => null);
     if (title) out[a.address] = title;
   }));
   const here = new Set(local.map((a) => a.address));
