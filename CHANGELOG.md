@@ -5,13 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
-### Features
-
-- feat(tabs): support panel-published button icons
-
 ### Changed
 
-- chore(release): bump version to 2.2.1
+- chore(release): bump version to 2.2.2
+
+## [2.2.2] - 2026-12-22
+
+### Features
+
+- feat(tabs): support panel-published button icons ([`e982578cb0b0`](https://github.com/Anthodev/herdr-kumi/commit/e982578cb0b068f2902075bb8a68bbb594fe4c57e24fc6a2e48e1153be74d547))
+
+**Full changelog**: [v2.2.1...v2.2.2](https://github.com/Anthodev/herdr-kumi/compare/v2.2.1...v2.2.2)
 
 ## [2.2.1] - 2026-12-21
 
