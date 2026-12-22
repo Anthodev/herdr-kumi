@@ -7,8 +7,8 @@ export const PANEL_SETTINGS_KEY = "kumi.panelSettings";
 
 /**
  * The integrated panels of the layout's `panel-body` stack, in their current order.
- * `icon` is the button's predefined icon, until the user chooses another (without a
- * choice, GitLab keeps its colour variant in the UI).
+ * `icon` is the button's predefined icon: a user's choice wins over it, and a mod's
+ * published look (`<mod>.button`, see resolvePanelButtonIcon) over the default.
  * @typedef {{ id: string, mod: string, title: string, icon: string | null }} BuiltinPanel
  */
 export const BUILTIN_PANELS = Object.freeze([
@@ -41,6 +41,7 @@ const EXT_PREFIX = "ext-";
 const SVG_LIMIT = 48;
 
 /**
+ * @typedef {{ icon: string, tint: boolean }} PublishedPanelButton
  * @typedef {{ id: string, enabled: boolean, icon?: string }} PanelSettingItem
  * @typedef {{ v: 1, items: PanelSettingItem[] }} PanelSettings
  * @typedef {{ name: string, title: string, place: string | null, overlay: boolean,
@@ -61,9 +62,12 @@ function validModName(name) {
 }
 
 /** An appHome-relative `mods/<folder>/<file>.svg` of safe names, as `svg()` takes it. */
+function safeIconPath(path) {
+  return typeof path === "string" && ICON_PATH.test(path) && !path.includes("..");
+}
+
 function validIconPath(path) {
-  if (typeof path !== "string" || path.length > 200) return false;
-  return ICON_PATH.test(path) && !path.includes("..");
+  return safeIconPath(path) && path.length <= 200;
 }
 
 /** What a user may choose: a mod's svg, or a Lucide icon (`${LUCIDE_ICONS}/<name>.svg`). */
@@ -417,6 +421,62 @@ export function panelEntries(settings, catalog) {
   const normalized = normalizePanelSettings(settings, catalog);
   const byName = catalogByName(catalog);
   return normalized.items.map((item) => entryForItem(item, byName));
+}
+
+/**
+ * The shared key a panel mod publishes its button's look at: `shared("<mod>.button")`,
+ * where the name is the mod's real folder (a builtin's `BUILTIN_PANELS[].mod`, an
+ * external's folder: `entry.name`), never a panel id (`gitlab`, `ext-foo`). Null for
+ * anything that is not a safe mod name. The mod that owns the state writes the key;
+ * the tab bar only reads it, and Herdr redraws every mod when it changes.
+ * @param {unknown} name
+ * @returns {string | null}
+ */
+export function panelButtonKey(name) {
+  if (!validModName(name)) return null;
+  return `${name}.button`;
+}
+
+/**
+ * A published button look, as read at `shared("<mod>.button")`: `{ icon, tint }` in the
+ * shape of Herdr's `programs.json` entries. `icon` goes through the same path check as
+ * a chosen icon (`mods/<folder>/<file>.svg` of safe names, no `..`; no URL, PNG or
+ * deeper path, and no Lucide path: those are a person's choice, not a publication),
+ * and `tint` must be a boolean: `true` for a one-colour glyph drawn tinted, `false`
+ * for a picture drawn as is. Any other value, `null` included, is no publication.
+ * Extra keys are ignored: a published look carries no tooltip.
+ * @param {unknown} value
+ * @returns {PublishedPanelButton | null}
+ */
+export function publishedPanelButton(value) {
+  if (!isRecord(value)) return null;
+  if (typeof value.tint !== "boolean") return null;
+  if (!validIconPath(value.icon)) return null;
+  return { icon: value.icon, tint: value.tint };
+}
+
+/**
+ * The icon a panel button draws, and whether it is tinted: the person's choice
+ * (`iconSource: "user"`, Lucide included) always wins, tinted; else the mod's
+ * published look `published` (the caller reads it at `panelButtonKey(mod)`), valid
+ * or ignored; else the panel's default icon (a builtin's predefined one, an
+ * external's own), tinted. Null when the panel has no icon at all: the caller
+ * draws its initial. `entry` is a panel entry (panelEntries) or a tab-bar
+ * descriptor carrying its `icon` and `iconSource`.
+ * @param {unknown} entry
+ * @param {unknown} published the raw `shared("<mod>.button")` value
+ * @returns {PublishedPanelButton | null}
+ */
+export function resolvePanelButtonIcon(entry, published) {
+  const panel = isRecord(entry) ? entry : {};
+  if (panel.iconSource === "user" && validIconChoice(panel.icon)) {
+    return { icon: panel.icon, tint: true };
+  }
+  const look = publishedPanelButton(published);
+  if (look !== null) return look;
+  // Defaults come from the layout or installed-mod catalog, not the shared value.
+  if (panel.iconSource !== "user" && safeIconPath(panel.icon)) return { icon: panel.icon, tint: true };
+  return null;
 }
 
 function catalogSvgs(entry) {

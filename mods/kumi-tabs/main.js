@@ -1,7 +1,7 @@
 // Modified from Herdr's `sheet-tabs` mod (version 0.1.21, Apache-2.0): see NOTICE at the repository root.
 // kumi: EVA tab strip and Power Tools panels; "names:" marks alias and drag changes.
 
-import { View, div, svg, PathBuilder, Background } from "gpui-kit";
+import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 // names: appHome, readTextFile, focused, nextCommand and notify serve the Editor button and the key commands.
 import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, home } from "herdr";
@@ -11,7 +11,7 @@ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarM
 // names: made-up tab names while shared `names.hidden` is on.
 import * as alias from "./alias.js";
 import { code, glyph, monoFont, openLayoutPanel, sizes, veil } from "./eva.js";
-import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, extName, panelEntries } from "./panel-settings.js";
+import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, extName, panelButtonKey, panelEntries, resolvePanelButtonIcon } from "./panel-settings.js";
 import { panelCatalog, requestLayoutRepair, startPanelSync } from "./panel-sync.js";
 import { morePanelWidth, panelBecameUnavailable, panelHasButton, panelToolbar, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
 // kumi: Kumi's self-updater (update/updater.js); kumi-tabs hosts it as it shows in both layouts.
@@ -447,15 +447,21 @@ export default class Tabs extends View {
         .when(p.id === on, el => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.accent)))));
   }
 
-  // kumi: a panel's icon as an element: GitLab's (see gitlabIcon()), any other its svg or, without
-  // one, its initial in an EVA glyph box sized from the density's label.
+  // kumi: a panel button's icon as an element, through the one pipeline the toolbar and this
+  // overflow share: the icon chosen in the Panels dialog, tinted; else the look the panel's mod
+  // publishes at `<mod>.button` (panelButtonKey), a tinted svg or a picture as is; else the
+  // panel's default svg, tinted. Null when the panel has no icon: the caller draws its initial.
+  panelButtonGlyph(panel) {
+    const key = panelButtonKey(panel.mod);
+    const look = resolvePanelButtonIcon(panel, key ? shared(key) : null);
+    if (!look) return null;
+    return look.tint ? svg(look.icon).size(13) : image(look.icon).size(13);
+  }
+
+  // kumi: a panel's icon in the overflow popup: its button glyph, or, without one, its initial
+  // in an EVA glyph box sized from the density's label.
   panelIconEl(t, p, ink) {
-    if (p.id === "gitlab") {
-      const icon = this.gitlabIcon(p).icon;
-      return typeof icon === "string" ? svg(icon).size(13) : icon;
-    }
-    if (p.icon) return svg(p.icon).size(13);
-    return this.initialIcon(t, p.label, ink);
+    return this.panelButtonGlyph(p) ?? this.initialIcon(t, p.label, ink);
   }
 
   initialIcon(t, label, ink) {
@@ -545,9 +551,9 @@ export default class Tabs extends View {
     // kumi: chosen and installed: a builtin whose mod folder is missing gets no button.
     if (!panelHasButton(entry)) return null;
     if (entry.kind === "external") {
-      return findNode(body, entry.id) ? { id: entry.id, kind: "external", label: entry.title, icon: entry.icon } : null;
+      return findNode(body, entry.id) ? { id: entry.id, kind: "external", mod: entry.name, label: entry.title, icon: entry.icon, iconSource: entry.iconSource } : null;
     }
-    const builtin = { id: entry.id, kind: "builtin", label: entry.title, icon: entry.icon, iconSource: entry.iconSource };
+    const builtin = { id: entry.id, kind: "builtin", mod: entry.name, label: entry.title, icon: entry.icon, iconSource: entry.iconSource };
     if (entry.id === "files") return workspace.includes("files") && findNode(body, "files") ? builtin : null;
     if (entry.id === "search") return flags.search ? builtin : null;
     if (entry.id === "sessions") return flags.sessions ? builtin : null;
@@ -729,7 +735,7 @@ export default class Tabs extends View {
       .accessibility_label(label).when(Boolean(tip) || !panelLabels, el => el.tooltip(tip ?? label))
       .text_size(s.label).font_semibold().text_color(on ? t.foreground : t.muted)
       .hover(h => h.text_color(t.foreground)).on_mouse_down("left", stop)
-      // kumi: an icon is a path (tinted with the text) or an element drawn as is (GitLab's).
+      // kumi: an icon is a path (tinted with the text) or an element drawn as is (a published picture).
       .on_click(click).child(typeof icon === "string" ? svg(icon).size(13) : icon).when(panelLabels, el => el.child(label.toUpperCase()));
   }
 
@@ -737,16 +743,14 @@ export default class Tabs extends View {
     return Boolean(v.panel && !v.panel.hidden && v.body?.active === id);
   }
 
-  // kumi: tip, an optional tooltip.
-  panelButton(v, id, label, icon, tip) {
+  panelButton(v, id, label, icon) {
     const on = this.panelOn(v, id);
     const glyph = icon ?? this.initialIcon(v.t, label, on ? v.t.foreground : v.t.muted);
-    return this.toolButton(v, `panel-${id}`, label, glyph, on, (_e, cx) => this.togglePanel(id, cx), tip);
+    return this.toolButton(v, `panel-${id}`, label, glyph, on, (_e, cx) => this.togglePanel(id, cx));
   }
 
   panelToolButton(v, panel) {
-    if (panel.id === "gitlab") return this.gitlabButton(v, panel);
-    return this.panelButton(v, panel.id, panel.label, panel.icon);
+    return this.panelButton(v, panel.id, panel.label, this.panelButtonGlyph(panel));
   }
 
   // kumi: the button that opens the overflow popup, drawn like moreTabs'.
@@ -760,17 +764,6 @@ export default class Tabs extends View {
       .on_click(() => openOverlay({ mod: "kumi-tabs", kind: "popup", width: 220,
         height: Math.min(310, panels.length * 31 + 10), props: { panels } }))
       .child(`${panels.length} ›`);
-  }
-
-  // kumi: GitLab's tanuki in the toolbar's ink, or the icon chosen in the Panels dialog.
-  gitlabIcon(p) {
-    const chosen = p.iconSource === "user" ? p.icon : null;
-    return { icon: chosen ?? "mods/gitlab-reviews/gitlab.svg", tip: "GitLab" };
-  }
-
-  gitlabButton(v, p) {
-    const { icon, tip } = this.gitlabIcon(p);
-    return this.panelButton(v, "gitlab", "GitLab", icon, tip);
   }
 
   // names: Editor, then Files, Search and Git (Changes when the slot holds Herdr's own panel); then

@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Features
+
+- feat(tabs): support panel-published button icons
+
 ### Changed
 
 - chore(release): bump version to 2.2.1

@@ -120,14 +120,18 @@ test("the GitLab panel stays configured in the stack, shown by the Panels choice
   }
 });
 
-test("kumi-tabs draws GitLab statically, with no probe flag left", () => {
+test("kumi-tabs draws every panel button through one pipeline, with no probe flag left", () => {
   const main = readFileSync(join(repo, "mods/kumi-tabs/main.js"), "utf8");
   assert.ok(!main.includes("gitlab-reviews.here"), "no probe shared key");
   assert.ok(!main.includes("GITLAB_HERE"), "no probe constant");
   assert.ok(!main.includes("gitlabTip"), "no probe-dependent tooltip");
   assert.ok(!main.includes("gitlab-color"), "no probe-coloured icon");
-  assert.match(main, /const chosen = p\.iconSource === "user" \? p\.icon : null;/);
-  assert.match(main, /icon: chosen \?\? "mods\/gitlab-reviews\/gitlab\.svg", tip: "GitLab"/);
+  assert.ok(!main.includes("gitlabIcon"), "no GitLab-specific icon");
+  assert.ok(!main.includes("gitlabButton"), "no GitLab-specific button");
+  assert.match(main, /panelButtonKey\(/, "the published look is read at <mod>.button");
+  assert.match(main, /resolvePanelButtonIcon\(/, "user choice, publication, then default");
+  assert.match(main, /svg\(look\.icon\)/, "a tinted look is drawn as an svg");
+  assert.match(main, /image\(look\.icon\)/, "an untinted look is drawn as a picture");
 });
 
 test("the layout preview is Kumi's own image, shipped inside a mod folder", () => {

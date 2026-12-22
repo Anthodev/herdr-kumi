@@ -80,8 +80,9 @@ the window, with quotas and machine stats on the bottom edge.
   blocked agents, **DONE** is colored text, **RUN** breathes while working,
   and **IDLE** is quiet text. Selecting a listed agent focuses its pane.
 - **Tabs and panels.** Tab and pane titles describe the work in front. The
-  panel buttons select a view and open or close the right panel. The GitLab
-  button is colored only when the focused repository is on GitLab.
+  panel buttons select a view and open or close the right panel. A panel mod
+  that has started may publish its button's look (below). A compatible
+  `gitlab-reviews` publishes the colored icon for a GitLab repository.
 - **Details and controls.** Hover over quota or machine stats for details.
   Open **Layout** in the sidebar or choose **Layout settings** in the
   palette to change theme, accent, density, kanji, pane gaps, the sidebar
@@ -111,12 +112,30 @@ active tab. Below it, `status-row` draws the meters, not the collectors.
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
 | Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows in automatic mode. Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
-| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button statically. |
+| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button like any other panel's. |
 | Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` completes the row. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
 
 Use `space.select`, `pane.focus` and `tab.new` for navigation and launch.
 Panel buttons call `layout.select` on `panel-body`, then `layout.show` or
-`layout.hide` on `panel`. The agents mod resizes its own block using
+`layout.hide` on `panel`. **Published panel buttons.** Any panel mod may
+publish its button's look at its own shared key `<mod>.button` (the real
+folder name, never a panel id: `gitlab-reviews.button` for the GitLab panel),
+as `{ icon, tint }` in the shape of Herdr's `programs.json` entries:
+`setShared("gitlab-reviews.button", { icon: "mods/gitlab-reviews/gitlab-color.svg", tint: false })`,
+with `null` to publish nothing. In the toolbar and the overflow menu alike,
+`kumi-tabs` then picks: the icon chosen in the Panels dialog (Lucide
+included), tinted; else a valid published look, `tint ? svg(icon) :
+image(icon)`; else the panel's default (a builtin's predefined icon, an
+external's `icon.svg` / `<mod>.svg`), tinted; else its initial. A published
+`icon` goes through the same path check as a chosen one —
+`mods/<folder>/<file>.svg` of safe names, no `..`, no URL, PNG or deeper
+path — and `tint` must be a boolean; anything else is ignored and the
+default shows. Extra keys are ignored: there is no published tooltip, the
+button keeps the panel's plain name. Herdr redraws every mod when a shared
+key changes. A panel can start publishing after it first opens; no polling
+or probe block is needed. Shared values persist across restarts, so a valid
+look stays available until the publishing mod updates or clears it. The
+agents mod resizes its own block using
 `layout.resize`. At the root, `kumi-editor-links` handles editor links,
 `kumi-toast-names` handles toasts and `kumi-pane-menu` handles the terminal menu.
 The zero-width `quick-terminal` block (`kumi-quick-terminal`) listens for
