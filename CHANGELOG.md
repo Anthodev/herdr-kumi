@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Features
+
+- feat(spaces): head each space with a band, tinted on the selected one
+
 ### Changed
 
 - chore(release): bump version to 3.0.0

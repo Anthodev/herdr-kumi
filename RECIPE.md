@@ -41,7 +41,9 @@ the window, with quotas and machine stats on the bottom edge.
   available; they do not reorder the spaces. Click a space to select it or
   a pane to focus it. One shell alone needs only the space row. When the
   focused pane is listed, highlight it instead of the space; otherwise the
-  space row carries the highlight. The wiring beside the panes has one node per
+  space row carries the highlight. A space's number runs on as a band to the end
+  of its first line: a grey that fades out, or a tint of the accent on the
+  selected space. A branch shown below stays off it. The wiring beside the panes has one node per
   tab, on the row of its first pane, with the tab's number; the tab's other panes
   hang from a second line, and a hairline stands between two tabs. An agent's
   node takes its state's color, a terminal's is a grey dot. The row of an agent

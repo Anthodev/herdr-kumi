@@ -4,7 +4,7 @@
 // kumi: prop part = edge: a gutter around the work area instead (gutters.js), for the cable.
 // The `helpers` option folds sub-agents by default; a fold click keeps the exception.
 
-import { View, div, svg } from "gpui-kit";
+import { Background, View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, HoverCard, ScrollHandle } from "gpui-base";
 import { place, badge, badgeStatus, effectiveStatus, subStatus, gitWhere, changesTip, spaceAvatar, rebuilt as isRebuilt } from "./space-text.js";
 import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, checking, props, home, readTextFile } from "herdr";
@@ -24,7 +24,7 @@ import { agentPid, lookProcKids, processLook, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { openSubagent } from "./subagent-open.js";
-import { agentVariant, button, code, floatingBackground, iconButton, label, meta, monoFont, plate, secHead, sizes, spaceBadge, spaceMark, stateNode, tabGap, unzoom, veil, wash, wire, wireHead, wireSub, withSidebarBackdrop } from "./eva.js";
+import { agentVariant, button, code, floatingBackground, iconButton, label, meta, mix, monoFont, paint, plate, secHead, sizes, spaceBadge, spaceMark, stateNode, tabGap, unzoom, veil, wash, wire, wireHead, wireSub, withSidebarBackdrop } from "./eva.js";
 import { CABLE } from "./cable.js";
 // kumi: the cable, from the front pane's row to that pane.
 import { CableStart, Gutter } from "./gutters.js";
@@ -169,6 +169,17 @@ const changesText = (/** @type {any} */ g) => [["\u2191", g?.ahead], ["\u2193", 
 function onPlate(t, el) {
   if (!isGlass(t)) return el.bg(t.chrome);
   return el.relative().child(div().absolute().left(0).right(0).top(1 - UNIT_GAP).h(1).bg(t.raised));
+}
+// kumi: the band a space's number runs on to its row's end, and the secondary ink on it. At rest a grey
+// that fades out: each space reads as a heading, and a full plate stays the mark of the pane in front
+// (`selected` is too close to any grey for a second one). The selected space's is tinted with the accent,
+// never filled with it (it would outshout that pane and what needs you). Veils: Glass stays see-through.
+/** @param {any} t @param {boolean} on */
+function band(t, on) {
+  const { badge } = sizes().wire, box = div().absolute().left(badge.x + badge.w).right(0).top((sizes().row - badge.h) / 2).h(badge.h);
+  if (on) return { ground: box.bg(veil(t.accent, "4d")), ink: mix(mix(t.chrome, t.accent, 0.3), t.foreground, 0.85) };
+  const fade = Background.linear_gradient(90, veil(t.raised, isGlass(t) ? "2b" : "c0"), veil(t.raised, "00"));
+  return { ground: box.child(paint(fade)), ink: t.dim };
 }
 // kumi: a wire passing by, `height` px of it: what draw.js's rows don't cover (a two-line head, a
 // sub-agent of a sub-agent).
@@ -1220,11 +1231,11 @@ export default class Spaces extends View {
   }
 
   // kumi: how a repository differs: "↑2 ↓1 ±3"; null when it doesn't.
-  /** @param {any} g @param {any} t @param {any} id */
-  changes(g, t, id) {
+  /** @param {any} g @param {any} id @param {import("gpui-kit").Color} ink */
+  changes(g, id, ink) {
     const text = changesText(g);
     if (!text) return null;
-    return h_flex().id(`dirty-${id}`).flex_none().font_family(monoFont()).text_size(sizes().mono).font_medium().text_color(t.muted)
+    return h_flex().id(`dirty-${id}`).flex_none().font_family(monoFont()).text_size(sizes().mono).font_medium().text_color(ink)
       .when(g.dirty > 0, (el) => el.tooltip(changesTip(g.dirty))).child(text);
   }
 
@@ -1612,8 +1623,10 @@ export default class Spaces extends View {
   /** @param {any} w @param {any} t */
   markBeside(w, t) {
     if (!this.marked || lettersOn()) return null;
-    const s = sizes(), chosen = markOf(shared(SPACE_MARKS_KEY), w.id);
-    return div().flex_none().w(s.glyph).flex().justify_center().child(spaceMark(s.logo + 2, { color: spaceFill(t, w.id), ...chosen }));
+    const s = sizes(), chosen = markOf(shared(SPACE_MARKS_KEY), w.id), own = spaceFill(t, w.id);
+    // A dark color would sink into the selected space's band: it goes halfway to the text's.
+    const color = w.active ? mix(own, t.foreground, 0.5) : own;
+    return div().flex_none().w(s.glyph).flex().justify_center().child(spaceMark(s.logo + 2, { color, ...chosen }));
   }
 
   // kumi: what follows a space's name. Inline (the default): a repo's branch, else its folder unless
@@ -1644,22 +1657,25 @@ export default class Spaces extends View {
   // isn't listed). Its secondary ink is then `muted`: `dim` is too faint on `selected`. One line,
   // the place inline after the name (placeOf; two with `git_line` below). `panes`: how many the
   // space lists; `shown`: they are drawn under this row; `front`: the pane in front is one of them.
+  // Its number runs on as a band (band()) to the row's end: its first line only, `git_line` below
+  // keeps the branch off it.
   /** @param {any} r @param {any} t @param {any} crew @param {{ panes: number, shown: boolean, lit: boolean, front: boolean }} o */
   head(r, t, crew, { panes, shown, lit, front }) {
     const { w, i, tree } = r, s = sizes();
-    const ink = lit ? t.muted : t.dim;
+    const { ground, ink } = band(t, w.active), { badge } = s.wire;
     const { beside, under, git } = this.placeOf(r);
-    const changes = git ? this.changes(r.g, t, w.id) : null;
+    const onBand = under === null && w.active;
+    const changes = git && this.changes(r.g, w.id, onBand ? ink : t.muted);
     const height = under === null ? s.row : s.row + s.row2;
     const mark = this.markBeside(w, t);
     // Past the badge, or past the logos' column once a space has a marker of its own.
-    const from = mark ? s.wire.width + 2 : s.wire.badge.x + s.wire.badge.w + 9;
+    const from = mark ? s.wire.width + 2 : badge.x + badge.w + 9;
     const text = from + (mark ? s.glyph + ROW_GAP : 0);
     const tools = this.tools(w, t, ink, panes > 0, shown);
     const crewed = !shown && (panes > 0 || crew.length > 0);
     // The name goes first: its place and its changes show when they fit beside it.
-    const toolCount = panes > 0 ? 2 : 1;
-    const room = this.inner(s) - text - ROW_END - (tools ? TOOLS * toolCount : 0) - (crewed ? this.crewWidth(crew, panes, s) + ROW_GAP : 0);
+    const toolsWidth = tools ? TOOLS * Math.min(panes + 1, 2) : 0;
+    const room = this.inner(s) - text - ROW_END - toolsWidth - (crewed ? this.crewWidth(crew, panes, s) + ROW_GAP : 0);
     const inline = under === null && changes ? changesText(r.g) : null;
     const fits = headFit(s, room, { name: names.project(w.name), place: beside, changes: inline }, ROW_GAP);
     const alone = !fits.place && !fits.changes;
@@ -1668,7 +1684,7 @@ export default class Spaces extends View {
     const line = h_flex().w_full().h(s.row).gap(s.compact && !mark ? 5 : ROW_GAP).items_center()
       .children([mark].filter(Boolean))
       .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).when(!alone, (el) => el.flex_shrink_0().max_w(Math.max(24, room * 0.6))).child(names.project(w.name)))
-      .when(fits.place, (el) => el.child(this.placeText(beside, lit || under !== null ? ink : meta(t))))
+      .when(fits.place, (el) => el.child(this.placeText(beside, w.active || under !== null ? ink : meta(t))))
       .child(div().flex_1())
       .when(fits.changes, (el) => el.child(changes))
       .when(crewed, (el) => el.child(this.crewBadge(w, crew, t, panes, ink)))
@@ -1685,9 +1701,10 @@ export default class Spaces extends View {
         cx.notify();
       })
       .on_mouse_down("right", (_e, cx) => this.menu(w, cx))
+      .child(ground)
       .when(shown, (el) => el.child(wireHead(t, s, front)))
       .when(shown && height > s.row, (el) => el.child(passing(t, s.wire.bus, s.row, height - s.row, front)))
-      .child(div().absolute().left(s.wire.badge.x).top((s.row - s.wire.badge.h) / 2).child(this.badgeFor(w, i, tree, t, crew, shown)))
+      .child(div().absolute().left(badge.x).top((s.row - badge.h) / 2).child(this.badgeFor(w, i, tree, t, crew, shown)))
       .child(line)
       .when(under !== null, (el) => el.child(h_flex().absolute().left(text).right(ROW_END).top(s.row - 3).h(s.row2).gap(ROW_GAP).items_center()
         .child(this.placeText(under ?? "", lit ? t.muted : meta(t))).children([changes].filter(Boolean))))
