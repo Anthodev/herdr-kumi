@@ -27,6 +27,7 @@
 // there. `focus: false` leaves the keyboard where it is.
 // A copy with props { keys: true, show: { stack, child, panel } } draws nothing: it sits in a
 // block that is always shown, takes that command while the panel is hidden, and shows it.
+// kumi: the side panel has two halves, a stack each: only Search's own opens and closes (halves.js).
 // The panel's own props: { back: { stack, child } }, what its header's Files button shows, and
 // { root, on }: a folder to search whatever pane has the focus.
 //
@@ -43,6 +44,7 @@ import * as external from "./external-apps.js";
 import * as fieldKeys from "./fieldkeys.js";
 import { button, field, iconButton, meta, monoFont, popHead, rail, secHead, sizes, tableHead, th, toggle, veil } from "./eva.js";
 import { emptyState, keyHints } from "./panel-parts.js";
+import { closeCommands, holdsChild, isShown, openCommands } from "./halves.js";
 
 const MOD = "kumi-project-search";
 // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
@@ -86,14 +88,9 @@ const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
 const clip = (s, most = 60) => (s.length > most ? `${s.slice(0, most)}…` : s);
 const fileKey = (path) => `\n${path}`;
 const placeKey = ({ on, cwd }) => `${on ?? ""}\n${cwd ?? ""}`;
-function findBlock(node, id) {
-  if (!node || !id) return null;
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const match = findBlock(child, id);
-    if (match) return match;
-  }
-  return null;
+// kumi: layout commands, as halves.js gives them.
+function runAll(commands) {
+  for (const { name, args } of commands) run(name, args);
 }
 
 // kumi: what a popup or dialog copy draws, out of init()'s nested ternary.
@@ -222,8 +219,7 @@ export default class ProjectSearch extends View {
   // The hidden copy's whole job: the panel is shown, and asked to take the keyboard unless
   // an ask is already waiting for it.
   summon(show) {
-    if (show?.stack && show.child) run("layout.select", { stack: show.stack, child: show.child });
-    if (show?.panel) run("layout.show", { id: show.panel });
+    runAll(openCommands(layout(), show));
     const a = /** @type {any} */ (shared(ASK));
     if (!a || Date.now() - (a.at ?? 0) > FRESH) setShared(ASK, { at: Date.now() });
   }
@@ -232,15 +228,12 @@ export default class ProjectSearch extends View {
     if (!show?.stack || !show.child) return;
     const a = /** @type {any} */ (shared(TOGGLE_ASK));
     if (a) setShared(TOGGLE_ASK, null);
-    const root = layout(), stack = findBlock(root, show.stack), panel = findBlock(root, show.panel);
-    if (stack?.active !== show.child || panel?.hidden) {
+    const root = layout();
+    if (!isShown(root, show)) {
       if (a && Date.now() - a.at < FRESH) setShared(ASK, a);
       return this.summon(show);
     }
-    const back = findBlock(stack, show.child)?.content?.props?.back;
-    if (back?.stack && back.child) run("layout.select", { stack: back.stack, child: back.child });
-    else if (stack.children?.some(child => child.id === "files")) run("layout.select", { stack: show.stack, child: "files" });
-    else if (show.panel) run("layout.hide", { id: show.panel });
+    runAll(closeCommands(root, show));
     const id = focused()?.pane, pane = panes().find(p => p.pane === id);
     if (pane) {
       run("pane.focus", { pane: id });
@@ -1002,7 +995,8 @@ export default class ProjectSearch extends View {
         this.folded = all ? new Set() : new Set(r.files.map((f) => f.path));
       }, { off: !r?.files.length }))
       .child(this.icon(t, "ps-clear", ICON.x, "Clear the search", (cx) => { this.query.set_value(""); this.query.focus(); this.keep(); this.go(cx); }, { off: !this.query.value() }))
-      .when(Boolean(this.back?.stack && this.back.child), (el) => el.child(this.icon(t, "ps-back", ICON.files, "Back to Files", () => run("layout.select", { stack: this.back.stack, child: this.back.child }))));
+      // kumi: with Files in the other half, its own button opens it.
+      .when(holdsChild(layout(), this.back), (el) => el.child(this.icon(t, "ps-back", ICON.files, "Back to Files", () => run("layout.select", { stack: this.back.stack, child: this.back.child }))));
     const name = div().id("ps-project").min_w(0).truncate().font_family(monoFont()).text_size(z.mono).text_color(t.dim).tooltip(projectName(c)).child(projectName(c));
     return (floating ? popHead : secHead)(t, "Search", c ? [name, icons] : [icons]);
   }

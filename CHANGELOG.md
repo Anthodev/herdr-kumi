@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(panel): split the side panel in two halves
+
 ### Changed
 
 - chore(release): bump version to 3.0.2

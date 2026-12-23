@@ -6,7 +6,7 @@
 export const PANEL_SETTINGS_KEY = "kumi.panelSettings";
 
 /**
- * The integrated panels of the layout's `panel-body` stack, in their current order.
+ * The integrated panels, in the order of the bases' `panel-body` stack.
  * `icon` is the button's predefined icon: a user's choice wins over it, and a mod's
  * published look (`<mod>.button`, see resolvePanelButtonIcon) over the default.
  * @typedef {{ id: string, mod: string, title: string, icon: string | null }} BuiltinPanel
@@ -17,6 +17,14 @@ export const BUILTIN_PANELS = Object.freeze([
   { id: "sessions", mod: "kumi-sessions", title: "Sessions", icon: "mods/kumi-sessions/clock.svg" },
   { id: "gitlab", mod: "gitlab-reviews", title: "GitLab", icon: "mods/gitlab-reviews/gitlab.svg" },
 ].map((panel) => Object.freeze(panel)));
+
+/** The side panel's stacks: each panel lives in one, its home half (a person's choice, upper by default). */
+export const HALF_STACKS = Object.freeze({ upper: "panel-body", lower: "panel-body-2" });
+/**
+ * What is hidden and sized for a half. Never `panel-body` itself: Herdr keeps that click, and a Kumi from before the
+ * split (an Undo), which only shows and hides the whole side panel, would open it empty for good.
+ */
+export const HALF_ROOMS = Object.freeze({ upper: "panel-upper", lower: "panel-body-2" });
 
 /** The integrated panel ids, in panel-body order. */
 export const BUILTIN_PANEL_IDS = Object.freeze(BUILTIN_PANELS.map((panel) => panel.id));
@@ -42,13 +50,14 @@ const SVG_LIMIT = 48;
 
 /**
  * @typedef {{ icon: string, tint: boolean }} PublishedPanelButton
- * @typedef {{ id: string, enabled: boolean, icon?: string }} PanelSettingItem
+ * @typedef {"upper" | "lower"} PanelHalf
+ * @typedef {{ id: string, enabled: boolean, icon?: string, half?: "lower" }} PanelSettingItem absent `half`: upper
  * @typedef {{ v: 1, items: PanelSettingItem[] }} PanelSettings
  * @typedef {{ name: string, title: string, place: string | null, overlay: boolean,
  *   icon: string | null, svgs: string[], eligible: boolean, reason: string | null }} DiscoveredPanelMod
  * @typedef {{ id: string, kind: "builtin" | "external", name: string, title: string,
  *   icon: string | null, iconSource: "user" | "mod" | null, enabled: boolean,
- *   installed: boolean, eligible: boolean, overlay: boolean }} PanelEntry
+ *   installed: boolean, eligible: boolean, overlay: boolean, half: PanelHalf }} PanelEntry
  */
 
 /** @returns {value is Record<string, any>} */
@@ -144,9 +153,12 @@ function validPanelItem(entry) {
     if (typeof entry.enabled !== "boolean") return null;
     enabled = entry.enabled;
   }
+  /** @type {PanelSettingItem} */
+  const item = { id, enabled };
   const icon = movedIconChoice(entry.icon);
-  if (!validIconChoice(icon)) return { id, enabled };
-  return { id, enabled, icon };
+  if (validIconChoice(icon)) item.icon = icon;
+  if (entry.half === "lower") item.half = "lower";
+  return item;
 }
 
 /** Inserts each missing builtin after the last already-present builtin before it. */
@@ -184,6 +196,7 @@ function defaultItems(catalog) {
  * Older choices are moved first: `kumi/icons/lucide/<name>.svg` (link.sh's old Lucide link) to
  * `mods/kumi-side/icons/lucide/`, and `mods/<name>/…` of a Power Tools mod Kumi now ships as a
  * clone (hide-names, project-search…) to `mods/kumi-<name>/…`.
+ * `half: "lower"` keeps a panel's home in the lower half; absent or any other value is the upper one.
  * Externals absent from the settings are disabled: when `catalog` is given they are
  * appended listed with `enabled: false` (eligible ones only, in catalog order);
  * without a catalog they stay unlisted. Choices for mods not currently installed
@@ -207,6 +220,21 @@ export function normalizePanelSettings(raw, catalog) {
   insertMissingBuiltins(items);
   appendCatalogExternals(items, catalog);
   return { v: 1, items };
+}
+
+/**
+ * The settings with some panels given another home half, everything else kept.
+ * @param {unknown} raw @param {unknown} catalog as for normalizePanelSettings
+ * @param {Record<string, PanelHalf>} halves by panel id
+ * @returns {PanelSettings}
+ */
+export function withPanelHalves(raw, catalog, halves) {
+  const { v, items } = normalizePanelSettings(raw, catalog);
+  return { v, items: items.map((item) => {
+    if (!Object.hasOwn(halves, item.id)) return item;
+    const { half: _half, ...rest } = item;
+    return halves[item.id] === "lower" ? { ...rest, half: "lower" } : rest;
+  }) };
 }
 
 function joinPath(base, ...parts) {
@@ -365,12 +393,17 @@ function entryIcon(item, fallback) {
   return { icon: null, iconSource: null };
 }
 
+/** @returns {PanelHalf} */
+function homeHalf(item) {
+  return item.half === "lower" ? "lower" : "upper";
+}
+
 /** @returns {PanelEntry} */
 function externalEntry(item, name, catalogEntry) {
   const { id, enabled } = item;
   if (catalogEntry === undefined) {
     return { id, kind: "external", name, title: name, ...entryIcon(item, {}), enabled,
-      installed: false, eligible: false, overlay: false };
+      installed: false, eligible: false, overlay: false, half: homeHalf(item) };
   }
   const cat = isRecord(catalogEntry) ? catalogEntry : {};
   let title = name;
@@ -378,7 +411,7 @@ function externalEntry(item, name, catalogEntry) {
   let eligible = true;
   if (cat.eligible !== undefined) eligible = Boolean(cat.eligible);
   return { id, kind: "external", name, title, ...entryIcon(item, cat), enabled, installed: true,
-    eligible, overlay: Boolean(cat.overlay) };
+    eligible, overlay: Boolean(cat.overlay), half: homeHalf(item) };
 }
 
 /**
@@ -396,7 +429,7 @@ function entryForItem(item, byName) {
   if (builtin !== undefined) {
     return { id: item.id, kind: "builtin", name: builtin.mod, title: builtin.title,
       ...entryIcon(item, builtin), enabled: item.enabled, installed: builtinInstalled(builtin, byName),
-      eligible: true, overlay: false };
+      eligible: true, overlay: false, half: homeHalf(item) };
   }
   const name = extName(item.id) ?? item.id;
   return externalEntry(item, name, byName.get(name));
@@ -412,7 +445,7 @@ function entryForItem(item, byName) {
  * catalog externals missing from the settings join it as disabled (see
  * normalizePanelSettings). `settings` may be raw shared() output. A panel's `icon` is the
  * user's valid choice (`iconSource: "user"`), else a builtin's predefined icon or an
- * external mod's own (`"mod"`), else null (its initial).
+ * external mod's own (`"mod"`), else null (its initial). `half` is its home half.
  * @param {unknown} settings
  * @param {unknown} [catalog] entries as from discoverPanelMods
  * @returns {PanelEntry[]}

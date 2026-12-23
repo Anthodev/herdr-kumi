@@ -109,6 +109,21 @@
             ]
           },
           "panel-frame": {
+            "gap": 2,
+            "divider": {
+              "width": 2,
+              "color": "#00000000",
+              "hover": "accent"
+            }
+          },
+          "panel-upper": {
+            "background": "background",
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          },
+          "panel-body-2": {
             "background": "background",
             "border": {
               "width": 1,
@@ -202,6 +217,21 @@
             ]
           },
           "panel-frame": {
+            "gap": 6,
+            "divider": {
+              "width": 2,
+              "color": "#00000000",
+              "hover": "accent"
+            }
+          },
+          "panel-upper": {
+            "background": "background",
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          },
+          "panel-body-2": {
             "background": "background",
             "border": {
               "width": 1,
@@ -295,6 +325,21 @@
             ]
           },
           "panel-frame": {
+            "gap": 10,
+            "divider": {
+              "width": 2,
+              "color": "#00000000",
+              "hover": "accent"
+            }
+          },
+          "panel-upper": {
+            "background": "background",
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          },
+          "panel-body-2": {
             "background": "background",
             "border": {
               "width": 1,
@@ -774,47 +819,72 @@
                       "type": "column",
                       "children": [
                         {
-                          "id": "panel-body",
-                          "type": "stack",
+                          "id": "panel-upper",
+                          "type": "column",
                           "children": [
                             {
-                              "id": "files",
-                              "type": "block",
-                              "content": {
-                                "mod": "kumi-files"
-                              }
-                            },
-                            {
-                              "id": "search",
-                              "type": "block",
-                              "content": {
-                                "mod": "kumi-project-search",
-                                "props": {
-                                  "back": {
-                                    "stack": "panel-body",
-                                    "child": "files"
+                              "id": "panel-body",
+                              "type": "stack",
+                              "children": [
+                                {
+                                  "id": "files",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "kumi-files"
+                                  }
+                                },
+                                {
+                                  "id": "search",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "kumi-project-search",
+                                    "props": {
+                                      "back": {
+                                        "stack": "panel-body",
+                                        "child": "files"
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "sessions",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "kumi-sessions"
+                                  }
+                                },
+                                {
+                                  "id": "gitlab",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "gitlab-reviews"
                                   }
                                 }
-                              }
-                            },
-                            {
-                              "id": "sessions",
-                              "type": "block",
-                              "content": {
-                                "mod": "kumi-sessions"
-                              }
-                            },
-                            {
-                              "id": "gitlab",
-                              "type": "block",
-                              "content": {
-                                "mod": "gitlab-reviews"
-                              }
+                              ],
+                              "active": "files"
                             }
                           ],
-                          "active": "files"
+                          "size": {
+                            "weight": 55
+                          },
+                          "min": 140
+                        },
+                        {
+                          "id": "panel-body-2",
+                          "type": "stack",
+                          "children": [],
+                          "size": {
+                            "weight": 45
+                          },
+                          "min": 140,
+                          "hidden": true
                         }
-                      ]
+                      ],
+                      "divider": {
+                        "width": 2,
+                        "color": "canvas",
+                        "hover": "accent"
+                      }
                     },
                     {
                       "id": "panel-margin",

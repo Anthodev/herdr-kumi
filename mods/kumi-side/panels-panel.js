@@ -7,8 +7,9 @@ import { appHome, closeOverlay, props, readTextFile, setShared, settings, shared
 import { field, glyph, iconButton, label, meta, monoFont, popHead, rail, sizes, veil } from "./eva.js";
 import { columnAt, fileChoice, filterGroups, gridColumns, gridLines, lucideChoices, resetChoice } from "./icon-search.js";
 import { icon, iconPath } from "./menus.js";
+import { halfMark } from "./half-mark.js";
 import { arrangePanelSections, movePanelItem, targetAtGap } from "./panel-order.js";
-import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, discoverPanelMods, normalizePanelSettings, panelEntries, panelIconChoices } from "./panel-settings.js";
+import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, discoverPanelMods, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves } from "./panel-settings.js";
 
 // A press on a grip only arms a drag; it starts once the pointer has moved this far (px at zoom
 // 1), so a plain click draws nothing new. A dragged row dims, as if lifted out of the list.
@@ -143,9 +144,15 @@ export class PanelsPanel {
     this.closePicker();
     const items = this.currentItems().map(item => {
       if (item.id !== entry.id) return item;
-      return path ? { ...item, icon: path } : { id: item.id, enabled: item.enabled };
+      const { icon: _icon, ...rest } = item;
+      return path ? { ...rest, icon: path } : rest;
     });
     this.writeItems(items);
+  }
+
+  // The panel's home: kumi-tabs then moves its block there, open if it was.
+  chooseHalf(entry, half) {
+    if (entry.half !== half) setShared(PANEL_SETTINGS_KEY, withPanelHalves(shared(PANEL_SETTINGS_KEY), this.catalog ?? [], { [entry.id]: half }));
   }
 
   moveEntry(section, id, target) {
@@ -261,6 +268,20 @@ export class PanelsPanel {
         cx.notify();
       })
       .child(div().font_family(monoFont()).text_size(s.mono + 1).child(dir < 0 ? "↑" : "↓"));
+  }
+
+  // Where the panel opens: the side panel's column, with its upper or lower half filled.
+  halfControl(v, entry) {
+    const { t, s } = v;
+    const segment = half => {
+      const on = entry.half === half;
+      return h_flex().id(`panel-${half}-${entry.id}`).w(s.row - 6).h_full().flex_none().items_center().justify_center()
+        .cursor_pointer().when(on, el => el.bg(t.selected)).when(!on, el => el.hover(st => st.bg(t.raised)))
+        .tooltip(`Opens in the ${half} half`).accessibility_label(`${entry.title} opens in the ${half} half`)
+        .on_click((_e, cx) => { if (this.drag?.moving) return; this.chooseHalf(entry, half); cx.notify(); })
+        .child(halfMark(on ? t.accent : t.dim, half));
+    };
+    return h_flex().flex_none().h(s.row - 4).border(1).border_color(t.raised).child(segment("upper")).child(segment("lower"));
   }
 
   grip(v, entry) {
@@ -428,7 +449,7 @@ export class PanelsPanel {
     const titles = v_flex().flex_1().min_w(0).justify_center().gap(1)
       .child(div().truncate().text_size(s.text).font_medium().text_color(entry.enabled ? t.foreground : t.muted).child(entry.title))
       .when(entry.name !== entry.title, el => el.child(div().truncate().font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim).child(entry.name)));
-    const badges = h_flex().flex_none().min_w(Math.round(s.mono * 8)).gap(4).items_center()
+    const badges = h_flex().flex_none().gap(4).items_center()
       .when(entry.overlay, el => el.child(this.badge(v, "may not fit")))
       .when(!entry.installed, el => el.child(this.badge(v, "not installed")));
     // The accent line where the dragged row would land, in the gap above the row (or below the last).
@@ -444,6 +465,7 @@ export class PanelsPanel {
       .child(this.iconCell(v, entry))
       .child(titles)
       .child(badges)
+      .child(this.halfControl(v, entry))
       .child(h_flex().flex_none().gap(2).items_center()
         .child(this.moveButton(v, entry, i, -1))
         .child(this.moveButton(v, entry, i, 1)))
@@ -484,7 +506,11 @@ export class PanelsPanel {
       return div().flex_none().text_size(s.mono - 1).text_color(t.dim).child(status);
     }
     const { primary, other } = arrangePanelSections(v.panels);
-    const hint = div().flex_none().text_size(s.mono - 1).text_color(t.dim).child("Drag the grip, or use ↑ ↓, to reorder.");
+    const line = text => div().text_size(s.mono - 1).text_color(t.dim).child(text);
+    const hint = v_flex().flex_none().gap(2).child(line("Drag the grip, or use ↑ ↓, to reorder."))
+      .child(line(v.panels.every(entry => entry.half === "upper")
+        ? "Move a panel to the lower half to see two at once."
+        : "Shift-click a panel’s button to move it to the other half."));
     return v_flex().flex_none().gap(s.gap).child(this.section(v, primary))
       .when(other.length > 0, el => el.child(this.otherMods(v, other))).child(hint);
   }

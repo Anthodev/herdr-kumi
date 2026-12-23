@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -475,4 +476,79 @@ test("an edit before recovery is foreign and a removed mod drops its generated b
   assert.deepEqual(statuses(await pass(f)), { [variant]: "written", [glass]: "foreign" });
   assert.equal(f.files.get(layout()), base);
   assert.equal(f.files.get(layout(glass)), manual);
+});
+
+/** The shipped base, or one from before the split. */
+function shipped({ split = true } = {}) {
+  const tree = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/layouts/herdr-kumi.json", import.meta.url), "utf8"));
+  if (!split) nodeOf(tree, "panel-frame").children.length = 1;
+  return JSON.stringify(tree, null, 2) + "\n";
+}
+const nodeOf = (node, id) => (node.id === id ? node : (node.children ?? []).map(child => nodeOf(child, id)).find(Boolean));
+const childIds = (tree, id) => nodeOf(tree, id).children.map(child => child.id);
+const lowered = (...ids) => ({ v: 1, items: ids.map(id => ({ id, enabled: true, half: "lower" })) });
+const mods = ["kumi-files", "kumi-project-search", "kumi-sessions", "one", "two"].map(name => ({ name, eligible: !name.startsWith("kumi-") }));
+
+test("with every panel in the upper half, the base is written as it is", () => {
+  assert.equal(composePanelLayout(shipped(), undefined, mods), shipped());
+  assert.equal(composePanelLayout(shipped(), { v: 1, items: [{ id: "files", enabled: true, half: "middle" }] }, mods), shipped());
+});
+
+test("a builtin and an external go to their half, and Search's stacks follow it", () => {
+  const tree = JSON.parse(composePanelLayout(shipped(), lowered("search", "sessions", "ext-one"), mods));
+  assert.deepEqual(childIds(tree, "panel-body"), ["files", "gitlab"]);
+  assert.deepEqual(childIds(tree, "panel-body-2"), ["search", "sessions", "ext-one"]);
+  assert.deepEqual([nodeOf(tree, "panel-body").active, nodeOf(tree, "panel-body-2").active], ["files", "search"]);
+  assert.equal(nodeOf(tree, "panel-body-2").hidden, true, "closed until kumi-tabs opens it");
+  assert.equal(nodeOf(tree, "ext-one").hidden, true);
+  assert.deepEqual(nodeOf(tree, "search").content.props.back, { stack: "panel-body-2", child: "files" });
+  assert.deepEqual(nodeOf(tree, "search-keys").content.props.show, { stack: "panel-body-2", child: "search", panel: "panel" });
+});
+
+test("only Files below: Search stays above with its own stack, and the upper half's active is repaired", () => {
+  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files"), mods));
+  assert.equal(nodeOf(tree, "panel-body").active, "search");
+  assert.equal(nodeOf(tree, "panel-body-2").active, "files");
+  assert.equal(nodeOf(tree, "search").content.props.back.stack, "panel-body");
+  assert.equal(nodeOf(tree, "search-keys").content.props.show.stack, "panel-body");
+});
+
+test("an unchecked panel keeps its half; one whose mod is missing stays above", () => {
+  const raw = lowered("sessions", "gitlab");
+  raw.items[0].enabled = false;
+  const tree = JSON.parse(composePanelLayout(shipped(), raw, mods));
+  assert.deepEqual(childIds(tree, "panel-body-2"), ["sessions"]);
+  assert.ok(childIds(tree, "panel-body").includes("gitlab"));
+});
+
+test("every panel below leaves an upper half that is hidden and names no active", () => {
+  const all = [...mods, { name: "gitlab-reviews", eligible: false }];
+  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files", "search", "sessions", "gitlab"), all)), upper = nodeOf(tree, "panel-body");
+  assert.deepEqual([upper.children, nodeOf(tree, "panel-upper").hidden, "active" in upper], [[], true, false]);
+});
+
+test("with nothing above but a panel whose mod is missing, the upper half is hidden with it", () => {
+  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files", "search", "sessions"), mods)), upper = nodeOf(tree, "panel-body");
+  assert.deepEqual([nodeOf(tree, "panel-upper").hidden, "active" in upper, upper.children.map(({ id, hidden }) => [id, hidden])], [true, false, [["gitlab", true]]]);
+  const mixed = lowered("files", "search", "sessions");
+  mixed.items.push({ id: "ext-one", enabled: true });
+  const above = JSON.parse(composePanelLayout(shipped(), mixed, mods));
+  assert.deepEqual([nodeOf(above, "panel-upper").hidden, nodeOf(above, "panel-body").active], [undefined, "ext-one"], "never the missing one");
+});
+
+test("a base from before the split keeps every panel in its one stack", () => {
+  const old = shipped({ split: false });
+  assert.equal(composePanelLayout(old, lowered("files", "sessions"), mods), old);
+  const tree = JSON.parse(composePanelLayout(old, lowered("files", "ext-one"), mods));
+  assert.deepEqual(childIds(tree, "panel-body"), ["files", "search", "sessions", "gitlab", "ext-one"]);
+  assert.equal(nodeOf(tree, "search").content.props.back.stack, "panel-body");
+});
+
+test("a panel-body-2 that is no stack, or a generated ID used twice, is a typed error", () => {
+  const wrong = JSON.parse(shipped());
+  nodeOf(wrong, "panel-body-2").type = "column";
+  assert.throws(() => composePanelLayout(JSON.stringify(wrong), undefined, mods), InvalidPanelLayout);
+  const taken = JSON.parse(shipped());
+  nodeOf(taken, "panel-body-2").children.push({ id: "ext-one", type: "block" });
+  assert.throws(() => composePanelLayout(JSON.stringify(taken), lowered("ext-one"), mods), InvalidPanelLayout);
 });

@@ -33,6 +33,7 @@ The look starts from EVA-UI’s Modern variant and borrows from control desks: f
 - **Status bar** — The left end says how many agents need you; click it to go to the one that has waited longest. Claude Code, Codex, OpenCode Go and Antigravity quotas sit beside machine stats in the same 28 px bar. A quota you have used up is outlined in red, with the time left before its reset. Hover for details.
 - **Layout panel** — Switch theme, accent, density, and kanji from the sidebar, without opening Herdr’s Settings.
 - **Modular panels** — Show, hide and reorder the side-panel buttons, and add panels from mods you have already installed, in Layout settings → Panels.
+- **Two panels at once** — Give a panel the lower half of the side panel, and see Files above Search, or any other two.
 - **Self-sufficient install** — a gallery copy applies on its own: both root layouts name Herdr's built-in themes, and `kumi-tabs` writes Kumi's embedded themes and managed markers itself.
 - **Updates** — Kumi tells you when a release is out. **Update** downloads, checks and installs it, keeps your edits or stops before changing anything when they conflict, and **Undo** puts the previous version back. See [Updates](#updates).
 
@@ -129,7 +130,7 @@ sh "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/kumi-pane/integrations/agent
 
 With Pi 1.10.0 and `@tintinweb/pi-subagents` 0.27.0, **Kill** is available by default for active top-level background tasks in a new local Pi session under Kumi or Kumi Glass. This includes Pi started from a menu or typed into an existing Herdr terminal. Start Pi with `KUMI_PI_STOP=0` to opt out or `KUMI_PI_STOP=1` to opt in explicitly. Existing sessions, remote terminals and sessions under other layouts are not enabled automatically. See the [recipe](RECIPE.md#how-it-behaves) for the local control channel and confirmation rules.
 
-The Jujutsu panel is optional. To add it, install `herdr-jj` and add a block with ID `jj` and `content.mod` set to `herdr-jj` under the `panel-body` stack in your layout. The toolbar shows the Jujutsu button only when that block is present.
+The Jujutsu panel is optional. To add it, install `herdr-jj` and add a block with ID `jj` and `content.mod` set to `herdr-jj` under the `panel-body` stack in your layout (or `panel-body-2`, the lower half). The toolbar shows the Jujutsu button only when that block is present.
 
 ### Hiding names
 
@@ -144,6 +145,10 @@ Open **Layout settings** (the sidebar’s top bar, or the palette): its **Panels
 Installed mods with a view can become panels too: check one in the same dialog and Kumi adds it to the generated layout (as a hidden block the tab bar then shows), which takes a moment and needs a managed layout — `./link.sh`, or `kumi-tabs`' first show after a gallery install, creates and adopts one. The dialog looks in your `mods/` folder when it opens. Mods without a view, Kumi’s own mods and mods with an unreadable `mod.json` are not offered; a choice kept for a mod you later remove stays in the list, greyed, as “not installed”. A mod that declares an overlay panel is badged “may not fit”: overlays are not sized like the 368 px panel. An added panel’s button shows the mod’s `icon.svg` (or `<mod>.svg`), else its initial; click its icon in the dialog to choose another: that default, the mod’s own SVGs, Kumi’s, or one of [Lucide](https://lucide.dev)’s ~2,200 icons, vendored inside `kumi-side` (`mods/kumi-side/icons/lucide/`). A choice saved at the old `kumi/icons/lucide/<name>.svg` place — or under an upstream Power Tools mod now shipped as a `kumi-*` clone — is moved to its new path automatically. This also works for Kumi’s own panels (Files, Search, Sessions, GitLab): their default is Kumi’s icon, or the initial for Files, and a chosen one replaces GitLab’s default icon too. The grid scrolls inside the dialog under a search field: each word you type must start a word of an icon’s name or of its Lucide tags (“git” finds `git-branch` and `folder-git`). Escape clears the search, then closes the grid.
 
 Mods are trusted code — they can use the network, run programs and read outside their own folder. Kumi installs no other mod; it only offers mods already in your `mods/` folder, so only add panels for mods you trust. When the tab bar runs out of room, the panels that do not fit gather under a “more” button at its end.
+
+**Two panels at once.** The side panel has an upper and a lower half, and each panel, Kumi’s or an added one, lives in one of them. All start in the upper half, one at a time. To move one, Shift-click its button, right-click it (**Open in upper half**, **Open in lower half**), or use the two small boxes on its row in the Panels dialog. Its button keeps its place in the tab bar.
+
+A click opens a panel in its half, in place of the one there, and leaves the other half alone; a click on a lit button closes its half, and the side panel goes with its last one. A lit button has its accent line at the top edge for the upper half and at the bottom edge for the lower one; once a panel lives below, pointing at an unlit button shows a dim line at the edge where it will open. Drag the space between the halves to share the height (each keeps at least 140 px); it follows the **Pane gaps** option. The right-click menu also has **Swap halves**, **Reset split** (55/45) and **Manage panels…**. Each space remembers its own pair. Search’s shortcut works in either half: closing Search goes back to Files when both live in the same half, else it closes Search’s half only.
 
 The full binding fragment is in [`keys.json`](keys.json).
 
@@ -179,7 +184,7 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 | Density | Normal (default) or Compact: lower rows, bars and headers, smaller text, and a narrower sidebar and side panel unless you have resized them |
 | Layout options | Kanji, Pane gaps, Sidebar button, Sidebar icon order, Space marks, and Sub-agents |
 | Git | Git line: a space's branch and changes beside its name (Inline) or under it, its folder beside the name (Below); while inline, Beside name: the branch or the folder |
-| Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), and their order |
+| Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), their order, and the half each opens in |
 | Updates | Notify (default; Off while Herdr's own updates are off), Auto or Off, beside the status and the **Check now**, **Update**, **Notes** and **Undo** buttons (see [Updates](#updates)) |
 
 The panel writes to Herdr App’s `settings.json`. A theme with a chosen accent or opacity is a file of its own in the Herdr App config, generated on demand from the bundled themes, which it never modifies: `themes/kumi-dark-accent.json` for Dark with one of the 14 accents, `themes/kumi-catppuccin.json` and `themes/kumi-glass-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json), `themes/kumi-glass-dark-accent-65.json` for Glass Dark with an accent at 65% opacity (Linux). `kumi-tabs` refreshes the ones in use when Herdr starts, so they follow an update that changes a palette.

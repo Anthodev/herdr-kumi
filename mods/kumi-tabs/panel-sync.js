@@ -81,6 +81,15 @@ export function requestLayoutRepair() {
   else notifyNotRepaired();
 }
 
+/**
+ * Writes the layouts for settings changed now, without waiting for the next tick. Only from a tab bar's own task:
+ * a run begun by a popup stops when it closes, and no other one could start. @param {AsyncContext} cx
+ */
+export function syncPanelsNow(cx) {
+  const [sync] = syncs;
+  sync?.refresh(cx);
+}
+
 class PanelSync {
   #home = appHome();
   #dirty = true;
@@ -114,6 +123,12 @@ class PanelSync {
     this.#overdue?.cancel();
     this.#overdue = this.#cx.timer.after(REPAIR_WAIT_MS, notifyNotRepaired);
     this.tick(this.#cx);
+  }
+
+  /** A pass even with the settings unchanged: a move asked again after one that didn't land. @param {AsyncContext} cx */
+  refresh(cx) {
+    this.#dirty = true;
+    this.tick(cx);
   }
 
   /** @param {AsyncContext} cx a task's or a timer's: init's belongs to whichever copy runs */
@@ -286,11 +301,14 @@ class PanelSync {
   }
 }
 
-/** @param {AsyncContext} cx */
-export function startPanelSync(cx) {
+/** @param {AsyncContext} cx @param {(cx: AsyncContext) => void} [onTick] runs at each tick, before the layouts are looked at */
+export function startPanelSync(cx, onTick) {
   const sync = new PanelSync();
   syncs.add(sync);
-  const timer = cx.timer.every(TICK_MS, task => sync.tick(task));
+  const timer = cx.timer.every(TICK_MS, task => {
+    onTick?.(task);
+    sync.tick(task);
+  });
   cx.spawn(async task => sync.tick(task));
   return () => {
     timer.cancel();

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   BUILTIN_PANELS, BUILTIN_PANEL_IDS, PANEL_SETTINGS_KEY,
-  discoverPanelMods, extId, extName, normalizePanelSettings, panelEntries, panelIconChoices,
+  discoverPanelMods, extId, extName, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves,
 } from "../lib/panel-settings.js";
 
 const builtinItems = (enabled = true) => BUILTIN_PANEL_IDS.map((id) => ({ id, enabled }));
@@ -125,7 +125,7 @@ test("a choice for an uninstalled mod is kept and reappears with the mod", () =>
   const gone = panelEntries(kept, [{ name: "other", title: "Other", icon: null, eligible: true, overlay: false }]);
   assert.deepEqual(gone.find((entry) => entry.id === "ext-back"), {
     id: "ext-back", kind: "external", name: "back", title: "back", icon: null, iconSource: null,
-    enabled: true, installed: false, eligible: false, overlay: false,
+    enabled: true, installed: false, eligible: false, overlay: false, half: "upper",
   });
 
   const back = panelEntries(kept, [{
@@ -133,7 +133,7 @@ test("a choice for an uninstalled mod is kept and reappears with the mod", () =>
   }]);
   assert.deepEqual(back.find((entry) => entry.id === "ext-back"), {
     id: "ext-back", kind: "external", name: "back", title: "Back", icon: "mods/back/icon.svg",
-    iconSource: "mod", enabled: true, installed: true, eligible: true, overlay: true,
+    iconSource: "mod", enabled: true, installed: true, eligible: true, overlay: true, half: "upper",
   });
 });
 
@@ -461,11 +461,11 @@ test("panelEntries describes builtins and appends catalog externals disabled", (
     ["files", "search", "sessions", "gitlab", "ext-alpha"]);
   assert.deepEqual(entries[0], {
     id: "files", kind: "builtin", name: "kumi-files", title: "Files",
-    icon: "mods/kumi-side/icons/lucide/folder.svg", iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false,
+    icon: "mods/kumi-side/icons/lucide/folder.svg", iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false, half: "upper",
   });
   assert.deepEqual(entries.at(-1), {
     id: "ext-alpha", kind: "external", name: "alpha", title: "Alpha", icon: "mods/alpha/icon.svg",
-    iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false,
+    iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false, half: "upper",
   });
 });
 
@@ -503,7 +503,7 @@ test("a builtin counts installed once a discovered catalog lists its mod folder"
   assert.deepEqual([gitlab.enabled, gitlab.installed, gitlab.eligible], [true, false, true], "the choice is kept");
   assert.deepEqual(panelEntries(undefined, discovered).at(-1), {
     id: "ext-project-search", kind: "external", name: "project-search", title: "Search", icon: null,
-    iconSource: null, enabled: false, installed: true, eligible: true, overlay: false,
+    iconSource: null, enabled: false, installed: true, eligible: true, overlay: false, half: "upper",
   });
 });
 
@@ -511,4 +511,27 @@ test("panelEntries accepts raw invalid settings and the builtin defaults", () =>
   const entries = panelEntries(undefined, []);
   assert.deepEqual(entries.map((entry) => [entry.id, entry.kind, entry.enabled]),
     BUILTIN_PANEL_IDS.map((id) => [id, "builtin", true]));
+});
+
+test("a panel keeps its home half; anything but \"lower\" is the upper one", () => {
+  const raw = { v: 1, items: [
+    { id: "files", enabled: true, half: "upper" }, { id: "search", enabled: true, half: "lower" },
+    { id: "sessions", enabled: false, half: "left" }, { id: "gitlab", enabled: true },
+    { id: "ext-one", enabled: true, icon: "mods/one/icon.svg", half: "lower" },
+  ] };
+  const { items } = normalizePanelSettings(raw);
+  assert.deepEqual(items.map((item) => item.half), [undefined, "lower", undefined, undefined, "lower"]);
+  assert.deepEqual(items[4], raw.items[4]);
+  assert.deepEqual(normalizePanelSettings({ v: 1, items }), { v: 1, items });
+  assert.deepEqual(panelEntries(raw).map((entry) => entry.half), ["upper", "lower", "upper", "upper", "lower"]);
+  assert.ok(panelEntries(undefined).every((entry) => entry.half === "upper"));
+});
+
+test("moving panels changes their home and nothing else", () => {
+  const raw = { v: 1, items: [
+    { id: "sessions", enabled: false, icon: "mods/kumi-sessions/clock.svg" }, { id: "files", enabled: true, half: "lower" },
+    { id: "search", enabled: true }, { id: "gitlab", enabled: true },
+  ] };
+  assert.deepEqual(withPanelHalves(raw, undefined, { sessions: "lower", files: "upper", gone: "lower" }).items, [
+    { ...raw.items[0], half: "lower" }, { id: "files", enabled: true }, raw.items[2], raw.items[3]]);
 });

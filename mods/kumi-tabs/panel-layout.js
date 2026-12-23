@@ -1,4 +1,4 @@
-import { discoverPanelMods, panelEntries } from "./panel-settings.js";
+import { discoverPanelMods, HALF_ROOMS, HALF_STACKS, panelEntries } from "./panel-settings.js";
 
 export const VARIANTS = Object.freeze(["herdr-kumi", "herdr-kumi-glass"]);
 /** Kumi's own copies of its bases and themes (scripts/sync-install.mjs), relative to appHome:
@@ -65,35 +65,88 @@ function validateNode(node, ids) {
 function inspectTree(tree) {
   const ids = new Set();
   const nodes = [tree];
-  let body = null;
+  let upper = null, lower = null, room = null;
+  const blocks = [];
   while (nodes.length) {
     const node = nodes.pop();
     validateNode(node, ids);
-    if (node.id === "panel-body") body = node;
+    if (node.id === HALF_STACKS.upper) upper = node;
+    if (node.id === HALF_STACKS.lower) lower = node;
+    if (node.id === HALF_ROOMS.upper) room = node;
+    if (node.type === "block") blocks.push(node);
     if (node.children) {
       for (const child of node.children) nodes.push(child);
     }
   }
-  if (body?.type !== "stack") throw new InvalidPanelLayout("Base has no panel-body stack");
-  return { body, ids };
+  if (upper?.type !== "stack") throw new InvalidPanelLayout("Base has no panel-body stack");
+  // A base from before the split has no lower half: every panel stays in the upper one.
+  if (lower && lower.type !== "stack") throw new InvalidPanelLayout("Base's panel-body-2 is not a stack");
+  return { upper, lower, room: room ?? upper, blocks, ids };
+}
+
+const holds = (stack, id) => stack.children.some(child => child.id === id);
+
+/** For an `active` that names no child: Herdr would report it while showing the first one. `missing`: the
+ *  builtins without their mod, never picked. */
+function resetActive(stack, missing) {
+  const first = stack.children.find(child => typeof child.id === "string" && !missing.has(child.id))?.id;
+  if (first === undefined) delete stack.active;
+  else stack.active = first;
+}
+
+/**
+ * Search names stacks in its props: `back` (what closing it shows again, in its own half) and, on its
+ * key-only copy, `show` (itself).
+ */
+function retargetSearch({ upper, lower, blocks }) {
+  const stackOf = id => (holds(lower, id) ? lower.id : upper.id);
+  for (const { id, content } of blocks) {
+    const { back, show } = content?.props ?? {};
+    if (back?.stack === upper.id) back.stack = stackOf(id);
+    if (show?.stack === upper.id) show.stack = stackOf(show.child);
+  }
+}
+
+/** Moves the builtins whose home is the lower half there. One whose mod is missing stays: alone in the
+ *  lower stack, it would be shown on a cold start, and Herdr would refuse the layout. */
+function moveToLower(upper, lower, entries) {
+  const homes = new Set(entries.filter(entry =>
+    entry.kind === "builtin" && entry.installed && entry.half === "lower").map(entry => entry.id));
+  const moved = upper.children.filter(child => homes.has(child.id));
+  if (!moved.length) return false;
+  upper.children = upper.children.filter(child => !homes.has(child.id));
+  lower.children.push(...moved);
+  return true;
 }
 
 /** Compose from the raw base; layout state (including saved clicks) is not part of this input. */
 export function composePanelLayout(baseText, settings, catalog) {
   const tree = parse(baseText);
-  const { body, ids } = inspectTree(tree);
+  const { upper, lower, room, blocks, ids } = inspectTree(tree);
 
-  const external = panelEntries(settings, catalog).filter(entry =>
+  const entries = panelEntries(settings, catalog);
+  const external = entries.filter(entry =>
     entry.kind === "external" && entry.enabled && entry.installed && entry.eligible);
-  if (!external.length) return baseText;
+  const moved = lower !== null && moveToLower(upper, lower, entries);
+  if (!external.length && !moved) return baseText;
 
-  const resetActive = typeof body.active === "string" &&
-    !body.children.some(child => child.id === body.active);
-  for (const { id, name } of external) {
+  const lostActive = typeof upper.active === "string" && !holds(upper, upper.active);
+  for (const { id, name, half } of external) {
     if (ids.has(id)) throw new InvalidPanelLayout(`Base already uses generated ID ${id}`);
-    body.children.push({ id, type: "block", hidden: true, content: { mod: name } });
+    const stack = lower !== null && half === "lower" ? lower : upper;
+    stack.children.push({ id, type: "block", hidden: true, content: { mod: name } });
   }
-  if (resetActive) body.active = body.children.find(child => typeof child.id === "string")?.id;
+  const missing = new Set(entries.filter(entry => moved && entry.kind === "builtin" && !entry.installed).map(entry => entry.id));
+  if (lostActive) resetActive(upper, missing);
+  if (upper.children.every(child => missing.has(child.id))) {
+    // Nothing left above but a panel whose mod is missing (GitLab): an outside mod showing the column must not show it.
+    room.hidden = true;
+    for (const child of upper.children) child.hidden = true;
+  }
+  if (lower !== null) {
+    if (lower.children.length && !holds(lower, lower.active)) resetActive(lower, missing);
+    retargetSearch({ upper, lower, blocks });
+  }
 
   return formatLike(tree, baseText);
 }

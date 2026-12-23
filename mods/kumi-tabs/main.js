@@ -2,7 +2,7 @@
 // kumi: Console tab cells and Power Tools panels; "names:" marks alias and drag changes.
 
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
-import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { Button, h_flex, ScrollHandle } from "gpui-base";
 // names: appHome, readTextFile, focused, nextCommand and notify serve the Editor button and the key commands.
 import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, layoutOptions, settings, home } from "herdr";
 import { paneGlyph } from "./pane-glyph.js";
@@ -10,12 +10,16 @@ import { SESSION_TITLES, tabLabel, tabLead } from "./pane-label.js";
 import { INSETS, SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 // names: made-up tab names while shared `names.hidden` is on.
 import * as alias from "./alias.js";
-import { agentVariant, glyph, hazard, minimap, mix, monoFont, openLayoutPanel, plate, rail, sizes, triangle, veil } from "./eva.js";
-import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, extName, panelButtonKey, panelEntries, resolvePanelButtonIcon } from "./panel-settings.js";
+import { agentVariant, glyph, hazard, minimap, mix, monoFont, openLayoutPanel, plate, sizes, triangle, veil } from "./eva.js";
+import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, panelButtonKey, panelEntries, resolvePanelButtonIcon } from "./panel-settings.js";
 import { Keeper } from "./keeper.js";
 import { panelCatalog, requestLayoutRepair, startPanelSync } from "./panel-sync.js";
-import { CELL_GAP, morePanelWidth, moreTabsWidth, panelBecameUnavailable, panelHasButton, panelToolbar, shownTabWidth, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
+import { CELL_GAP, morePanelWidth, moreTabsWidth, panelHasButton, panelToolbar, shownTabWidth, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
 import { TabMaps } from "./tab-map.js";
+// kumi: the side panel's two halves, and the popups of its buttons.
+import { panelHomes, panelNodes, panelTip, shownPair, togglePair } from "./panel-halves.js";
+import { HalfMenu, menuFrame, menuRow, openHalfMenu, openMenu } from "./panel-menu.js";
+import { SplitPanel, followSettings, shownNow } from "./split-panel.js";
 // kumi: Kumi's self-updater (update/updater.js); kumi-tabs hosts it as it shows in both layouts.
 import { startUpdater, updateCommand } from "./update/host.js";
 
@@ -41,18 +45,6 @@ function inkOn(hex) {
   const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16)));
   const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
-}
-
-function shownPanel(panel, body) {
-  return panel && !panel.hidden ? body?.active ?? null : null;
-}
-
-function savedPanels() {
-  try {
-    const panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    if (panels && typeof panels === "object" && !Array.isArray(panels)) return panels;
-  } catch {}
-  return {};
 }
 
 // names: the labels show only with Toolbar labels on in Power Tools Settings (shared
@@ -92,6 +84,8 @@ function sheetOf(allPanes, selected) {
 
 export default class Tabs extends View {
   init(_props, cx) {
+    // kumi: the popups below open, move and close panels too.
+    this.split = new SplitPanel();
     // Opened as the popup listing tabs scrolled out of view.
     if (props()?.hidden) {
       this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
@@ -104,6 +98,8 @@ export default class Tabs extends View {
       this.panelMenu.focus.focus();
       return;
     }
+    // kumi: a panel button's own menu (its right click).
+    if (props()?.panelHalf) { this.halfMenu = new HalfMenu(props().panelHalf, cx); return; }
     this.pressed = null;
     // names: the tab held, for the drag's feedback: { id, x, y } where it was pressed (window px);
     // `moving` once the pointer left that spot; `gap`, where it would land (0: before the first
@@ -120,7 +116,7 @@ export default class Tabs extends View {
     // kumi: where each tab's panes stand, for its mini-map.
     this.maps = new TabMaps();
     if (!checking()) {
-      const stopSync = startPanelSync(cx);
+      const stopSync = startPanelSync(cx, followSettings);
       const stopUpdater = startUpdater(cx);
       this.keeper = new Keeper(cx);
       this.close = () => {
@@ -200,8 +196,9 @@ export default class Tabs extends View {
   // kumi: a panel with no button (unchecked in Layout settings, or absent from the layout) does
   // not open here; Search is the exception — its shortcut and command stay live, only its button
   // goes. Closing the shown panel always works.
+  // kumi: in the half the panel lives in; the other half stays as it is.
   togglePanel(id, cx) {
-    const root = layout(), panel = findNode(root, "panel"), body = findNode(panel, "panel-body");
+    const nodes = panelNodes(layout()), { body } = nodes;
     if (!body) return;
     const enabled = /** @type {string[]} kumi: typed */ (shared("workspace.panels") ?? ["files", "changes"]);
     if (id === "git") {
@@ -209,49 +206,17 @@ export default class Tabs extends View {
       id = "changes";
     }
     const space = spaces().find(p => p.active);
-    if (shownPanel(panel, body) === id) { this.choosePanel(space, null, cx); return; }
-    if (id === "search") { run(`${builtinMod("search")}.open`); return; }
-    const panels = this.panelDescriptors(body, enabled, this.panelFlags(body));
-    if (!panels.some(p => p.id === id)) return;
-    this.choosePanel(space, id, cx);
+    const homes = panelHomes(nodes), now = shownNow(nodes), next = togglePair(now, homes, id);
+    const closing = now[homes.get(id)] === id;
+    if (!closing && id === "search") { run(`${builtinMod("search")}.open`); return; }
+    if (!closing && !this.panelDescriptors(body, homes, enabled, this.panelFlags(body)).some(p => p.id === id)) return;
+    this.split.choose(space, next, cx);
   }
 
-  savePanel(space, value) {
-    const panels = savedPanels();
-    if (checking() || panels[space] === value) return;
-    localStorage.setItem("panels", JSON.stringify({ ...panels, [space]: value }));
-  }
-
-  // names: back-and-forward puts a step's panel back 300 ms after its space switch; the 1 s
-  // `pending` window below keeps this restore from recording the state it is replacing.
-  showPanel(value, cx) {
-    const pending = { want: value };
-    this.pending = pending;
-    // The commands and a reset can both land before the next paint.
-    cx.timer.after(1000, cx => {
-      if (this.pending !== pending) return;
-      this.pending = null;
-      cx.notify();
-    });
-    if (value) {
-      // kumi: a generated external block starts hidden in the layout file, so show it too
-      // (and the panel first), before selecting it.
-      if (extName(value)) {
-        run("layout.show", { id: "panel" });
-        run("layout.show", { id: value });
-        run("layout.select", { stack: "panel-body", child: value });
-      } else {
-        run("layout.select", { stack: "panel-body", child: value });
-        run("layout.show", { id: "panel" });
-      }
-    } else {
-      run("layout.hide", { id: "panel" });
-    }
-  }
-
-  choosePanel(space, value, cx) {
-    if (space) this.savePanel(space.id, value);
-    this.showPanel(value, cx);
+  // kumi: a click on a panel's button or row; with Shift, it opens in the other half, its home from then on.
+  pressPanel(panel, e, cx) {
+    if (e?.modifiers?.shift && panel.movable) this.split.openInOther(spaces().find(p => p.active), panel.id, cx);
+    else this.togglePanel(panel.id, cx);
   }
 
   syncSidebar(sidebar) {
@@ -367,38 +332,6 @@ export default class Tabs extends View {
     run(e.delta.y > 0 ? "tab.prev" : "tab.next");
   }
 
-  // The first space follows the saved layout clicks. Only a space switch
-  // restores a panel from the tab row's own store. Unchecking closes a shown panel once;
-  // the user can still open Search by command without its button.
-  syncPanel(space, panel, body, available, cx) {
-    if (!space || !panel) return;
-    const now = shownPanel(panel, body);
-    const stored = savedPanels()[space.id];
-    const becameUnavailable = panelBecameUnavailable(this.availablePanels, available, now);
-    this.availablePanels = available;
-    if (space.id !== this.space) {
-      const switching = this.space !== undefined;
-      this.space = space.id;
-      this.pending = null;
-      const want = available.includes(stored) ? stored : null;
-      if (switching && want !== now) {
-        this.showPanel(want, cx);
-        return;
-      }
-    }
-    if (becameUnavailable) {
-      this.showPanel(null, cx);
-      return;
-    }
-    if (now !== null && !available.includes(now)) return;
-    if (this.pending && this.pending.want !== now) return;
-    this.pending = null;
-    // Keep choices for panels available in a different composition.
-    if (now !== null || typeof stored !== "string" || available.includes(stored)) {
-      this.savePanel(space.id, now);
-    }
-  }
-
   renderMenu(t) {
     const close = () => closeOverlay(props().overlay);
     const allPanes = panes();
@@ -407,7 +340,7 @@ export default class Tabs extends View {
     const titles = shared(SESSION_TITLES) ?? {};
     const tabs = (space?.tabs ?? []).filter(tab => this.menu.ids.includes(tab.id));
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
-    return this.menuFrame(t, "hidden-tabs", this.menu, tabs.length)
+    return menuFrame(t, "hidden-tabs", this.menu, tabs.length)
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
         else if ((e.key === "up" || e.key === "down") && tabs.length) {
@@ -422,7 +355,7 @@ export default class Tabs extends View {
       .children(tabs.map((tab, i) => {
         const lead = tabLead(tab.id, allPanes);
         const name = tabName(tab, space?.name, lead, titles, hidden);
-        return this.menuRow(t, `hidden-tab-${tab.id}`, i === this.menu.at)
+        return menuRow(t, `hidden-tab-${tab.id}`, i === this.menu.at)
           .text_color(t.foreground).on_click(() => pick(tab))
           // kumi: numbered as its cell in the row is: several shells often share one name.
           .child(tabIndex((space?.tabs ?? []).indexOf(tab)).text_color(t.dim))
@@ -432,49 +365,33 @@ export default class Tabs extends View {
       }));
   }
 
-  // kumi: both popups draw their own square frame (menuOverlay()); past nine rows they scroll.
-  menuFrame(t, id, menu, count) {
-    const s = sizes();
-    return v_flex().id(id).track_focus(menu.focus).w_full().min_h(0).py(4).bg(t.popover).border(1).border_color(t.raised).text_size(s.text)
-      .when(count > 9, el => el.h(9 * s.row + 10).overflow_y_scrollbar().mode("hover").track_scroll(menu.scroll));
-  }
-
-  menuRow(t, id, on) {
-    const s = sizes();
-    return h_flex().id(id).relative().h(s.row).px(s.pad).gap(8).items_center().flex_none().cursor_pointer()
-      .when(on, el => el.bg(t.selected).child(rail(t.accent))).hover(h => h.bg(t.hover));
-  }
-
-  menuOverlay(count, props) {
-    openOverlay({ mod: "kumi-tabs", kind: "popup", frame: "none", width: 240, height: Math.min(9, count) * sizes().row + 10, props });
-  }
-
   // kumi: the overflow popup: the panels that did not fit the toolbar, in toolbar order.
   // Clicking one switches it like its button would (and closes this).
   renderPanelMenu(t) {
     const close = () => closeOverlay(props().overlay);
     const panels = this.panelMenu.panels ?? [];
-    const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-    const on = shownPanel(panel, body);
-    const pick = (p, cx) => { close(); this.togglePanel(p.id, cx); };
-    return this.menuFrame(t, "hidden-panels", this.panelMenu, panels.length)
+    const pair = shownPair(panelNodes(layout()));
+    const lit = p => pair[p.half] === p.id;
+    const pick = (p, e, cx) => { close(); this.pressPanel(p, e, cx); };
+    return menuFrame(t, "hidden-panels", this.panelMenu, panels.length)
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
         else if ((e.key === "up" || e.key === "down") && panels.length) {
           this.panelMenu.at = (this.panelMenu.at + (e.key === "down" ? 1 : panels.length - 1)) % panels.length;
           if (panels.length > 9) this.panelMenu.scroll.scroll_to_item(this.panelMenu.at);
         }
-        else if (e.key === "enter") { if (panels[this.panelMenu.at]) pick(panels[this.panelMenu.at], cx); }
+        else if (e.key === "enter") { if (panels[this.panelMenu.at]) pick(panels[this.panelMenu.at], e, cx); }
         else return;
         cx.stop_propagation();
         cx.notify();
       })
-      .children(panels.map((p, i) => this.menuRow(t, `panel-menu-${p.id}`, i === this.panelMenu.at)
-        .text_color(p.id === on ? t.foreground : t.muted)
-        .on_click((_e, cx) => pick(p, cx))
-        .child(this.panelIconEl(t, p, p.id === on ? t.foreground : t.muted))
+      .children(panels.map((p, i) => menuRow(t, `panel-menu-${p.id}`, i === this.panelMenu.at)
+        .text_color(lit(p) ? t.foreground : t.muted)
+        .on_click((e, cx) => pick(p, e, cx))
+        .when(p.movable, el => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); close(); openHalfMenu(p); }))
+        .child(this.panelIconEl(t, p, lit(p) ? t.foreground : t.muted))
         .child(div().flex_1().min_w(0).truncate().child(p.label))
-        .when(p.id === on, el => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.accent)))));
+        .when(lit(p), el => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.accent)))));
   }
 
   // kumi: a panel button's icon as an element, through the one pipeline the toolbar and this
@@ -505,6 +422,7 @@ export default class Tabs extends View {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     if (this.menu) return this.renderMenu(t);
     if (this.panelMenu) return this.renderPanelMenu(t);
+    if (this.halfMenu) return this.halfMenu.render(t);
     // kumi: the agents' state history, for every mod that shows it.
     this.keeper?.watch(cx);
     const space = spaces().find(p => p.active);
@@ -535,9 +453,9 @@ export default class Tabs extends View {
       ...sheetOf(allPanes, selected),
       ...this.trackShown(shown, selected, cx),
     };
-    // kumi: a space remembers its panel among the buttoned ones (Files, Jujutsu, Sessions,
+    // kumi: a space remembers its panels, one per half, among the buttoned ones (Files, Jujutsu, Sessions,
     // GitLab, and any external the settings show).
-    this.syncPanel(space, tools.panel, tools.body, tools.panelIds, cx);
+    this.split.sync(space, tools.nodes, tools.panelIds, cx);
     return this.tabRow(v);
   }
 
@@ -551,7 +469,7 @@ export default class Tabs extends View {
       for (const node of INSETS) run(sidebar?.hidden ? "layout.hide" : "layout.show", node);
   }
 
-  // kumi: what this layout's panel-body actually holds, by slot.
+  // kumi: what this layout's side panel actually holds, by slot.
   panelFlags(body) {
     return {
       search: findNode(body, "search")?.content?.mod === builtinMod("search"),
@@ -568,7 +486,8 @@ export default class Tabs extends View {
   // Search and GitLab their mod in the slot. Changes/Git and Jujutsu are not in the settings:
   // they keep their place beside Sessions (else after Search, else Files, else first). An external
   // shows only once its generated block is in the layout. The catalog comes from panel-sync.
-  panelDescriptors(body, workspace, flags) {
+  // `half`: where its block is; `movable`: the settings know it, and the layout has two halves.
+  panelDescriptors(body, homes, workspace, flags) {
     const entries = panelEntries(shared(PANEL_SETTINGS_KEY), panelCatalog());
     const panels = [];
     for (const entry of entries) {
@@ -578,7 +497,9 @@ export default class Tabs extends View {
     const fixed = [];
     if (workspace.includes("changes") && flags.changes) fixed.push({ id: "changes", kind: "changes", label: flags.git ? "Git" : "Changes", icon: "mods/changes/changes.svg" });
     if (flags.jj) fixed.push({ id: "jj", kind: "jj", label: "Jujutsu", icon: "mods/changes/changes.svg" });
-    return this.withFixedPanels(panels, fixed);
+    const split = body?.children.length > 1;
+    return this.withFixedPanels(panels, fixed)
+      .map(panel => ({ ...panel, half: homes.get(panel.id) ?? "upper", movable: split && !fixed.includes(panel) }));
   }
 
   descriptorOf(entry, body, workspace, flags) {
@@ -611,14 +532,15 @@ export default class Tabs extends View {
   // a pane left of Files.
   toolsOf(root, selected, allPanes) {
     const enabled = /** @type {string[]} kumi: typed */ (shared("workspace.panels") ?? ["files", "changes"]);
-    const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+    const nodes = panelNodes(root), { panel, body } = nodes;
     const flags = this.panelFlags(body);
     const changes = enabled.includes("changes") && flags.changes;
-    const panels = this.panelDescriptors(body, enabled, flags);
+    const panels = this.panelDescriptors(body, panelHomes(nodes), enabled, flags);
     const editor = Boolean(this.hasEditor && selected);
     const editorOpen = editor && allPanes.some(p => p.tab === selected && p.mod === EDITOR_MOD);
     const tools = [editor && "editor", ...panels.map(p => p.id === "changes" && flags.git ? "git" : p.id)].filter(Boolean);
-    return { enabled, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.map(p => p.id) };
+    return { enabled, nodes, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.map(p => p.id),
+      pair: shownPair(nodes), spread: panels.some(p => p.half === "lower") };
   }
 
   // kumi: a labelled button's cell: its padding, icon and gap, then its label in upper case.
@@ -756,7 +678,7 @@ export default class Tabs extends View {
     return h_flex().id(`more-${side}`).relative().h_full().w(w).flex_none().items_center().justify_center().bg(t.chrome).cursor_pointer()
       .font_family(monoFont()).text_size(sizes().mono).font_medium().text_color(t.muted).hover(h => h.bg(t.hover).text_color(t.foreground))
       .accessibility_label(`${list.length} more tabs`).tooltip(`${list.length} more`)
-      .on_mouse_down("left", stop).on_click(() => this.menuOverlay(list.length, { hidden: list }))
+      .on_mouse_down("left", stop).on_click(() => openMenu(list.length, { hidden: list }))
       .child(side === "left" ? `‹ ${list.length}` : `${list.length} ›`);
   }
 
@@ -770,12 +692,14 @@ export default class Tabs extends View {
 
   // names: Editor toggles a pane, while Files, Search and Git switch the side panel through togglePanel().
   // kumi: a cell, on as the shown tab is; its label in upper case when there is one.
-  toolButton(v, id, label, icon, on, click, tip) {
+  // `half`: a panel's, where its line is: at the top edge, or at the bottom one for the lower half.
+  toolButton(v, id, label, icon, on, click, tip, half = "upper") {
     const { t, panelLabels } = v;
     const s = sizes();
+    const line = div().absolute().left(0).right(0).h(2).bg(t.accent);
     return h_flex().id(id).relative().h_full().min_w(v.cell).flex_grow(1).flex_shrink(0).items_center().justify_center()
       .bg(on ? t.background : t.chrome).text_color(on ? t.foreground : t.muted).cursor_pointer()
-      .when(on, el => el.child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)))
+      .when(on, el => el.child(half === "lower" ? line.bottom(0) : line.top(0)))
       .when(panelLabels, el => el.px(s.compact ? 8 : 12).gap(6))
       .accessibility_label(label).when(Boolean(tip) || !panelLabels, el => el.tooltip(tip ?? label))
       .text_size(s.label).font_semibold()
@@ -784,18 +708,19 @@ export default class Tabs extends View {
       .on_click(click).child(typeof icon === "string" ? svg(icon).size(14) : icon).when(panelLabels, el => el.child(label.toUpperCase()));
   }
 
-  panelOn(v, id) {
-    return Boolean(v.panel && !v.panel.hidden && v.body?.active === id);
-  }
-
-  panelButton(v, id, label, icon) {
-    const on = this.panelOn(v, id);
-    const glyph = icon ?? this.initialIcon(v.t, label, on ? v.t.foreground : v.t.muted);
-    return this.toolButton(v, `panel-${id}`, label, glyph, on, (_e, cx) => this.togglePanel(id, cx));
+  // kumi: with panels in both halves, an unlit one shows under the pointer the edge its line will be at.
+  halfHint(t, { id, half }) {
+    const edge = div().id(`panel-edge-${id}`).absolute().inset_0().border_color("#00000000").hover(h => h.border_color(t.dim));
+    return half === "lower" ? edge.border_b(2) : edge.border_t(2);
   }
 
   panelToolButton(v, panel) {
-    return this.panelButton(v, panel.id, panel.label, this.panelButtonGlyph(panel));
+    const { t } = v, on = v.pair[panel.half] === panel.id;
+    const icon = this.panelButtonGlyph(panel) ?? this.initialIcon(t, panel.label, on ? t.foreground : t.muted);
+    return this.toolButton(v, `panel-${panel.id}`, panel.label, icon, on, (e, cx) => this.pressPanel(panel, e, cx),
+      panelTip(panel, v.spread), panel.half)
+      .when(!on && v.spread, el => el.child(this.halfHint(t, panel)))
+      .when(panel.movable, el => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openHalfMenu(panel); }));
   }
 
   // kumi: the button that opens the overflow popup, drawn like moreTabs'.
@@ -804,7 +729,7 @@ export default class Tabs extends View {
       .bg(t.chrome).font_family(monoFont()).text_size(sizes().mono).font_medium().text_color(t.muted)
       .hover(h => h.bg(t.hover).text_color(t.foreground)).cursor_pointer()
       .accessibility_label(`${panels.length} more panels`).tooltip("More panels")
-      .on_mouse_down("left", stop).on_click(() => this.menuOverlay(panels.length, { panels }))
+      .on_mouse_down("left", stop).on_click(() => openMenu(panels.length, { panels }))
       .child(`${panels.length} ›`);
   }
 
