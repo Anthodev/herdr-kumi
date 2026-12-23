@@ -18,7 +18,9 @@ const kit = stub(`
       };
     }
   });
-  export const div = () => node("div"), svg = src => node("svg", src);
+  export const div = () => node("div"), svg = src => node("svg", src), image = svg;
+  export const Background = { linear_gradient() {}, pattern_slash() {} }, PathBuilder = { fill: () => node("path") };
+  globalThis.window = { paint_path: () => node("path") };
 `);
 const herdr = stub(`
   export const state = { closed: [], opened: [], sharedCalls: [] };
@@ -35,6 +37,7 @@ const herdr = stub(`
   export const spaces = () => state.spaces;
   export const hc = async () => ({ code: 1, stdout: "" });
   export const layoutOptions = () => state.layoutOptions ?? {};
+  export const settings = () => ({ font_family: "monospace" });
   export const exec = async (_cmd, args) => args.includes("--show-toplevel")
     ? { code: 0, stdout: "/repo\\n" } : { code: 0, stdout: "/repo/.git/worktrees/s1\\n" };
 `);

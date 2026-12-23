@@ -83,7 +83,8 @@ export const spaceAvatar = (name) => EMOJI.exec(name)?.[0] ?? ([...name][0]?.toU
 // the space is named after it (a worktree is).
 // kumi: main and master show like any branch: the row then says the folder is a repo.
 // "" when only ↑ ↓ ± are left to show; null when nothing is.
-export function gitWhere(g, tree, name) {
+// names: `show` (hidden-names.js) draws what the real names decided to keep.
+export function gitWhere(g, tree, name, show = null) {
   const raw = g.branch ?? "detached";
   // A name with an emoji in front ("🚀 api") says its repo or branch by the words after it too.
   const full = name.toLowerCase(), emoji = EMOJI.exec(name)?.[0];
@@ -91,7 +92,7 @@ export function gitWhere(g, tree, name) {
   const same = (a) => a.toLowerCase() === full || a.toLowerCase() === label;
   const branch = same(raw) ? "" : raw;
   const repo = tree || same(g.name) ? "" : g.name;
-  const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
+  const where = [repo && (show?.project(repo) ?? repo), branch && (show?.branch(branch) ?? branch)].filter(Boolean).join(" \u00b7 ");
   return !where && !g.ahead && !g.behind && !g.dirty ? null : where;
 }
 export const changesTip = (n) => `${n} uncommitted change${n === 1 ? "" : "s"}`;

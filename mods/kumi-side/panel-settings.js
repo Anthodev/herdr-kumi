@@ -12,7 +12,7 @@ export const PANEL_SETTINGS_KEY = "kumi.panelSettings";
  * @typedef {{ id: string, mod: string, title: string, icon: string | null }} BuiltinPanel
  */
 export const BUILTIN_PANELS = Object.freeze([
-  { id: "files", mod: "kumi-files", title: "Files", icon: null },
+  { id: "files", mod: "kumi-files", title: "Files", icon: "mods/kumi-side/icons/lucide/folder.svg" },
   { id: "search", mod: "kumi-project-search", title: "Search", icon: "mods/kumi-files/search.svg" },
   { id: "sessions", mod: "kumi-sessions", title: "Sessions", icon: "mods/kumi-sessions/clock.svg" },
   { id: "gitlab", mod: "gitlab-reviews", title: "GitLab", icon: "mods/gitlab-reviews/gitlab.svg" },
@@ -412,7 +412,7 @@ function entryForItem(item, byName) {
  * catalog externals missing from the settings join it as disabled (see
  * normalizePanelSettings). `settings` may be raw shared() output. A panel's `icon` is the
  * user's valid choice (`iconSource: "user"`), else a builtin's predefined icon or an
- * external mod's own (`"mod"`), else null (its initial; Files has no predefined icon).
+ * external mod's own (`"mod"`), else null (its initial).
  * @param {unknown} settings
  * @param {unknown} [catalog] entries as from discoverPanelMods
  * @returns {PanelEntry[]}
@@ -475,7 +475,7 @@ export function resolvePanelButtonIcon(entry, published) {
   const look = publishedPanelButton(published);
   if (look !== null) return look;
   // Defaults come from the layout or installed-mod catalog, not the shared value.
-  if (panel.iconSource !== "user" && safeIconPath(panel.icon)) return { icon: panel.icon, tint: true };
+  if (panel.iconSource !== "user" && (LUCIDE_PATH.test(panel.icon) || safeIconPath(panel.icon))) return { icon: panel.icon, tint: true };
   return null;
 }
 

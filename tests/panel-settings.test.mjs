@@ -225,7 +225,9 @@ test("panelEntries shows the user's icon, else the mod's, else none (the initial
   assert.deepEqual(icons("ext-away"), ["mods/kumi-sessions/clock.svg", "user"]);
   assert.deepEqual(icons("search"), ["mods/kumi-files/branch.svg", "user"]);
   assert.deepEqual(icons("sessions"), ["mods/kumi-sessions/clock.svg", "mod"]);
-  assert.deepEqual(icons("files"), [null, null]);
+  assert.deepEqual(icons("files"), ["mods/kumi-side/icons/lucide/folder.svg", "mod"]);
+  const bare = panelEntries({ v: 1, items: [{ id: "ext-bare", enabled: true }] }, catalog).find((entry) => entry.id === "ext-bare");
+  assert.deepEqual([bare.icon, bare.iconSource], [null, null]);
 
   const own = (items) => panelEntries({ v: 1, items }, catalog).find((entry) => entry.id === "ext-own");
   const cleared = own([{ id: "ext-own", enabled: true }]);
@@ -273,7 +275,7 @@ test("a builtin's picker offers its predefined icon, its mod's svgs, then Kumi's
     kumi: ["mods/kumi-files/branch.svg", "mods/kumi-files/search.svg", "mods/kumi-sessions/clock.svg"],
   });
   assert.deepEqual(panelIconChoices("kumi-files", catalog), {
-    modIcon: null, own: ["mods/kumi-files/branch.svg", "mods/kumi-files/search.svg"],
+    modIcon: "mods/kumi-side/icons/lucide/folder.svg", own: ["mods/kumi-files/branch.svg", "mods/kumi-files/search.svg"],
     kumi: ["mods/kumi-sessions/clock.svg"],
   });
   assert.deepEqual(panelIconChoices("kumi-project-search", catalog), {
@@ -459,7 +461,7 @@ test("panelEntries describes builtins and appends catalog externals disabled", (
     ["files", "search", "sessions", "gitlab", "ext-alpha"]);
   assert.deepEqual(entries[0], {
     id: "files", kind: "builtin", name: "kumi-files", title: "Files",
-    icon: null, iconSource: null, enabled: false, installed: true, eligible: true, overlay: false,
+    icon: "mods/kumi-side/icons/lucide/folder.svg", iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false,
   });
   assert.deepEqual(entries.at(-1), {
     id: "ext-alpha", kind: "external", name: "alpha", title: "Alpha", icon: "mods/alpha/icon.svg",

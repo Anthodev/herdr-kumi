@@ -1,8 +1,9 @@
+// kumi: source for the synced reader of a tab's splits. Edit here, then run scripts/sync-eva.sh.
 // The agent quicklook's data: a space's agents by tab, and each tab's panes as a small map.
 // Herdr gives mods no split arrangement; it is only in the machine's core document
 // `herdr-app` (`doc.get` over `hc connect`), whose schema calls it opaque JSON. Everything
 // here is pure and checks the form it reads: an unknown form means no map, never half a map
-// and never a throw. tests/pane-map.test.mjs runs it in node.
+// and never a throw. draw.js's mapCells() turns a map into a tab's small plan.
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -56,8 +57,8 @@ function weightOf(size) {
 }
 
 // The tree reduced to what the map draws: { dir: "row" | "column", weight, children },
-// { terminal, weight } or { mod: true, weight }. Null for the whole tab when any node is
-// of a form it doesn't know.
+// { terminal, weight, pane } or { mod: true, weight, pane } (`pane`: its id there). Null for the
+// whole tab when any node is of a form it doesn't know.
 export function paneMap(root) {
   const node = (n) => {
     if (!isObject(n)) return null;
@@ -74,13 +75,16 @@ export function paneMap(root) {
       return { dir: n.type, weight, children };
     }
     if (n.type === "block" && isObject(n.content)) {
-      if (typeof n.content.terminal === "string" && n.content.terminal) return { terminal: n.content.terminal, weight };
-      if (typeof n.content.mod === "string" && n.content.mod) return { mod: true, weight };
+      if (typeof n.content.terminal === "string" && n.content.terminal) return { terminal: n.content.terminal, weight, pane: n.id };
+      if (typeof n.content.mod === "string" && n.content.mod) return { mod: true, weight, pane: n.id };
     }
     return null;
   };
   return node(root);
 }
+
+// How many panes a map has.
+export const leafCount = (node) => (node.children ? node.children.reduce((n, c) => n + leafCount(c), 0) : 1);
 
 // The map's terminal leaves, in reading order (left to right, top to bottom).
 export function leaves(map) {

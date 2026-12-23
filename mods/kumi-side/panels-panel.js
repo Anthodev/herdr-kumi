@@ -4,9 +4,9 @@ import { readdir } from "fs/promises";
 import { div, svg } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { appHome, closeOverlay, props, readTextFile, setShared, settings, shared } from "herdr";
-import { glyph, heading, label, monoFont, rail, sizes, veil } from "./eva.js";
+import { field, glyph, iconButton, label, meta, monoFont, popHead, rail, sizes, veil } from "./eva.js";
 import { columnAt, fileChoice, filterGroups, gridColumns, gridLines, lucideChoices, resetChoice } from "./icon-search.js";
-import { icon } from "./menus.js";
+import { icon, iconPath } from "./menus.js";
 import { arrangePanelSections, movePanelItem, targetAtGap } from "./panel-order.js";
 import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, discoverPanelMods, normalizePanelSettings, panelEntries, panelIconChoices } from "./panel-settings.js";
 
@@ -280,7 +280,7 @@ export class PanelsPanel {
   // An svg tinted by the text color, else the title's initial in a glyph box, as kumi-tabs draws it.
   mark(v, path, title, ink) {
     if (path) return svg(path).size(ICON).flex_none();
-    return glyph(v.t, initialOf(title), Math.round(v.s.label * 1.2), ink);
+    return glyph(v.t, initialOf(title), Math.round(v.s.label * 1.2), { ink });
   }
 
   // The row's icon. A panel the tab bar shows opens its icon picker from here.
@@ -341,7 +341,7 @@ export class PanelsPanel {
     const { t, s } = v;
     if (!line.cells) {
       return h_flex().w_full().h(headSize(s)).pb(3).gap(6).items_end()
-        .child(label(line.head, t.dim, s.label - 1))
+        .child(label(line.head, meta(t), s.label - 1))
         .child(div().flex_none().font_family(monoFont()).text_size(s.mono - 2).text_color(t.dim).child(String(line.count)));
     }
     return h_flex().w_full().h(cellSize(s) + CELL_GAP).gap(CELL_GAP).items_start()
@@ -392,15 +392,12 @@ export class PanelsPanel {
 
   searchField(v) {
     const { t, s } = v;
-    return h_flex().id("panel-icon-search").flex_none().h(s.row).px(6).gap(6).items_center().bg(t.background)
-      .border(1).border_b(2).border_color(this.typing ? t.accent : t.raised).cursor_text()
-      .child(icon("search", 12).text_color(t.dim))
+    return field(t, this.typing).id("panel-icon-search")
+      .child(icon("search", 13).text_color(t.dim))
       .child(Input.new(this.search).flex_1().h_full().text_size(s.text - 1).text_color(t.foreground))
-      .when(this.query !== "", el => el.child(h_flex().id("panel-icon-clear").flex_none().size(s.row - 10)
-        .items_center().justify_center().text_color(t.dim).cursor_pointer().hover(st => st.text_color(t.foreground))
-        .tooltip("Clear search").accessibility_label("Clear the icon search")
-        .on_click((_e, cx) => { this.clearSearch(); this.search.focus(); cx.notify(); })
-        .child(icon("x", 11))));
+      .when(this.query !== "", el => el.child(iconButton(t, "panel-icon-clear", iconPath("x"), "Clear search", { size: s.row - 10, icon: 11 })
+        .accessibility_label("Clear the icon search")
+        .on_click((_e, cx) => { this.clearSearch(); this.search.focus(); cx.notify(); })));
   }
 
   lucideNote() {
@@ -454,12 +451,7 @@ export class PanelsPanel {
   }
 
   head(v) {
-    const { t, s } = v;
-    return h_flex().flex_none().h(s.sec).pl(s.pad).pr(6).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(heading(t, "Panels", "面")).child(div().flex_1())
-      .child(h_flex().id("panels-close").size(s.row - 6).items_center().justify_center().text_color(t.dim)
-        .hover(st => st.text_color(t.foreground)).cursor_pointer().tooltip("Close")
-        .on_click(() => this.close()).child(icon("x", 13)));
+    return popHead(v.t, "Panels", [iconButton(v.t, "panels-close", iconPath("x"), "Close").on_click(() => this.close())]);
   }
 
   section(v, section) {
@@ -481,7 +473,7 @@ export class PanelsPanel {
         .cursor_pointer().hover(st => st.bg(t.hover).text_color(t.foreground))
         .accessibility_label(`${this.otherExpanded ? "Collapse" : "Expand"} ${title}`)
         .on_click((_e, cx) => { this.otherExpanded = !this.otherExpanded; cx.notify(); })
-        .child(div().child(this.otherExpanded ? "▾" : "›")).child(div().child(title)))
+        .child(icon(this.otherExpanded ? "chevron-down" : "chevron-right", 11)).child(div().child(title)))
       .when(this.otherExpanded, el => el.child(this.section(v, entries)));
   }
 

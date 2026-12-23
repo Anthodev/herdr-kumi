@@ -8,7 +8,8 @@ const herdr = moduleUrl(`
   export const io = {};
   ${"agents checking exec hc home machines panes readTextFile setShared shared spaces terminals".split(" ")
     .map((name) => `export const ${name} = (...args) => io.${name}(...args);`).join("\n")}
-  export let layout, layoutOptions, openOverlay, props, run, theme, watchFolder;
+  export let layout, layoutOptions, openOverlay, run, theme, watchFolder;
+  export const props = () => ({});
   export const window = () => ({ platform: io.platform });
   export const settings = () => ({ wsl: io.wsl });
 `);
@@ -20,7 +21,7 @@ const modules = {
   "gpui-kit": moduleUrl(`
     export class View {}
     export let Background, div, image, svg;
-    const path = { move_to: () => path, line_to: () => path, close: () => path, build: () => null };
+    const path = { move_to: () => path, line_to: () => path, close: () => path, build: () => null, add_polygon: () => path };
     export const PathBuilder = { fill: () => path };
   `),
   "gpui-base": moduleUrl(`
@@ -88,6 +89,7 @@ function fixture(t, addresses = ["t2"], previous = [...otherRows, ...addresses.m
   const cx = {
     spawn: (fn) => { void fn(cx); },
     notify: () => {},
+    new: () => ({}),
     timer: { every: (ms, fn) => timers.push({ ms, fn }) },
   };
   return {

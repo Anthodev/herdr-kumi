@@ -5,15 +5,19 @@
 // the name or the full path) and its size, the viewer's own controls, and the ⋯ menu.
 // As the floating window (props.float, opened by kumi-files): Open in tab and Close
 // beside them, Esc closes, and only the header's free part drags the window.
-import { div, svg } from "gpui-kit";
+// kumi: its chrome is Kumi's Console look (eva.js), sized by the density: the head is a plate with
+// the file's kind, and the floating window has a square frame of its own (it is opened with
+// `frame: "none"`) and its keys in a line at the bottom.
+import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, theme, notify, watchFolder, shared, setShared, exec, run, panes, focused, closeOverlay, nextCommand } from "herdr";
-import { viewerFor, basename } from "./kinds.js";
+import { props, theme, notify, watchFolder, shared, setShared, exec, run, panes, focused, closeOverlay, nextCommand, window as app } from "herdr";
+import { viewerFor, basename, extension } from "./kinds.js";
 import { key } from "./cache-key.js";
 import { dirname, native, localPath, changedFile, normalize } from "./paths.js";
 import { VIEWERS } from "./viewers/index.js";
 import { openMenu } from "./menu.js";
-import { iconButton, rawOn } from "./viewers/controls.js";
+import { iconButton, rawOn, gapInk, GAP } from "./viewers/controls.js";
+import { button, floatingBackground, heading, hints, iconButton as bareIcon, label as caps, meta, monoFont, sizes, unzoom } from "./eva.js";
 import { MOVED, FLOAT, openTab, timerOf, newToken, fresh, answered, startFile, floatMoved, releasesFloat } from "./open-file.js";
 import { formatSize } from "./size.js";
 import { programs } from "./programs.js";
@@ -30,6 +34,10 @@ const RAW = { markdown: "markdown", json: "json", table: "text" };
 // kumi: the keys that copy a viewer's selection in the floating window (key()): Ctrl+C, Cmd+C
 // on macOS (Herdr spells the platform key cmd), and Ctrl+Shift+C as in Herdr's terminals.
 const COPY = new Set(["ctrl-c", "cmd-c", "ctrl-shift-c"]);
+// kumi: what the head calls each viewer's files, and the widths under which it leaves out the
+// window's title, then the folder, then the size.
+const KINDS = { markdown: "Markdown", json: "JSON", table: "Table", image: "Image", pdf: "PDF" };
+const TITLE_FROM = 760, FOLDER_FROM = 600, SIZE_FROM = 440;
 
 export class Preview {
   init(_props, cx) {
@@ -237,9 +245,7 @@ export class Preview {
 
   // A window control: like iconButton, with the click's cx (Open in tab waits on a timer).
   windowButton(id, icon, tip, action, t) {
-    return div().id(`kumi-preview-${id}`).size(28).flex().items_center().justify_center().rounded(7).cursor_pointer()
-      .bg(t.chrome).text_color(t.muted).hover((s) => s.text_color(t.foreground))
-      .tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(iconPath(icon)).size(14));
+    return bareIcon(t, `kumi-preview-${id}`, iconPath(icon), tip).on_click((_e, cx) => action(cx));
   }
 
   // kumi: the floating window's Copy button. A drag cannot select rendered Markdown there (see
@@ -276,32 +282,50 @@ export class Preview {
     }) : el;
     // In the window the name and folder are plain text, part of what drags it.
     const label = (id, text, what) => float ? div().id(id).min_w(0).truncate().child(text) : this.copier(id, text, what, t);
-    const control = (id, label, tip, action) => div().id(id).h(26).px(9).flex().items_center().rounded(6).cursor_pointer().text_size(12)
-      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip).on_click(action).child(label);
+    const s = sizes(), wide = unzoom(this.size.width), small = s.text - 1.5;
     return v_flex().id("kumi-preview").size_full()
-      .when(float, (el) => el.track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
+      .when(float, (el) => el.track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx)).border(1).border_color(t.raised))
+      .min_h(0).bg(float ? floatingBackground(t) : t.background).text_color(t.foreground).text_size(13)
+      .child(h_flex().h(float ? s.popup : s.head).flex_none().pl(s.pad + 2).pr(s.pad - 4).gap(8).items_center().bg(t.chrome).border_b(GAP).border_color(gapInk(t))
         // A press on its free part drags the window and gives it the keyboard, for Esc.
         .when(float, (el) => el.on_mouse_down("left", () => { this.childKeys = false; this.handle.focus(); }))
-        .when(this.history.length > 0, (el) => el.child(still(control("kumi-preview-back", "←", `Back to ${basename(this.history.at(-1))}`, (_e, cx) => this.back(cx)))))
-        .child(h_flex().flex_1().min_w(0).gap(8).items_center().pl(this.history.length ? 0 : 4)
-          .child(label("kumi-preview-name", basename(this.file ?? ""), "name").flex_none().max_w(320).font_semibold())
-          .child(label("kumi-preview-path", this.file ? native(dirname(this.file), this.system) : "", "path").flex_shrink(1).text_size(12).text_color(t.dim))
-          .when(this.bytes != null, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(formatSize(this.bytes))))
+        .when(this.history.length > 0, (el) => el.child(still(button(t, "←").id("kumi-preview-back").tooltip(`Back to ${basename(this.history.at(-1))}`).on_click((_e, cx) => this.back(cx)))))
+        .when(float && wide >= TITLE_FROM, (el) => el.child(heading(t, "Preview", { height: 17 })))
+        .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden()
+          // The name gives way last: the folder shrinks first, then goes.
+          .child(label("kumi-preview-name", basename(this.file ?? ""), "name").flex_shrink(1).max_w(320).text_size(s.text).font_semibold())
+          .when(Boolean(this.file), (el) => el.child(caps(KINDS[viewerFor(this.file)] ?? extension(this.file), meta(t), s.label - 1)))
+          .when(Boolean(this.file) && wide >= FOLDER_FROM, (el) => el.child(label("kumi-preview-path", native(dirname(this.file), this.system), "path").flex_shrink(30).text_size(small).text_color(t.dim)))
+          .when(this.bytes != null && wide >= SIZE_FROM, (el) => el.child(div().flex_none().font_family(monoFont()).text_size(s.mono - 0.5).text_color(t.dim).child(formatSize(this.bytes))))
           .child(div().flex_1()))
-        .child(still(h_flex().id("kumi-preview-controls").flex_none().gap(8).items_center())
+        .child(still(h_flex().id("kumi-preview-controls").flex_none().gap(s.compact ? 2 : 4).items_center())
           .when(Boolean(state && viewer?.toolbar), (el) => el.child(viewer.toolbar(state, env)))
           .when(Boolean(this.file), (el) => el.child(iconButton("more", "more", "Open in editor, reveal, copy the path…", false, () => openMenu(this.file, this.on))))
           .when(float && typeof state?.text === "string", (el) => el.child(this.copyButton(t)))
           .when(float && Boolean(this.file), (el) => el.child(this.windowButton("to-tab", "to-tab", "Open in a tab", (cx) => this.toTab(cx), t)))
           .when(float, (el) => el.child(this.windowButton("close", "close", "Close (Esc)", () => closeOverlay(props()?.overlay), t)))))
-      .child(still(v_flex().id("kumi-preview-body")).flex_1().min_h(0).on_size_change((size, cx) => { this.size = size; cx.notify(); })
-        .child(state ? viewer.render(state, env) : this.placeholder(t)));
+      // kumi: twice over on Glass, so what is under the window doesn't show through the text.
+      .child(still(v_flex().id("kumi-preview-body")).flex_1().min_h(0).when(float, (el) => el.bg(t.background)).on_size_change((size, cx) => { this.size = size; cx.notify(); })
+        .child(state ? viewer.render(state, env) : this.placeholder(t)))
+      .when(float, (el) => el.child(still(hints(t, this.keysHere()).id("kumi-preview-keys")).bg(t.chrome)));
+  }
+
+  // kumi: the keys the floating window answers (key()), for the line at its bottom.
+  keysHere() {
+    /** @type {[string, string][]} */ const keys = [["Esc", "close"]];
+    // Rendered Markdown, or a read-only editor (Raw, or any text file).
+    if (this.state && (this.viewer.copyText || this.state.raw || this.viewer === VIEWERS.code)) {
+      keys.push([app()?.platform === "macos" ? "⌘C" : "Ctrl C", "copy the selection"]);
+    }
+    return keys;
   }
 
   // kumi: out of render()'s nested ternary.
   placeholder(t) {
-    return div().p(14).text_color(this.error ? t.ansi1 : t.dim).child(this.error ?? "Loading…");
+    const s = sizes(), page = v_flex().flex_1().min_h(0).items_center().justify_center().text_size(s.text - 1);
+    if (!this.error) return page.text_color(t.dim).child("Loading…");
+    return page.child(v_flex().max_w(440).mx(12).px(16).py(s.compact ? 8 : 12).gap(6).bg(t.chrome)
+      .child(heading(t, "Error", { color: t.blocked, height: 17 })).child(div().min_w(0).text_color(t.muted).child(this.error)));
   }
 
   // The floating window's keys, which reach it while it or a field in it holds the keyboard. Esc

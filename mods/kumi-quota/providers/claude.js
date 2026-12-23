@@ -52,6 +52,7 @@ export default {
   id: "claude",
   name: "Claude",
   icon: "icons/claude.svg",
+  tint: true, // kumi: one shape in one color, in the bar's ink like the others
   helper: "helpers/claude-usage.sh",
   parse,
 };

@@ -8,25 +8,31 @@ the window, with quotas and machine stats on the bottom edge.
 
 ## What you see
 
-- **Left — sidebar.** Starts at 268 px wide. The 46 px header holds the layout
+- **Left — sidebar.** Starts at 268 px wide. The 40 px header holds the layout
   name, settings and fold controls. Spaces take the free height. The agent
   list grows upward with its rows to 40% of the combined Spaces and Agents
   height, above a 28 px footer. Drag its top edge to keep a fixed height.
   Choose **Automatic height** in the Agents sort menu to fit the rows again.
-- **Right — work area.** A 46 px tab bar sits above the active tab. Each pane
-  has a 32 px header with its work title and, for supported agents, a context
-  meter. A 368 px panel on the right is hidden by default; it can show files,
-  search, sessions or GitLab. An 8 px margin flanks the sheet.
-- **Bottom of the work area — status bar.** A 28 px strip holds Claude Code,
-  Codex, OpenCode Go and Antigravity quotas, machine stats and navigation controls. Thin cell meters keep
-  the numbers readable without adding another sidebar section.
-- **Style.** EVA-UI Modern: square shapes, uppercase labels, optional kanji
-  and terminal-font numbers. Dark uses a zinc background (`#09090b`), a
-  `#1f1f23` selection and a `#d5b465` amber accent. The focused pane row gets
-  a 2 px accent rail. Light and Catppuccin Mocha use the same structure;
-  Glass Dark, Glass Catppuccin and Glass Light use translucent colors, made for
-  macOS's window blur. Compact density shrinks the 46 px top bars to 30 px and
-  the status bar and pane headers to 22 px.
+- **Right — work area.** A 40 px tab bar sits above the active tab; a tab shows
+  its number, a small map of its splits, its title and its agent's state. Each
+  pane has a 30 px header with its work title and, for supported agents, a
+  context gauge. A 368 px panel on the right is hidden by default; it can show
+  files, search, sessions or GitLab.
+- **Bottom of the work area — status bar.** A 28 px strip opens with the agents
+  that need you (or All clear), their number, the machine, its branch and the
+  palette's key. Claude Code, Codex, OpenCode Go and Antigravity quotas and
+  machine stats follow, as rails and small stacks that mark their limit. What is
+  said elsewhere leaves first when the window is narrow.
+- **Style.** EVA-UI Modern as a control desk: filled plates with 2 or 3 px of
+  near-black canvas between them, square shapes, uppercase labels, optional
+  kanji that translate them, figures in seven segments. Dark puts `#18181b` plates and a
+  `#0d0d10` terminal on a `#040405` canvas, with a `#29292e` selection and a
+  `#d5b465` amber accent. The focused pane's row takes the selection, with the
+  accent on its wiring in Spaces and on a 2 px rail in Agents. Light, on a grey
+  canvas, and Catppuccin Mocha use the same structure; Glass Dark, Glass
+  Catppuccin and Glass Light use translucent colors, made for macOS's window
+  blur. Compact density shrinks the 40 px top bars to 26 px and the status bar
+  and pane headers to 22 px.
 
 ## How it behaves
 
@@ -35,7 +41,18 @@ the window, with quotas and machine stats on the bottom edge.
   available; they do not reorder the spaces. Click a space to select it or
   a pane to focus it. One shell alone needs only the space row. When the
   focused pane is listed, highlight it instead of the space; otherwise the
-  space row carries the highlight. Expand an agent's sub-agents as a tree:
+  space row carries the highlight. The wiring beside the panes has one node per
+  tab, on the row of its first pane, with the tab's number; the tab's other panes
+  hang from a second line, and a hairline stands between two tabs. An agent's
+  node takes its state's color, a terminal's is a grey dot. The row of an agent
+  that needs you, is done or works also carries a wash of that color. A folded
+  space keeps up to three nodes, the number of its other panes and its worst
+  state. A 2 px cable runs from a node on the front pane's row to that pane,
+  through the gutter beside the sidebar: into its header, or, in a split, along
+  the gutter above or below the panes to its corner, with a node at each turn.
+  A pane alone in its tab, or zoomed, wears brackets at its four corners and a
+  line over its top. Both take the accent or, when its agent needs you, the
+  needs-you color. A folded or hidden sidebar has no cable. Expand an agent's sub-agents as a tree:
   the terminals it started with `hc run`, and those without a terminal, where a click opens
   its live conversation in a floating `kumi-subagent` window (with an action to open it in a
   dedicated tab, which keeps a button to focus the parent pane). These include pi's child
@@ -76,14 +93,22 @@ the window, with quotas and machine stats on the bottom edge.
   launcher is needed. A missing terminal, a different layout or an unreachable app
   leaves automatic stop disabled. `KUMI_PI_STOP=0` opts out; `KUMI_PI_STOP=1`
   explicitly opts in without layout detection. Neither changes a session already running.
-- **Agents.** Group by space, then by state: **NEED** is a filled plate for
-  blocked agents, **DONE** is colored text, **RUN** breathes while working,
-  and **IDLE** is quiet text. Selecting a listed agent focuses its pane.
-- **Tabs and panels.** Tab and pane titles describe the work in front. The
-  panel buttons select a view and open or close the right panel. A panel mod
+- **Agents.** Group by space, then by state. An agent that needs you (**NEED**) is
+  the one filled red block of the list, hatched at its edge. **DONE** is a filled
+  plate, **RUN** an outlined one whose mark breathes, **IDLE** a quiet outline.
+  Each row shows the time in its state, in minutes, hours or days, never seconds,
+  and a strip of its last hour. Herdr says since when the current state lasts;
+  `kumi-tabs` records the ones before it in shared `kumi.stateHistory`, and only
+  what it saw: a stretch with Herdr closed or under another layout stays empty.
+  Selecting a listed agent focuses its pane.
+- **Tabs and panels.** Tab and pane titles describe the work in front. A split
+  tab's map follows its real arrangement, read from the core's document; when
+  that can't be read (on Windows, or with its machine away), it only counts the
+  panes. The panel buttons select a view and open or close the right panel. A panel mod
   that has started may publish its button's look (below). A compatible
   `gitlab-reviews` publishes the colored icon for a GitLab repository.
-- **Details and controls.** Hover over quota or machine stats for details.
+- **Details and controls.** Hover over quota or machine stats for details. A click
+  on the status bar's red plate goes to the agent that has waited longest.
   Open **Layout** in the sidebar or choose **Layout settings** in the
   palette to change theme, accent, density, kanji, pane gaps, the sidebar
   button, the sidebar icon order, space marks, sub-agents, the git line, what goes beside a name or the update mode. See [Shortcuts](README.md#usage) and
@@ -106,6 +131,19 @@ the window, with quotas and machine stats on the bottom edge.
 `sidebar` and `work` columns. The `work-body` holds the sheet and `panel`;
 `panel-body` is a stack that starts on `files`. The main block shows the
 active tab. Below it, `status-row` draws the meters, not the collectors.
+The sidebar, `tabs-row` and `status-row` have a 2 px `gap` on a `canvas`
+background: that is what separates the plates. `tabs-inset` and `status-inset`,
+0 px wide, give the last two that gap beside the sidebar and hide with it. A gap
+also shows beside a 0 px block, so `search-keys` and `quick-terminal`, which only
+listen for their keys, sit in `work-body`, which has none.
+
+A mod can't draw outside its block, so the space around the panes is four blocks
+of their own, `gutter-left`, `-top`, `-right` and `-bottom` (`kumi-spaces` with
+`part: "edge"`), as wide as that space: 2 px plus the **Pane gaps** option. They draw
+the cable and the brackets. For the same reason the sidebar's frame is four
+lines (`sidebar-line-*`), the right one crossed by the cable. The copies of one mod
+share its module's state: the Spaces list hands its front row's place to the
+gutters there, at every scroll, without `setShared`, which would redraw every mod.
 
 | Role | Blocks and mods |
 | --- | --- |
@@ -113,7 +151,7 @@ active tab. Below it, `status-row` draws the meters, not the collectors.
 | Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows in automatic mode. Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
 | Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button like any other panel's. |
-| Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` completes the row. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
+| Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` opens the row: the agents that need you, their number, the machine and its branch, the palette's key. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
 
 Use `space.select`, `pane.focus` and `tab.new` for navigation and launch.
 Panel buttons call `layout.select` on `panel-body`, then `layout.show` or
@@ -168,26 +206,51 @@ while the first request is unconfirmed. Closing the old tab drops that
 association without killing any late starter. A shell left by the former
 singleton has no owner record and is neither adopted nor stopped.
 
-Read colors from Herdr's `theme()` and density from
-[`lib/eva.js`](lib/eva.js). This helper is copied locally to each consuming
-mod; [`lib/panel-settings.js`](lib/panel-settings.js) likewise (edit the
-`lib/` source, then run `sh scripts/sync-panels.sh`). Lucide's icons are vendored in
+Read colors from Herdr's `theme()` and sizes from
+[`lib/eva.js`](lib/eva.js). Herdr loads a mod from its own folder, so the helpers
+in [`lib/`](lib) are copied into each mod that imports them (the README's
+[Development](README.md#development) says what each one holds): edit the source,
+then run `sh scripts/sync-eva.sh`, which also brings the helpers a helper
+imports, or `sh scripts/sync-panels.sh` for
+[`lib/panel-settings.js`](lib/panel-settings.js).
+
+A mod never writes a Japanese word: it names a Latin label, and
+[`lib/words.js`](lib/words.js) translates it. A label without an entry shows
+alone, as every label does with the Kanji option off. The words are drawings,
+one svg each in `mods/kumi-side/kanji/`, named by their code points, with their
+license beside them. `uv run scripts/kanji.py` rewrites them all from Noto Serif
+CJK JP at weight 900, condensed to 62%.
+
+Lucide's icons are vendored in
 `mods/kumi-side/icons/lucide/` (one svg each, `index.json` with their names and tags, and
 their `LICENSE` beside them) by `node scripts/vendor-lucide.mjs` from a pinned
 `lucide-static`, and they arrive with the `kumi-side` mod — `./link.sh` no longer links
 `icons/`; a panel's chosen icon is stored as `mods/kumi-side/icons/lucide/<name>.svg`, and
 a choice saved at the old `kumi/icons/lucide/<name>.svg` place is moved there automatically.
-The Layout panel writes settings and generates both Catppuccin palettes from
-the same Mocha accent (14 choices, lavender by default). Both rows list Dark,
-Catppuccin and Light in that order. With **Follow system**, Glass Light pairs
-with Glass Dark by default or with Glass Catppuccin if selected.
-The panel generates `themes/kumi-glass-catppuccin.json` on demand from the bundled
-`themes/catppuccin-mocha.json`. It reuses the existing accent key and the Glass
-layout generated from the source layout. No extra theme is required.
-Upstream mods and their versions are listed in
+
+The Layout panel writes settings and generates the themes that carry a choice.
+Both rows list Dark, Catppuccin and Light in that order. With **Follow system**,
+Glass Light pairs with Glass Dark by default or with Glass Catppuccin if selected.
+Five theme files ship, in `themes/`. What a person makes of them is a file of its
+own in the Herdr App home, derived from the copies in
+`mods/kumi-tabs/install/themes/` and never written over a shipped one, which can
+be a link into a checkout and belongs to the updater:
+
+| Derived file | What it is |
+| --- | --- |
+| `kumi-dark-accent`, `kumi-light-accent`, `kumi-glass-dark-accent`, `kumi-glass-light-accent` | The theme with the accent chosen for its family, rewritten when the choice changes. Light takes Catppuccin Latte's version of an accent, darkened until it reads at 4.5:1. |
+| `kumi-catppuccin`, `kumi-glass-catppuccin` | `catppuccin-mocha` with its accent, lavender by default. |
+| A Glass name followed by `-<0 to 100>`, such as `kumi-glass-dark-accent-65` | The same at a custom opacity (Linux). |
+
+A family (Dark, Catppuccin, Light) shares its accent with its Glass twin, in
+shared `kumi.accent.dark`, `kumi.accent` and `kumi.accent.light`.
+`lib/theme-variants.js` names and computes them all, and `kumi-tabs` rewrites the
+ones in use when Herdr starts, so they follow a changed palette. No extra theme
+is required. Upstream mods and their versions are listed in
 [Requirements](README.md#requirements).
 
-The spaces mod runs `git` for repository details and `hc` for remote state.
+The spaces mod runs `git` for repository details and `hc` for remote state and a
+tab's splits; the tab bar reads the splits the same way for its maps.
 Quota helpers run the local `claude` and `codex` CLIs and read session logs;
 Antigravity's asks the pi-antigravity-acp-provider agy server for `/usage`, and
 OpenCode Go's calls its usage API with the Go key from `auth.json`.
@@ -315,13 +378,20 @@ real `apply.sh` against a temporary Herdr home.
 - Theme and Glass changes use theme files and the generated Glass layout,
   not layout-option patches for colors or window blur. On Linux, the Layout panel
   keeps the chosen Glass opacity in shared state and generates custom variants
-  for all three palettes without changing the shipped themes. For Glass Catppuccin,
-  the file is `themes/kumi-glass-catppuccin-<N>.json`, where `N` is the opacity
-  percentage. The generated Glass layout also
+  for all three palettes without changing the shipped themes (the files are listed
+  in [Built from](#built-from)). On Glass, `canvas` is fully transparent: never fill
+  with it, nothing would show. The generated Glass layout also
   sets `terminal_opacity` 0: terminal cells paint no background, so the pane
   frame's `background` surface — the alpha the Glass themes and the custom
-  opacity set — is what shows in the central panel. Change
-  `lib/eva.js`, not the per-mod copies.
+  opacity set — is what shows in the central panel.
+- Change `lib/`, not the per-mod copies. Row heights and font sizes come from
+  `sizes()` in `lib/eva.js`; the heights of the top bars, the status bar, the
+  sidebar's footer and the pane headers are also in the source layout and its
+  `density` option, so change both.
+- Herdr stops a render whose script takes over 50 ms, and building a path costs up
+  to half a millisecond. Draw with `lib/draw.js`, which builds each shape once.
+- `kumi-tabs` alone writes the agents' state history, because it is always on
+  screen: a change to it must keep that watch going. Other mods only read it.
 - In Glass themes, the `popover` color role automatically retains 15% of the
   theme's remaining transparency. At 60% theme opacity, the backgrounds of
   Kumi's floating windows, menus, dialogs and popups are 94% opaque. This
@@ -336,7 +406,8 @@ real `apply.sh` against a temporary Herdr home.
   `kumi/managed/themes.json`); a link or an edit is someone else's and stays. A recipe copy of `themes/` likewise never overwrites an
   existing theme file. Regenerate the install copies with
   `node scripts/sync-install.mjs` after editing a root layout, a theme or `VERSION`
-  (then `node scripts/sync-install.mjs --check`).
+  (then `node scripts/sync-install.mjs --check`). Never edit a derived theme (an
+  accent, an opacity, Catppuccin): it follows the shipped palette at the next start.
 - Nine Power Tools mods ship as `kumi-*` clones (see the README's Mods table). An
   upstream folder of the same feature left in `mods/` duplicates palette entries
   (Hide Names twice): say so, and ask before removing the upstream folder — never
@@ -350,6 +421,12 @@ real `apply.sh` against a temporary Herdr home.
   version and integrity at the top of `scripts/vendor-lucide.mjs`, run
   `node scripts/vendor-lucide.mjs` (it downloads, checks and only reads the package), then
   `node scripts/vendor-lucide.mjs --check`, which also runs offline in the checks.
+- `mods/kumi-side/kanji/` is generated too. For a new word, add its label in lower case to
+  `lib/words.js` and run `uv run scripts/kanji.py`: it needs the variable Noto Serif CJK JP,
+  found through `fc-match` or given as an argument (`NotoSerifCJK-VF.ttc`), and `uv` fetches a
+  pinned `fonttools` for the run. Then run `sh scripts/sync-eva.sh`. The word must be a
+  translation of its label. `tests/kanji-words.test.mjs` fails on a word without its drawing, a
+  drawing without its word, or a Japanese character written in a mod.
 - After any change under `mods/kumi-*`, run `node scripts/sync-install.mjs`, then `--check`.
   The manifest lists every file there that `.gitignore` doesn't exclude, so a stray file
   lands in it and CI fails against `git ls-files -s`; a stale manifest makes an installed
@@ -366,7 +443,9 @@ real `apply.sh` against a temporary Herdr home.
   only once it is drawn.
 - Hot reload does not follow edits through a mod symlink. After changing a
   linked mod, touch the symlink with `touch -h` before checking it in Herdr.
-- A gallery preview should be captured from demo data, not a live workspace.
+- A gallery preview should be captured from demo data, not a live workspace. On Glass,
+  `herdr-app shot` keeps the transparency: put a wallpaper behind the picture, and say so where
+  you show it.
 
 ## Done when
 
@@ -374,7 +453,9 @@ real `apply.sh` against a temporary Herdr home.
   context without changing the order. A space with multiple panes puts the
   single selection on the pane in front, with a fallback to the space when
   that pane is hidden.
-- Four agent states render distinctly. The list stops at 40% in automatic mode.
+- Four agent states render distinctly, by shape as well as color. A plate filled in
+  red is an agent that needs you (or an armed **Kill**); a used-up quota is only an
+  outline. Times in a state never show seconds. The list stops at 40% in automatic mode.
   A dragged height survives changes to the agent list until **Automatic height**
   is selected. Clicking an agent focuses its pane; unfolding sub-agents preserves
   the hierarchy.
@@ -382,6 +463,10 @@ real `apply.sh` against a temporary Herdr home.
   hover. Theme and density changes keep sidebar, tab bar, headers and status
   bar in step. Test Glass on macOS and the Glass opacity control on Linux,
   including switching appearance and returning to Default.
+- An accent picked for Dark or Light also shows on its Glass version and leaves
+  the other families alone. The first swatch brings the theme's own back, and the
+  shipped theme files have not changed. With Kanji off, no Japanese word is left
+  and the titles are larger, in the accent.
 - From Layout settings' Panels line, **Manage…** opens the Panels dialog (Escape or a click
   beside it closes it); toggling and reordering there are reflected in the tab bar's
   buttons and order; a checked external mod gets its button once the generated layout

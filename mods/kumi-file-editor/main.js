@@ -48,6 +48,7 @@ import * as mediaZoom from "./media-zoom.mjs";
 import { formatShortcut } from "./shortcut.js";
 import { scanMarkdownImages } from "./markdown-images.mjs";
 import { closeMedia, mediaFor, prepareMedia, retryMedia } from "./markdown-media.js";
+import { button, heading, hexField, label as caps, meta, monoFont, rail as edgeBar, sizes, triangle } from "./eva.js";
 
 // kumi: Kumi's clone of Herdr Power Tools' `file-editor` (4201bca). Its name gives its commands
 // (`kumi-file-editor.<command>`), its keys.json sections (`mod:kumi-file-editor` and its
@@ -56,6 +57,8 @@ import { closeMedia, mediaFor, prepareMedia, retryMedia } from "./markdown-media
 // `.shown`, `.tab-action`, `project-search.toggle-ask`, `git-diff.open`, `file-explorer.reveal`.
 // The JSDoc types and casts (Herdr types shared state and settings as unknown, theme colors as
 // plain strings) are for `tsc` only.
+// kumi: the chrome is Kumi's Console look (eva.js): filled cells and plates, square, sized by the
+// layout's density. Only the drawing functions differ from upstream; the text itself is untouched.
 const MOD = "kumi-file-editor";
 // The pane's name while it shows no file.
 const TITLE = "File Editor";
@@ -140,10 +143,23 @@ const step = cx => cx.sleep(0);
 const SHARE_MIN = 0.15, SHARE_MAX = 0.85, NARROW = 520;
 const share = n => Math.max(SHARE_MIN, Math.min(SHARE_MAX, Number(n) || 0.5));
 // A tab is dragged once the pointer is this far from its press. With one side, a drop within
-// EDGE of the pane from an edge makes a side there, never from the strip (STRIP tall). Over a
-// strip it lands between two tabs: they start STRIP_PAD from the side's edge, TAB_SPACE apart,
-// and are TAB_HEIGHT tall.
-const DRAG_FROM = 6, EDGE = 0.3, STRIP = 36, STRIP_PAD = 6, TAB_SPACE = 2, TAB_HEIGHT = 26;
+// EDGE of the pane from an edge makes a side there, never from the strip (stripTall()). Over a
+// strip it lands between two tabs: they start STRIP_PAD from the side's edge, TAB_SPACE apart.
+const DRAG_FROM = 6, EDGE = 0.3, STRIP_PAD = 0, TAB_SPACE = 2;
+// kumi: the strip's height follows the density; its tabs fill it under a gap of GAP, what
+// separates the plates of the chrome.
+const GAP = 2;
+const stripTall = () => sizes().head;
+// kumi: the ink of a gap. Glass has no canvas of its own (transparent): a hairline there.
+const gapInk = t => (t.canvas?.slice(7) === "00" ? t.border : t.canvas);
+// kumi: a row of the chrome over a file: a plate, and the gap under it.
+const plateRow = (t, id, height = sizes().sec) => h_flex().id(id).h(height).flex_none().min_w(0).px(6).gap(2).items_center()
+  .bg(t.chrome).border_b(GAP).border_color(gapInk(t));
+// kumi: the same under a file, its gap above.
+const footRow = (t, id) => h_flex().id(id).h(sizes().sec).flex_none().min_w(0).px(6).gap(2).items_center()
+  .bg(t.chrome).border_t(GAP).border_color(gapInk(t));
+// kumi: figures, in the terminals' font.
+const figures = (el, less = 0) => el.font_family(monoFont()).text_size(sizes().mono - less);
 const SPLIT_SAYS = { left: "Split left", right: "Split right", up: "Split up", down: "Split down" };
 
 const base = path => path.slice(path.lastIndexOf("/") + 1);
@@ -155,7 +171,8 @@ const pageOf = id => `page\n${id}`;
 const veilOf = node => (node?.content?.tab ? Number(node.content.pane?.veil) || 0
   : (node?.children ?? []).reduce((found, child) => found || veilOf(child), 0));
 // A theme color at `alpha` (two hex digits), when it is a plain #rrggbb.
-const tint = (color, alpha) => (/^#[0-9a-f]{6}$/i.test(color ?? "") ? color + alpha : color);
+// kumi: or a Glass one, whose own alpha it replaces: kept, it hid the side not in use.
+const tint = (color, alpha) => (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(color ?? "") ? color.slice(0, 7) + alpha : color);
 // The editor's indent for a text (edit.indent()).
 const indentOf = d => edit.indent(d.text, d.name);
 // kumi: a reversed copy (the checker's lib has no toReversed()).
@@ -168,6 +185,13 @@ function readonlyWhy(long, on, text) {
   if (long) return "Read-only: the file is too large to edit here";
   return on && text?.includes("\ufffd") ? "Read-only: the file is not plain UTF-8 text" : null;
 }
+
+// kumi: the mark of a text not saved yet, in the ink git's modified files have.
+const unsaved = t => div().flex_none().size(7).bg(t.working);
+
+// kumi: what a side says instead of a file: a title, then why.
+const card = (t, title, text, color) => v_flex().relative().flex_none().max_w(400).mx(12).px(16).py(sizes().compact ? 8 : 12).gap(6).bg(t.chrome)
+  .child(heading(t, title, { color, height: 17 })).child(div().min_w(0).text_size(sizes().text - 1).text_color(t.muted).child(text));
 
 // What the find bar looks for: in the preview, what its selection says.
 function pickedText(d, sel) {
@@ -1647,7 +1671,7 @@ export default class FileEditor extends View {
     if (this.pageBeside(src)) items.push(["preview-aside", "Close Preview to the Side", true]);
     else if (src.markdown && src.state) items.push(["preview-aside", "Preview to the Side", true]);
     if (this.diffThere && src.path) items.push(["history", "Open History", true]);
-    openOverlay({ mod: MOD, kind: "popup", width: 208, height: items.length * 28 + 14,
+    openOverlay({ mod: MOD, kind: "popup", frame: "none", width: 208, height: items.length * sizes().row + 10,
       props: { tabMenu: { editor: this.editor, tab: d.n, items } } });
   }
 
@@ -1661,7 +1685,9 @@ export default class FileEditor extends View {
       closeOverlay(props().overlay);
       setShared(TAB_ACTION, { editor, tab, name });
     };
-    return v_flex().id("fe-tab-menu").w_full().p(5).bg(t.popover).text_size(12.5).track_focus(this.handle)
+    // kumi: square, in its own frame: it is opened with `frame: "none"`.
+    const s = sizes();
+    return v_flex().id("fe-tab-menu").w_full().py(4).bg(t.popover).border(1).border_color(t.raised).text_size(s.text).track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "enter") choose(items[this.menuAt][0]);
         else if (e.key === "escape") closeOverlay(props().overlay);
@@ -1673,48 +1699,55 @@ export default class FileEditor extends View {
         } else return;
         cx.stop_propagation();
       })
-      .children(items.map(([name, label], i) => h_flex().id(`fe-menu-${name}`).h(28).px(9).items_center().rounded(5)
+      .children(items.map(([name, label], i) => h_flex().id(`fe-menu-${name}`).relative().h(s.row).px(s.pad + 2).items_center().flex_none()
         .text_color(available(name) ? t.foreground : t.dim)
-        .when(i === this.menuAt, el => el.bg(t.selected))
-        .when(available(name), el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click(() => choose(name)))
+        .when(i === this.menuAt, el => el.bg(t.selected).child(edgeBar(t.accent)))
+        .when(available(name), el => el.cursor_pointer().hover(st => st.bg(t.hover)).on_click(() => choose(name)))
         .child(label)));
   }
 
+  // kumi: an upper-case label, over an accent line while `on`. `plain`: written as given (a name,
+  // a sign whose case says something). `alert`: there is something to do with it, in the accent.
   button(t, id, label, tip, action, o = {}) {
-    return h_flex().id(id).h(24).min_w(24).px(7).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
-      .text_size(12).text_color(o.on ? t.foreground : t.muted)
-      .when(Boolean(o.on), el => el.bg(t.selected))
-      .when(Boolean(o.bold), el => el.font_semibold())
-      .when(Boolean(o.italic), el => el.italic())
+    const s = sizes();
+    return h_flex().id(id).relative().h(s.compact ? 16 : 20).min_w(s.compact ? 16 : 20).px(s.compact ? 5 : 7).flex_none().items_center().justify_center().cursor_pointer()
+      .text_size(s.label).font_semibold().text_color(o.on ? t.foreground : t.muted)
+      .when(Boolean(o.on), el => el.bg(t.raised).child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)))
+      .when(Boolean(o.alert), el => el.text_color(t.accent))
+      .when(Boolean(o.bold), el => el.font_bold())
+      .when(Boolean(o.italic), el => el.font_medium().italic())
       .when(Boolean(o.off), el => el.opacity(0.4))
-      .hover(s => s.bg(t.hover).text_color(t.foreground))
+      .hover(st => st.bg(t.hover).text_color(t.foreground))
       .tooltip(tip)
       .on_click((_e, cx) => { if (!o.off) action(cx); cx.notify(); })
-      .child(label);
+      .child(o.plain ? label : label.toUpperCase());
   }
 
   // A side's row of tabs, with its buttons (acts()) beside them: `acts` is empty when they
   // have a row of their own. With two sides, the tab shown on the side the keyboard is not on
   // is drawn fainter.
+  // kumi: filled cells on the canvas, the tab shown open on its text, with a triangle and an
+  // accent edge (gray on the side the keyboard is not on). On Glass the canvas is transparent:
+  // the pane's own background is what shows.
   strip(t, side, acts) {
     const labels = this.labels ??= edit.tabLabels(this.docs.filter(o => !o.of));
-    const k = side.k, here = side === this.cur;
-    return h_flex().id(`fe-strip-${k}`).h(STRIP).flex_none().pl(STRIP_PAD).pr(8).gap(2).items_center().border_b(1).border_color(t.border).bg(t.background)
+    const k = side.k, here = side === this.cur, s = sizes();
+    return h_flex().id(`fe-strip-${k}`).h(stripTall()).flex_none().pt(GAP).pl(STRIP_PAD).gap(TAB_SPACE).items_stretch().bg(t.canvas)
       // On the click, not the press: the press gives the keyboard to the pane itself.
       .on_click(() => { this.enter(side); this.focus(); })
       // Where its tabs are, for a tab dropped between them (overStrip()): the row's scroll and
       // each tab's width.
-      .child(h_flex().id(`fe-tabs-${k}`).flex_1().min_w(0).h_full().gap(TAB_SPACE).items_center().overflow_x_scroll()
+      .child(h_flex().id(`fe-tabs-${k}`).flex_1().min_w(0).h_full().gap(TAB_SPACE).items_stretch().overflow_x_scroll()
         .track_scroll(side.scroll)
         .children(this.of(side).map(o => {
           const on = o.id === side.active;
           const dirty = o.dirty || o.csvEdit?.changed;
           // A page beside is named after its text.
           const src = o.of ?? o, label = labels.get(src.id) ?? src.name, where = o.on ? `${o.on}: ${o.path}` : o.path;
-          return h_flex().id(`fe-tab-${o.n}`).h(TAB_HEIGHT).flex_none().max_w(220).pl(9).pr(4).gap(6).items_center().rounded(7).cursor_pointer()
-            .text_size(12.5).text_color(on && here ? t.foreground : t.muted)
-            .when(on, el => el.bg(here ? t.selected : t.hover))
-            .when(!on, el => el.hover(s => s.bg(t.hover)))
+          return h_flex().id(`fe-tab-${o.n}`).relative().h_full().flex_none().max_w(240).pl(s.pad).pr(4).gap(s.gap).items_center().cursor_pointer()
+            .text_size(s.text - 1).text_color(on && here ? t.foreground : t.muted).bg(on ? t.background : t.chrome)
+            .when(on, el => el.child(div().absolute().left(0).right(0).top(0).h(2).bg(here ? t.accent : t.raised)).child(triangle(here ? t.accent : t.dim)))
+            .when(!on, el => el.hover(st => st.bg(t.hover).text_color(t.foreground)))
             .when(Boolean(this.drag?.moving && this.drag.doc === o), el => el.opacity(0.45))
             .on_size_change(size => { o.tabWidth = size.width / zoomOf(); })
             .tooltip(tabTip(o, where))
@@ -1726,19 +1759,19 @@ export default class FileEditor extends View {
             })
             .on_click((e, cx) => { if (e.click_count === 2) o.temporary = false; this.show(o, cx); cx.notify(); })
             .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openTabMenu(o); })
-            .when(o.pinned, el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.accent)))
-            .when(Boolean(o.of), el => el.child(div().flex_none().text_color(t.dim).child("Preview")))
+            .when(o.pinned, el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(meta(t))))
+            .when(Boolean(o.of), el => el.child(caps("Preview", meta(t), s.label - 1)))
             // Herdr bundles Geist Mono's italic face. Its default UI font only has an upright face.
             .child(div().min_w(0).truncate().when(o.temporary, el => el.font_family("Geist Mono").italic()).child(label))
-            .when(!o.pinned || dirty, el => el.child(h_flex().id(`fe-shut-${o.n}`).size(18).flex_none().items_center().justify_center().rounded(5)
-              .text_size(dirty ? 9 : 13).text_color(dirty ? t.foreground : t.dim)
+            .when(!o.pinned || dirty, el => el.child(h_flex().id(`fe-shut-${o.n}`).size(s.compact ? 15 : 18).flex_none().items_center().justify_center()
+              .text_size(13).text_color(t.dim)
               .when(o.pinned, mark => mark.tooltip("Unsaved"))
-              .when(!o.pinned, button => button.hover(s => s.bg(t.raised).text_color(t.foreground))
+              .when(!o.pinned, button => button.hover(st => st.bg(t.raised).text_color(t.foreground))
                 .tooltip(hint(dirty ? "Unsaved · close" : "Close", "close"))
                 .on_click((_e, cx) => { cx.stop_propagation(); this.tabAction("close", o, cx); cx.notify(); }))
-              .child(dirty ? "●" : "×")));
+              .child(dirty ? unsaved(t) : "×")));
         })))
-      .children(acts);
+      .when(acts.length > 0, el => el.child(h_flex().id(`fe-strip-acts-${k}`).h_full().flex_none().px(4).gap(2).items_center().bg(t.chrome).children(acts)));
   }
 
   // The buttons of the file `side` shows: beside its tabs, or under them when the side is narrow.
@@ -1748,13 +1781,13 @@ export default class FileEditor extends View {
     const does = name => cx => { this.enter(side); this.command(name, cx); };
     if (d?.state) {
       if (!d.preview) out.push(this.button(t, `fe-wrap-${k}`, "Wrap", hint(d.wrap ? "Long lines wrap: scroll them sideways instead" : "Long lines scroll sideways: wrap them instead", "wrap"), does("wrap"), { on: d.wrap }));
-      if (d.kind) out.push(this.button(t, `fe-preview-${k}`, d.preview ? "Edit" : "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview"), { on: d.preview }));
+      if (d.kind) out.push(this.button(t, `fe-preview-${k}`, d.preview ? "Edit" : "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview")));
       if (d.diff.marks.length > 0 && !d.preview) out.push(this.button(t, `fe-changes-${k}`, `±${d.diff.marks.length}`,
         hint(`${d.diff.marks.length === 1 ? "1 change" : `${d.diff.marks.length} changes`} since the last commit: go to the next`, "next-change"), does("next-change")));
       out.push(this.button(t, `fe-find-${k}`, "Find", hint("Find in this file", "find"), does("find"), { on: side.find.open }));
       if (!d.readonly) {
         const dirty = d.dirty || d.csvEdit?.changed;
-        out.push(this.button(t, `fe-save-${k}`, d.saving ? "Saving…" : "Save", hint(dirty ? "Save" : "Nothing to save", "save"), does("save"), { off: !dirty }));
+        out.push(this.button(t, `fe-save-${k}`, d.saving ? "Saving…" : "Save", hint(dirty ? "Save" : "Nothing to save", "save"), does("save"), { off: !dirty, alert: dirty }));
       }
     }
     if (["document", "sheet", "pdf"].includes(d?.kind)) {
@@ -1777,23 +1810,23 @@ export default class FileEditor extends View {
   // Markdown's own row: what the shortcuts do, as buttons.
   tools(t, side) {
     const b = (name, label, tip, o) => this.button(t, `fe-md-${name}-${side.k}`, label, hint(tip, name), cx => { this.enter(side); this.command(name, cx); this.focus(); }, o);
-    return h_flex().id(`fe-tools-${side.k}`).h(32).flex_none().px(6).gap(1).items_center().border_b(1).border_color(t.border).overflow_hidden()
+    return plateRow(t, `fe-tools-${side.k}`).overflow_hidden()
       .child(b("bold", "B", "Bold", { bold: true }))
       .child(b("italic", "I", "Italic", { italic: true }))
       .child(b("strike", "S", "Strikethrough"))
       .child(b("code", "</>", "Code"))
       .child(b("link", "Link", "Link"))
-      .child(div().w(1).h(14).mx(5).flex_none().bg(t.border))
+      .child(div().w(1).h(12).mx(5).flex_none().bg(t.raised))
       .child(b("bullets", "• List", "Bulleted list"))
       .child(b("numbers", "1. List", "Numbered list"))
       .child(b("tasks", "☐ Tasks", "Task list: again ticks them"));
   }
 
   finder(t, side, d) {
-    const f = side.find, k = side.k, n = f.matches.length, has = Boolean(side.query.value());
+    const f = side.find, k = side.k, n = f.matches.length, has = Boolean(side.query.value()), s = sizes();
     const count = findCount(f, has, n);
-    const field = (state, name) => Input.new(state).h(26).flex_1().min_w(60).px(8).rounded(6).border_1()
-      .border_color(fieldBorder(t, f, name, has, n)).bg(t.background).text_size(12.5).text_color(t.foreground);
+    const field = (state, name) => Input.new(state).h(s.compact ? 20 : 24).flex_1().min_w(60).px(8).rounded(0).border_1()
+      .border_color(fieldBorder(t, f, name, has, n)).bg(t.background).text_size(s.text - 1).text_color(t.foreground);
     const can = !d.readonly && !d.preview;
     // Where the match is: the text shows a selection only while it has the keyboard, and here
     // the field has it. So the bar says the line, and shows the match in it.
@@ -1805,26 +1838,26 @@ export default class FileEditor extends View {
       hit: d.text.slice(m.start, Math.min(m.end, m.start + 80)).split("\n")[0],
       after: d.text.slice(m.end, Math.max(m.end, Math.min(lineEnd, m.end + 80))),
     } : null;
-    return v_flex().id(`fe-find-bar-${k}`).flex_none().px(8).py(6).gap(6).border_b(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().gap(4).items_center()
+    return v_flex().id(`fe-find-bar-${k}`).flex_none().px(6).py(s.compact ? 3 : 5).gap(s.compact ? 3 : 5).border_b(GAP).border_color(gapInk(t)).bg(t.chrome)
+      .child(h_flex().gap(3).items_center()
         .child(this.button(t, `fe-find-more-${k}`, f.replacing ? "▾" : "▸", hint("Replace", "replace"), () => { f.replacing = !f.replacing; }, { off: !can }))
         .child(field(side.query, "query"))
-        .child(div().w(74).flex_none().text_right().text_size(11.5).text_color(f.error || (has && !n) ? t.blocked : t.dim).child(count))
-        .child(this.button(t, `fe-find-cs-${k}`, "Aa", "Match case", () => { f.cs = !f.cs; this.search(true, side); }, { on: f.cs }))
+        .child(div().w(74).flex_none().text_right().font_family(monoFont()).text_size(s.mono - 0.5).text_color(f.error || (has && !n) ? t.blocked : t.muted).child(count))
+        .child(this.button(t, `fe-find-cs-${k}`, "Aa", "Match case", () => { f.cs = !f.cs; this.search(true, side); }, { on: f.cs, plain: true }))
         .child(this.button(t, `fe-find-re-${k}`, ".*", "Regular expression", () => { f.regex = !f.regex; this.search(true, side); }, { on: f.regex }))
         .child(this.button(t, `fe-find-prev-${k}`, "↑", hint("Previous match", "find-prev"), () => this.step(-1, side), { off: !n }))
         .child(this.button(t, `fe-find-next-${k}`, "↓", hint("Next match", "find-next"), () => this.step(1, side), { off: !n }))
         .child(this.button(t, `fe-find-shut-${k}`, "×", hint("Close", "escape"), () => this.closeFind(side))))
-      .when(Boolean(part), el => el.child(h_flex().id(`fe-find-line-${k}`).ml(26).pl(4).pr(4).h(22).gap(10).items_center().rounded(5).cursor_pointer().text_size(11.5)
-        .hover(s => s.bg(t.hover))
+      .when(Boolean(part), el => el.child(h_flex().id(`fe-find-line-${k}`).ml(s.compact ? 19 : 23).px(4).h(s.compact ? 17 : 20).gap(10).items_center().cursor_pointer().text_size(s.text - 2)
+        .hover(st => st.bg(t.hover))
         .tooltip(`${d.preview ? "Go to this line in the text, with the keyboard there" : "Go to this line, with the keyboard in the text"} (${keyLabel("secondary-enter")})`)
         .on_click((_e, cx) => { this.goTo(cx, side); cx.notify(); })
         .child(div().flex_none().text_color(t.accent).child(`Go to line ${at.line}`))
         .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_color(t.muted)
           .child(div().flex_none().child(part.before))
-          .child(div().flex_none().px(1).rounded(3).bg(t.selection).text_color(t.foreground).child(part.hit))
+          .child(div().flex_none().px(1).bg(t.selection).text_color(t.foreground).child(part.hit))
           .child(div().flex_1().min_w(0).truncate().child(part.after)))))
-      .when(f.replacing && can, el => el.child(h_flex().gap(4).items_center().pl(28)
+      .when(f.replacing && can, el => el.child(h_flex().gap(3).items_center().pl(s.compact ? 19 : 24)
         .child(field(side.to, "to"))
         .child(this.button(t, `fe-find-one-${k}`, "Replace", `Replace this match, and go to the next (${keyLabel("enter")})`, () => this.replaceOne(side), { off: !n }))
         .child(this.button(t, `fe-find-all-${k}`, "Replace all", "Replace every match", () => this.replaceAll(side), { off: !n }))));
@@ -1910,13 +1943,12 @@ export default class FileEditor extends View {
 
   pageButtons(t, d, label, before, after) {
     return [this.button(t, `fe-prev-page-${d.n}`, "‹", "Previous page", cx => this.previewPage(d, -1, cx), { off: !before }),
-      div().px(4).flex_none().whitespace_nowrap().child(label),
+      figures(div().px(4).flex_none().whitespace_nowrap()).child(label),
       this.button(t, `fe-next-page-${d.n}`, "›", "Next page", cx => this.previewPage(d, 1, cx), { off: !after })];
   }
 
   pager(t, d, label, before, after) {
-    return h_flex().h(32).flex_none().gap(8).items_center().justify_center()
-      .border_b(1).border_color(t.border).bg(t.surface).text_size(12).text_color(t.muted)
+    return plateRow(t, `fe-pager-${d.n}`).gap(8).justify_center().text_color(t.muted)
       .children(this.pageButtons(t, d, label, before, after));
   }
 
@@ -1945,15 +1977,15 @@ export default class FileEditor extends View {
       .children(widths.map((width, i) => {
         const value = record.cells[i];
         if (editing?.rowIndex === index && editing.column === firstCol + i) {
-          return cell(width).px(3).child(Textarea.new(editing.state).w_full().h(CSV_EDIT_ROW - 8).p(4).rounded(4)
+          return cell(width).px(3).child(Textarea.new(editing.state).w_full().h(CSV_EDIT_ROW - 8).p(4).rounded(0)
             .bg(t.background).border(1).border_color(t.accent).text_size(12));
         }
         return cell(width).child(label(value?.label ?? "", value?.link ? t.accent : t.foreground));
       }));
-    const header = h_flex().h(CSV_ROW).flex_none().items_center().border_b(1).border_color(t.border).bg(t.raised)
+    const header = figures(h_flex().h(CSV_ROW).flex_none().items_center().border_b(1).border_color(t.raised).bg(t.chrome))
       .child(gutter("#")).children(widths.map((width, i) => {
         const col = firstCol + i;
-        return cell(width).relative().child(label(String(col + 1), t.dim))
+        return cell(width).relative().child(label(String(col + 1), meta(t)))
           .child(div().id(`fe-csv-grip-${d.n}-${col}`).absolute().right(0).top(0).bottom(0).w(8).cursor_col_resize()
             .when(this.csvDrag?.doc === d && this.csvDrag.col === col, el => el.bg(t.accent))
             .hover(s => s.bg(t.accent)).tooltip("Drag to resize column")
@@ -2010,12 +2042,11 @@ export default class FileEditor extends View {
       })
       .child(this.pager(t, d, `Rows ${first + 1}–${first + result.rows.length} of ${result.rowCount}`,
         first > 0, first + result.rows.length < result.rowCount))
-      .when(result.columns > previews.CSV_COLS, el => el.child(h_flex().h(30).flex_none().gap(6).items_center().justify_center()
-        .text_size(11).text_color(t.muted).border_b(1).border_color(t.border)
+      .when(result.columns > previews.CSV_COLS, el => el.child(figures(plateRow(t, `fe-csv-cols-${d.n}`).gap(6).justify_center().text_color(t.muted))
         .child(this.button(t, `fe-prev-col-${d.n}`, "‹", "Previous columns", cx => this.csvColumns(d, -1, cx), { off: !firstCol }))
         .child(`Columns ${firstCol + 1}–${firstCol + cols} of ${result.columns}`)
         .child(this.button(t, `fe-next-col-${d.n}`, "›", "Next columns", cx => this.csvColumns(d, 1, cx), { off: firstCol + cols >= result.columns }))))
-      .when(result.clipped || result.unclosed, el => el.child(div().px(8).py(4).flex_none().text_size(11).text_color(t.muted)
+      .when(result.clipped || result.unclosed, el => el.child(div().px(8).py(4).flex_none().bg(t.chrome).border_b(GAP).border_color(gapInk(t)).text_size(11).text_color(t.muted)
         .child([result.clipped ? "Long cells shortened in the grid" : "", result.unclosed ? "Fix the unclosed quote in source to edit cells" : ""].filter(Boolean).join(" · "))))
       .child(div().id(`fe-csv-scroll-${d.n}`).flex_1().min_h(0).min_w(0).overflow_x_scrollbar()
         .child(v_flex().w(CSV_GUTTER + widths.reduce((sum, width) => sum + width, 0)).h_full().min_h(0)
@@ -2026,7 +2057,7 @@ export default class FileEditor extends View {
               range => result.rows.slice(range.start, range.end).map((record, i) => row(record, i + range.start)))
               .track_scroll(d.csvScroll).flex_1().min_h(0))
             .child(Scrollbar.vertical(id).absolute().inset_0()))))
-      .child(h_flex().h(29).flex_none().items_center().px(8).gap(6).border_t(1).border_color(t.border).text_size(11).text_color(t.muted)
+      .child(footRow(t, `fe-csv-foot-${d.n}`).px(8).gap(6).text_size(11).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().child(csvHint(sheet, editing)))
         .when(Boolean(editing), el => el
           .child(this.button(t, `fe-csv-cancel-${d.n}`, "Cancel", "Discard typing in this cell", cx => this.finishCsv(d, cx, true)))
@@ -2078,16 +2109,15 @@ export default class FileEditor extends View {
       }, { on: !d.hideThumbs }));
       const label = current.vw < 420 ? `${page} / ${pages}` : `Page ${page} of ${pages}`;
       row.children(this.pageButtons(t, d, label, !d.previewJob && page > 1, !d.previewJob && page < pages))
-        .child(div().w(1).h(14).mx(3).flex_none().bg(t.border));
+        .child(div().w(1).h(12).mx(3).flex_none().bg(t.raised));
     }
     row.child(button("out", "−", "Zoom out (-)", "zoom-out", { off: current.scale <= current.minScale }))
       .child(button("percent", labels.pct, labels.tip, "zoom-fit"))
       .child(button("in", "+", "Zoom in (+)", "zoom-in", { off: current.scale >= current.maxScale }))
       .child(button("fit", "Fit", "Fit to pane (0)", "zoom-fit", { on: current.mode === "fit" }));
     if (labels.actual) row.child(button("actual", labels.actual, labels.actualTip, "zoom-actual", { on: labels.actualOn }));
-    if (labels.resolution) row.child(div().ml(4).flex_none().text_size(11).text_color(t.dim).child(labels.resolution));
-    return h_flex().id(`fe-zoom-bar-${d.n}`).h(32).flex_none().min_w(0).overflow_x_scroll().items_center()
-      .border_b(1).border_color(t.border).bg(t.surface).text_size(12).text_color(t.muted).child(row);
+    if (labels.resolution) row.child(figures(div().ml(4).flex_none().text_color(t.dim), 0.5).child(labels.resolution));
+    return plateRow(t, `fe-zoom-bar-${d.n}`).px(0).overflow_x_scroll().text_color(t.muted).child(row);
   }
 
   panMedia(d, current, x, y) {
@@ -2216,8 +2246,8 @@ export default class FileEditor extends View {
     if (!d.hideThumbs) {
       const height = 120, max = Math.max(0, pages * height - current.vh);
       const offset = mediaZoom.clamp(d.thumbY ?? (page - 0.5) * height - current.vh / 2, 0, max);
-      const rail = div().id(`fe-rail-${d.n}`).w(94).flex_none().relative().overflow_hidden().bg(t.surface)
-        .border_r(1).border_color(t.border)
+      const rail = div().id(`fe-rail-${d.n}`).w(94).flex_none().relative().overflow_hidden().bg(t.chrome)
+        .border_r(GAP).border_color(gapInk(t))
         .on_scroll_wheel((e, cx) => {
           cx.stop_propagation();
           d.thumbY = mediaZoom.clamp((d.thumbY ?? offset) - e.delta.y / zoomOf(), 0, max);
@@ -2229,9 +2259,9 @@ export default class FileEditor extends View {
         wanted.push(-n);
         const scale = tile?.asset && Math.min(70 / tile.width, 88 / tile.height);
         rail.child(v_flex().id(`fe-thumb-${d.n}-${n}`).absolute().left(5).top(i * height - offset + 4)
-          .w(83).h(height - 8).items_center().justify_center().gap(2).rounded(5).cursor_pointer()
-          .border(1).border_color(active ? t.accent : t.surface).bg(active ? t.selected : t.surface)
-          .hover(s => s.border_color(t.accent)).text_color(active ? t.accent : t.muted).text_size(11)
+          .w(83).h(height - 8).items_center().justify_center().gap(2).cursor_pointer()
+          .when(active, el => el.bg(t.selected).child(edgeBar(t.accent)))
+          .hover(st => st.bg(t.hover)).text_color(active ? t.foreground : t.muted).font_family(monoFont()).text_size(11)
           .on_click((_e, cx) => {
             this.enter(d.side);
             this.handle.focus();
@@ -2253,19 +2283,19 @@ export default class FileEditor extends View {
     const media = d.media;
     const message = d.mediaError ?? "Loading preview…";
     if (!media || d.mediaError) return v_flex().flex_1().min_h(0)
-      .child(empty(message))
+      .child(empty(message, d.mediaError ? "Error" : null))
       .when(!d.previewJob && Boolean(d.mediaError), el => el.child(h_flex().justify_center().pb(16)
         .child(this.button(t, `fe-retry-${d.n}`, "Retry", "Try the preview again", cx => this.refreshPreview(d, cx, true)))));
     if (media.plain != null) return v_flex().flex_1().min_h(0)
-      .child(div().px(12).py(6).text_color(t.muted).bg(t.surface).child("Text-only preview"))
+      .child(plateRow(t, `fe-plain-note-${d.n}`).child(caps("Text-only preview", meta(t), sizes().label)))
       .child(div().id(`fe-plain-${d.n}`).flex_1().min_h(0).overflow_y_scrollbar().p(18)
         .child(div().w_full().child(media.plain)));
     if (media.sheets) return v_flex().flex_1().min_h(0)
       .child(this.csvTable(t, d, empty))
-      .child(h_flex().id(`fe-sheets-${d.n}`).h(32).flex_none().items_center().overflow_x_scroll().px(6).gap(4)
+      .child(footRow(t, `fe-sheets-${d.n}`).overflow_x_scroll()
         .children(media.sheets.map((sheet, i) => this.button(t, `fe-sheet-${d.n}-${i}`, sheet.name, sheet.name, () => {
           this.selectSheet(d, i);
-        }, { on: i === d.sheet }))));
+        }, { on: i === d.sheet, plain: true }))));
     const shown = image(media.asset);
     const isHtml = d.kind === "html";
     const side = d.side;
@@ -2294,13 +2324,11 @@ export default class FileEditor extends View {
     else body = this.mediaFrame(d, frame, shown, current);
     return v_flex().flex_1().min_h(0)
       .when(!isHtml, el => el.child(this.zoomBar(t, d, current)))
-      .when(d.kind === "html", el => el.child(h_flex().h(32).flex_none().px(8).items_center()
-        .border_b(1).border_color(t.border).bg(t.surface)
+      .when(d.kind === "html", el => el.child(plateRow(t, `fe-html-bar-${d.n}`)
         .child(this.button(t, `fe-refresh-${d.n}`, d.previewJob ? "Rendering…" : "Refresh", "Refresh this HTML snapshot",
           cx => this.refreshPreview(d, cx, true), { off: Boolean(d.previewJob) }))))
-      .when(Boolean(d.sourceLinks?.length), el => el.child(h_flex().id(`fe-source-links-${d.n}`).h(30).flex_none().min_w(0).gap(8).px(8)
-        .items_center().overflow_x_scroll().border_b(1).border_color(t.border).text_size(11)
-        .child(div().flex_none().text_color(t.muted).child("Source links"))
+      .when(Boolean(d.sourceLinks?.length), el => el.child(plateRow(t, `fe-source-links-${d.n}`).gap(8).px(8).overflow_x_scroll().text_size(11)
+        .child(caps("Source links", meta(t), sizes().label - 1))
         .children(d.sourceLinks.map((url, i) => div().id(`fe-source-link-${d.n}-${i}`).max_w(240).flex_none().truncate()
           .text_color(t.accent).cursor_pointer().tooltip(url)
           .on_click((_e, cx) => openWeb(d.kind === "html" ? url.replace(/&amp;/gi, "&") : url, cx)).child(url)))))
@@ -2327,23 +2355,32 @@ export default class FileEditor extends View {
     if (media?.pages && media.width && media.height)
       items.push([`Preview ${media.width} × ${media.height} px`, "Rendered PDF page (1800 px on its long edge)"]);
     if ((d.kind === "csv" || d.kind === "sheet") && d.csv) items.push([`${d.csv.rowCount.toLocaleString()} rows × ${d.csv.columns.toLocaleString()} cols`]);
-    if (d.dirty || d.csvEdit?.changed) items.push(["Unsaved"]);
+    const dirty = d.dirty || d.csvEdit?.changed;
+    if (dirty) items.push(["Unsaved"]);
     else if (d.readonly || ["pdf", "document", "sheet"].includes(d.kind)) items.push(["Read-only"]);
     if (media?.clipped) items.push(["Partial preview", "Some content exceeded the preview limits"]);
     if (d.on) items.push(["SSH", "Remote file"]);
-    return h_flex().id(`fe-status-${n}`).h(24).flex_none().min_w(0).px(10).gap(12).items_center().overflow_x_scroll()
-      .border_t(1).border_color(t.border).bg(t.surface).text_color(t.muted).text_size(11)
-      .children(items.map(([label, description], i) => div().id(`fe-stat-${n}-${i}`).flex_none().whitespace_nowrap()
+    // kumi: one cell a figure, a gap between them, as in the window's status bar.
+    const s = sizes();
+    return h_flex().id(`fe-status-${n}`).h(s.compact ? 20 : 24).flex_none().min_w(0).items_stretch().overflow_x_scroll()
+      .border_t(GAP).border_color(gapInk(t)).bg(t.chrome).text_color(t.muted).font_family(monoFont()).text_size(s.mono - 0.5)
+      .children(items.map(([label, description], i) => h_flex().id(`fe-stat-${n}-${i}`).h_full().flex_none().px(s.pad - 1).gap(6).items_center()
+        .border_r(GAP).border_color(gapInk(t)).whitespace_nowrap()
+        .when(label === "Unsaved", el => el.text_color(t.foreground).child(unsaved(t)))
         .when(Boolean(description), el => el.tooltip(description)).child(label)));
   }
 
   // A line that asks about a disk change or a pending close.
   notice(t, d, closing = false) {
-    const act = (id, label, action, primary) => h_flex().id(id).h(24).px(10).flex_none().items_center().rounded(6).cursor_pointer()
-      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-      .text_size(12).hover(s => s.opacity(0.88)).on_click((_e, cx) => { action(cx); cx.notify(); }).child(label);
-    const row = (text, ...actions) => h_flex().id(closing ? `fe-close-notice-${d.n}` : `fe-notice-${d.n}`).flex_none().min_h(38).px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).bg(t.surface)
-      .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.foreground).child(text)).children(actions);
+    // kumi: a plate with a colored edge; the buttons go under the text when the side is narrow.
+    // The edge warns (`working`), never in `blocked`: that red is an agent's that needs you.
+    const s = sizes(), ink = closing ? t.accent : t.working;
+    const act = (id, label, action, primary) => button(t, label, { primary }).id(id).on_click((_e, cx) => { action(cx); cx.notify(); });
+    const row = (text, ...actions) => h_flex().id(closing ? `fe-close-notice-${d.n}` : `fe-notice-${d.n}`).relative().flex_none().flex_wrap().min_h(s.compact ? 26 : 36).pl(s.pad + 2).pr(s.pad).py(s.compact ? 3 : 6).gap(8).items_center()
+      .bg(t.chrome).border_b(GAP).border_color(gapInk(t)).child(edgeBar(ink))
+      .when(!closing, el => el.child(heading(t, "Warning", { color: ink, height: 15, small: true })))
+      .child(div().flex_1().min_w(170).text_size(s.text - 1).text_color(t.foreground).child(text))
+      .child(h_flex().flex_none().gap(6).items_center().children(actions));
     if (closing) {
       const cancel = act(`fe-n-cancel-${d.n}`, "Cancel", () => this.cancelClose());
       if (d.saving) return row(`Saving “${d.name}”…`, cancel);
@@ -2456,7 +2493,7 @@ export default class FileEditor extends View {
       const slot = edit.tabSlot(this.of(over.side), d, over.gap);
       if (!slot) return null;
       const edge = over.left + edit.tabEdge(slot.gap, over.widths, TAB_SPACE) - over.scrolled - TAB_SPACE;
-      const mark = { x: Math.max(over.left - TAB_SPACE, Math.min(over.right, edge)), y: over.top };
+      const mark = { x: Math.max(over.left, Math.min(over.right - TAB_SPACE, edge)), y: over.top };
       return { key: `tab-${over.side.k}-${slot.at}`, side: over.side, gap: over.gap, at: slot.at, mark };
     }
     if (d.of) return null;
@@ -2466,7 +2503,7 @@ export default class FileEditor extends View {
       const side = this.sides[along < this.split.ratio ? 0 : 1];
       return side === d.side ? null : { key: "across", side };
     }
-    if (this.of(d.side).length < 2 || p.y < STRIP * zoomOf()) return null;
+    if (this.of(d.side).length < 2 || p.y < stripTall() * zoomOf()) return null;
     const [edge, far] = /** @type {[string, number][]} */ ([["left", x], ["right", 1 - x], ["up", y], ["down", 1 - y]]).sort((a, b) => a[1] - b[1])[0];
     return far < EDGE ? { key: edge, edge } : null;
   }
@@ -2483,7 +2520,7 @@ export default class FileEditor extends View {
     for (const [i, side] of this.sides.entries()) {
       const sx = i && !down ? r * box.width : 0, sy = i && down ? r * box.height : 0;
       const width = sideWidth(this.split, down, i, box, sx, r);
-      if (p.x < sx || p.x >= sx + width || p.y < sy || p.y >= sy + STRIP * zoom) continue;
+      if (p.x < sx || p.x >= sx + width || p.y < sy || p.y >= sy + stripTall() * zoom) continue;
       const widths = this.of(side).map(o => o.tabWidth);
       if (widths.some(w => !(w > 0))) return null;
       const scrolled = side.scroll?.offset?.().x || 0, view = side.scroll?.viewport_size?.().width || Infinity;
@@ -2528,19 +2565,19 @@ export default class FileEditor extends View {
     if (!g?.moving || !g.at) return [];
     const out = [], z = g.zone, r = this.split?.ratio ?? 0.5, pct = n => /** @type {import("gpui-kit").Length} */ (`${n * 100}%`);
     // Between two tabs of a strip: a line in the gap, as tall as a tab.
-    if (z?.mark) out.push(div().absolute().left(z.mark.x).top(z.mark.y + (STRIP - 1 - TAB_HEIGHT) / 2).w(TAB_SPACE).h(TAB_HEIGHT).rounded(1).bg(t.accent));
+    if (z?.mark) out.push(div().absolute().left(z.mark.x).top(z.mark.y + GAP).w(TAB_SPACE).h(stripTall() - GAP).bg(t.accent));
     else if (z) {
       const first = z.side === this.sides[0], down = this.split?.dir === "down";
       // left, top, width, height: shares of the pane.
       const box = dropBox(z, first, down, r);
       out.push(div().absolute().left(pct(box[0])).top(pct(box[1])).w(pct(box[2])).h(pct(box[3])).p(4)
-        .child(h_flex().size_full().items_center().justify_center().rounded(8).border(2).border_color(t.accent).bg(tint(t.accent, "26"))
-          .child(div().px(10).py(5).rounded(6).bg(t.popover).border(1).border_color(t.border).text_size(12).text_color(t.foreground)
-            .child(z.side ? "Move here" : SPLIT_SAYS[z.edge]))));
+        .child(h_flex().size_full().items_center().justify_center().border(2).border_color(t.accent).bg(tint(t.accent, "26"))
+          .child(div().px(10).py(5).bg(t.popover).border(1).border_color(t.raised)
+            .child(caps(z.side ? "Move here" : SPLIT_SAYS[z.edge], t.foreground, sizes().label)))));
     }
-    out.push(h_flex().absolute().left(g.at.x + 12).top(g.at.y + 14).h(24).px(8).gap(6).items_center().rounded(6)
-      .bg(t.popover).border(1).border_color(z ? t.accent : t.border).text_size(12).text_color(t.foreground)
-      .when(Boolean(g.doc.of), el => el.child(div().text_color(t.dim).child("Preview")))
+    out.push(h_flex().absolute().left(g.at.x + 12).top(g.at.y + 14).h(24).px(8).gap(6).items_center()
+      .bg(t.popover).border(1).border_color(z ? t.accent : t.raised).text_size(12).text_color(t.foreground)
+      .when(Boolean(g.doc.of), el => el.child(caps("Preview", meta(t), sizes().label - 1)))
       .child(g.doc.name));
     return out;
   }
@@ -2556,8 +2593,20 @@ export default class FileEditor extends View {
       d.needsLook = false;
       cx.spawn(async cx => { await step(cx); if (this.docs.includes(d)) { this.look(d, cx); this.head(d, cx); } });
     }
-    const empty = text => v_flex().id(`fe-empty-${k}`).flex_1().min_h(0).items_center().justify_center().p(24).text_size(13).text_color(t.dim)
-      .on_mouse_down("left", () => this.handle.focus()).child(text);
+    // kumi: `title`: on a card of its own, over the field of hexagons while there is no file.
+    const empty = (text, title) => {
+      const ink = title === "Error" ? t.blocked : undefined;
+      return v_flex().id(`fe-empty-${k}`).relative().overflow_hidden().flex_1().min_h(0).items_center().justify_center().text_size(sizes().text - 1).text_color(t.dim)
+      .on_mouse_down("left", () => this.handle.focus())
+      .when(!d && Boolean(side.emptySize), el => el.child(div().absolute().inset_0().child(hexField(t.dim, side.emptySize?.width, side.emptySize?.height))))
+      .on_size_change((size, cx) => {
+        const width = Math.ceil(size.width / zoomOf()), height = Math.ceil(size.height / zoomOf());
+        if (d || (side.emptySize?.width === width && side.emptySize.height === height)) return;
+        side.emptySize = { width, height };
+        cx.notify();
+      })
+      .child(title ? card(t, title, text, ink) : text);
+    };
     const acts = this.acts(t, side, d);
     return v_flex().id(`fe-side-${k}`).relative().min_w(0).min_h(0)
       // A press anywhere on a side brings the keyboard's commands to it.
@@ -2565,14 +2614,13 @@ export default class FileEditor extends View {
       // A mouse's side buttons go through the strip's tabs.
       .on_mouse_down("back", (_e, cx) => { this.cycle(-1, cx, side); cx.notify(); })
       .on_mouse_down("forward", (_e, cx) => { this.cycle(1, cx, side); cx.notify(); })
-      .child(this.strip(t, side, narrow ? [] : acts))
-      .when(narrow && acts.length > 0, el => el.child(h_flex().id(`fe-acts-${k}`).h(30).flex_none().px(6).gap(2).items_center().justify_end()
-        .border_b(1).border_color(t.border).overflow_hidden().children(acts)))
+      .when(this.of(side).length > 0, el => el.child(this.strip(t, side, narrow ? [] : acts)))
+      .when(narrow && acts.length > 0, el => el.child(plateRow(t, `fe-acts-${k}`).justify_end().overflow_hidden().children(acts)))
       .when(Boolean(d?.state && d.markdown && !d.preview && !d.readonly), el => el.child(this.tools(t, side)))
       .when(Boolean(d?.state && side.find.open), el => el.child(this.finder(t, side, d)))
       .when(Boolean(d?.state && d.notice), el => el.child(this.notice(t, d)))
       .when(Boolean(d && this.closing?.files[0] === d), el => el.child(this.notice(t, d, true)))
-      .when(Boolean(d?.state && d.readonly), el => el.child(div().flex_none().px(12).py(5).border_b(1).border_color(t.border).text_size(11.5).text_color(t.dim).child(d.readonly)))
+      .when(Boolean(d?.state && d.readonly), el => el.child(div().flex_none().px(sizes().pad).py(4).bg(t.chrome).border_b(GAP).border_color(gapInk(t)).text_size(sizes().label).text_color(t.muted).child(d.readonly)))
       .child(this.sideContent(t, d, empty, cx))
       .when(Boolean(d), el => el.child(this.statusBar(t, d.of ?? d, d.n)))
       // No id: presses go through it to the side.
@@ -2581,12 +2629,12 @@ export default class FileEditor extends View {
 
   // kumi: what a side shows, as early returns rather than a chain of ternaries in sideView().
   sideContent(t, d, empty, cx) {
-    if (!d) return empty("Click a file in the Files panel to open it here");
+    if (!d) return empty("Click a file in the Files panel to open it here", "No file");
     if (d.of) return div().id(`fe-view-${d.n}`).flex_1().min_h(0).overflow_y_scrollbar().px(28).py(20)
       .on_mouse_down("left", () => this.handle.focus())
       .child(div().w_full().max_w(820).child(this.page(t, d.of, d)));
     if (previews.binary(d.kind) || (d.preview && d.state && d.kind !== "markdown")) return this.previewContent(t, d, empty, cx);
-    if (!d.state) return empty(d.error ?? "Loading…");
+    if (!d.state) return empty(d.error ?? "Loading…", d.error ? "Error" : null);
     if (d.preview) return div().id(`fe-view-${d.n}`).flex_1().min_h(0).overflow_y_scrollbar().px(28).py(20)
       .on_mouse_down("left", () => this.handle.focus())
       .child(div().w_full().max_w(820).child(this.page(t, d)));
@@ -2623,8 +2671,8 @@ export default class FileEditor extends View {
     const part = (side, i) => {
       const el = this.sideView(t, side, two && wide(i) < NARROW, side === this.cur ? 0 : veil, cx);
       if (!two || i) return el.flex_1();
-      const first = down ? el.h(`${ratio * 100}%`).border_b(1) : el.w(`${ratio * 100}%`).border_r(1);
-      return first.flex_none().border_color(t.border);
+      const first = down ? el.h(`${ratio * 100}%`).border_b(GAP) : el.w(`${ratio * 100}%`).border_r(GAP);
+      return first.flex_none().border_color(gapInk(t));
     };
     return div().id("file-editor").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)

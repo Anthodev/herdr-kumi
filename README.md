@@ -2,7 +2,7 @@
 <p align="center"><b>A compact Herdr App layout for shells and agents.</b><br>
 Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 <p align="center">
-  <a href="VERSION"><img alt="Version 2.1.1" src="https://img.shields.io/badge/version-2.1.1-555"></a>
+  <a href="VERSION"><img alt="Version 2.2.2" src="https://img.shields.io/badge/version-2.2.2-555"></a>
   <a href="https://herdr.dev/"><img alt="Herdr App" src="https://img.shields.io/badge/Herdr%20app-layout-555"></a>
 </p>
 <p align="center">
@@ -23,13 +23,14 @@ Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 
 Kumi gives shells and agents the same place in the sidebar. A plain folder works as a space; a Git or Jujutsu repository adds context without changing where the space appears.
 
-The look comes from EVA-UI’s Modern variant: square shapes, optional kanji, four-letter agent states, and meters drawn as cells.
+The look starts from EVA-UI’s Modern variant and borrows from control desks: filled plates on a near-black canvas, figures in seven segments, gauges that mark their limit, and optional kanji that translate the label beside them. It stays quiet until something matters: a plate filled in red is an agent that needs you.
 
 ## Features
 
-- **Spaces and panes** — Browse a space’s shells and agents, with paths, session titles, branches or bookmarks, and worktrees or workspaces where relevant. Expand an agent’s sub-agent tree from its row; it includes sub-agents without a terminal (Claude Code, omp, pi’s in-process delegation such as `@tintinweb/pi-subagents` via the pi context integration, and on Linux pi child-process delegation). Click any of them to follow its live conversation in a floating window or promote it to a tab (where a button jumps back to its parent terminal).
-- **Agent activity** — The list at the foot of the sidebar grows upward and groups agents by space, then by state: `NEED`, `DONE`, `RUN`, and `IDLE`. The pane header shows agent context usage.
-- **Status bar** — Claude Code, Codex, OpenCode Go and Antigravity quotas sit beside machine stats in a 28 px bar. Hover for details.
+- **Spaces and panes** — Browse a space’s shells and agents, with paths, session titles, branches or bookmarks, and worktrees or workspaces where relevant. The wiring beside them has one node per tab, and a second line for the tab’s other splits; an agent’s node takes its state’s color, and the way to the pane in front is lit in the accent. A line then links its row to the active tab and its pane, red when its agent needs you. Expand an agent’s sub-agent tree from its row; it includes sub-agents without a terminal (Claude Code, omp, pi’s in-process delegation such as `@tintinweb/pi-subagents` via the pi context integration, and on Linux pi child-process delegation). Click any of them to follow its live conversation in a floating window or promote it to a tab (where a button jumps back to its parent terminal).
+- **Agent activity** — The list at the foot of the sidebar grows upward and groups agents by space, then by state: `NEED`, `DONE`, `RUN`, and `IDLE`. `NEED` and `DONE` are filled plates, `RUN` is outlined, `IDLE` stays quiet. Each agent shows how long it has been in its state, in minutes, hours or days (`<1M`, `4M`, `2H`), and a strip of its last hour; time Kumi did not see stays empty.
+- **Tabs and panes** — A tab shows its number, a small map of its splits and its agent’s state. The pane header shows how much of its context an agent has used, on a gauge with a mark at 80%.
+- **Status bar** — The left end says how many agents need you; click it to go to the one that has waited longest. Claude Code, Codex, OpenCode Go and Antigravity quotas sit beside machine stats in the same 28 px bar. A quota you have used up is outlined in red, with the time left before its reset. Hover for details.
 - **Layout panel** — Switch theme, accent, density, and kanji from the sidebar, without opening Herdr’s Settings.
 - **Modular panels** — Show, hide and reorder the side-panel buttons, and add panels from mods you have already installed, in Layout settings → Panels.
 - **Self-sufficient install** — a gallery copy applies on its own: both root layouts name Herdr's built-in themes, and `kumi-tabs` writes Kumi's embedded themes and managed markers itself.
@@ -37,7 +38,7 @@ The look comes from EVA-UI’s Modern variant: square shapes, optional kanji, fo
 
 ## Themes
 
-Screenshots use fictional projects and simulated agent activity. Click a screenshot to see it full size.
+Screenshots use fictional projects and simulated agent activity. Click a screenshot to see it full size. Each theme can also wear [another accent](#configuration).
 
 | Dark (default) | Catppuccin Mocha (Lavender) | Light |
 | --- | --- | --- |
@@ -45,11 +46,11 @@ Screenshots use fictional projects and simulated agent activity. Click a screens
 
 ### Glass
 
-Glass Dark, Glass Catppuccin and Glass Light use translucent surfaces. They are made for macOS's window blur but work on every system; elsewhere, the blur depends on the compositor. These full-interface previews come from the [web prototype](prototypes/eva-ui/index.html), with simulated window blur and fictional data. They are not native macOS captures.
+Glass Dark, Glass Catppuccin and Glass Light use translucent surfaces. They are made for macOS's window blur but work on every system; elsewhere, the blur depends on the compositor. These previews are captures of Herdr App on Linux with fictional data; the wallpaper and its blur were added behind the window afterwards. They are not native macOS captures.
 
 | Glass Dark | Glass Light |
 | --- | --- |
-| [![Kumi prototype in Glass Dark with translucent panes and sidebar](docs/screenshots/glass-dark.png)](docs/screenshots/glass-dark.png) | [![Kumi prototype in Glass Light with translucent panes and sidebar](docs/screenshots/glass-light.png)](docs/screenshots/glass-light.png) |
+| [![Kumi in Glass Dark with translucent panes and sidebar, over a simulated blur](docs/screenshots/glass-dark.png)](docs/screenshots/glass-dark.png) | [![Kumi in Glass Light with translucent panes and sidebar, over a simulated blur](docs/screenshots/glass-light.png)](docs/screenshots/glass-light.png) |
 
 [See the Files panel in Dark](docs/screenshots/files.png).
 
@@ -70,7 +71,7 @@ The repository is [`Anthodev/herdr-kumi`](https://github.com/Anthodev/herdr-kumi
 
 ### Requirements
 
-[Herdr App](https://herdr.dev/) is enough to start. `ripgrep` (`rg`) is used by the internal project search and Go to File. Updates use `curl`, `tar` and `sha256sum` (or `shasum`), and `git` to merge your edits: without it, an edited file that the release changes is a conflict.
+[Herdr App](https://herdr.dev/) is enough to start. `ripgrep` (`rg`) is used by the internal project search and Go to File. Updates use `curl`, `tar` and `sha256sum` (or `shasum`), and `git` to merge your edits: without it, an edited file that the release changes is a conflict. The kanji ship as drawings, so they need no Japanese font.
 
 Nine [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools) mods at `4201bca` ship inside Kumi as clones, so a gallery copy needs no companion for them. Each folder keeps its upstream Apache-2.0 `LICENSE` and `NOTICE` (see [`licenses/LICENSES.md`](licenses/LICENSES.md)); their commands are renamed to `kumi-<name>`, while shared state keys keep their upstream names.
 
@@ -116,7 +117,7 @@ herdr-app do layout.switch '{"name":"herdr-kumi"}'
 
 ## Usage
 
-Select a pane under its space, or pick an agent from the list below. Use the space’s **+** button to open a terminal or start an installed agent. The GitLab button never changes state: it shows GitLab's default icon (or your chosen one) and a plain `GitLab` tooltip.
+Select a pane under its space, or pick an agent from the list below. Use the space’s **+** button to open a terminal or start an installed agent. The space in front and folded ones always show it, the others under the pointer. The GitLab button never changes state: it shows GitLab's default icon (or your chosen one) and a plain `GitLab` tooltip.
 
 In a sub-agent transcript, **Parent** focuses the parent pane. In a floating window, click **Kill** twice within four seconds to stop the displayed child. A dimmed **Kill** with a cross has no action; hover for the reason. A dedicated child terminal keeps Herdr’s native interactive preview. Process and file rows (`proc:`, `file:`) are read-only.
 
@@ -130,11 +131,17 @@ With Pi 1.10.0 and `@tintinweb/pi-subagents` 0.27.0, **Kill** is available by de
 
 The Jujutsu panel is optional. To add it, install `herdr-jj` and add a block with ID `jj` and `content.mod` set to `herdr-jj` under the `panel-body` stack in your layout. The toolbar shows the Jujutsu button only when that block is present.
 
+### Hiding names
+
+Ctrl+Shift+H draws made-up names, for screenshots and screen sharing; press it again to show the real ones. Nothing is renamed: what you type, copy or run keeps the real name. The same name gets the same made-up one in the Spaces and Agents lists (tooltips, agent card and folded rail included), the tabs, the pane headers, the status bar, Go To and notifications.
+
+These still show real names: what the terminals print, the Files, Search and Sessions panels, Go to File, the editor and previews, a sub-agent's conversation window, and what opens from a space to act on it (the New menu, Edit space, New worktree). Program names, counts, states and the marker you chose for a space stay too.
+
 ### Panels
 
 Open **Layout settings** (the sidebar’s top bar, or the palette): its **Panels** line shows how many panels are shown and how many externals added, and **Manage…** opens a dialog to choose which side panels get a button in the tab bar, and in which order — the list order is the button order, shared by the normal and Glass layouts; the dialog closes with Escape or a click beside it. Files, Search, Sessions and GitLab start shown; Changes/Git and Jujutsu keep their usual place and are not part of the choice. Hiding a panel hides its button and closes it if it is showing; for Search, only the button goes — its shortcut and command keep working.
 
-Installed mods with a view can become panels too: check one in the same dialog and Kumi adds it to the generated layout (as a hidden block the tab bar then shows), which takes a moment and needs a managed layout — `./link.sh`, or `kumi-tabs`' first show after a gallery install, creates and adopts one. The dialog looks in your `mods/` folder when it opens. Mods without a view, Kumi’s own mods and mods with an unreadable `mod.json` are not offered; a choice kept for a mod you later remove stays in the list, greyed, as “not installed”. A mod that declares an overlay panel is badged “may not fit”: overlays are not sized like the 368 px panel. An added panel’s button shows the mod’s `icon.svg` (or `<mod>.svg`), else its initial; click its icon in the dialog to choose another: that default, the mod’s own SVGs, Kumi’s, or one of [Lucide](https://lucide.dev)’s ~2,200 icons, vendored inside `kumi-side` (`mods/kumi-side/icons/lucide/`). A choice saved at the old `kumi/icons/lucide/<name>.svg` place — or under an upstream Power Tools mod now shipped as a `kumi-*` clone — is moved to its new path automatically. This also works for Kumi’s own panels (Files, Search, Sessions, GitLab): their default is Kumi’s icon, and a chosen one replaces GitLab’s default icon too. The grid scrolls inside the dialog under a search field: each word you type must start a word of an icon’s name or of its Lucide tags (“git” finds `git-branch` and `folder-git`). Escape clears the search, then closes the grid.
+Installed mods with a view can become panels too: check one in the same dialog and Kumi adds it to the generated layout (as a hidden block the tab bar then shows), which takes a moment and needs a managed layout — `./link.sh`, or `kumi-tabs`' first show after a gallery install, creates and adopts one. The dialog looks in your `mods/` folder when it opens. Mods without a view, Kumi’s own mods and mods with an unreadable `mod.json` are not offered; a choice kept for a mod you later remove stays in the list, greyed, as “not installed”. A mod that declares an overlay panel is badged “may not fit”: overlays are not sized like the 368 px panel. An added panel’s button shows the mod’s `icon.svg` (or `<mod>.svg`), else its initial; click its icon in the dialog to choose another: that default, the mod’s own SVGs, Kumi’s, or one of [Lucide](https://lucide.dev)’s ~2,200 icons, vendored inside `kumi-side` (`mods/kumi-side/icons/lucide/`). A choice saved at the old `kumi/icons/lucide/<name>.svg` place — or under an upstream Power Tools mod now shipped as a `kumi-*` clone — is moved to its new path automatically. This also works for Kumi’s own panels (Files, Search, Sessions, GitLab): their default is Kumi’s icon, or the initial for Files, and a chosen one replaces GitLab’s default icon too. The grid scrolls inside the dialog under a search field: each word you type must start a word of an icon’s name or of its Lucide tags (“git” finds `git-branch` and `folder-git`). Escape clears the search, then closes the grid.
 
 Mods are trusted code — they can use the network, run programs and read outside their own folder. Kumi installs no other mod; it only offers mods already in your `mods/` folder, so only add panels for mods you trust. When the tab bar runs out of room, the panels that do not fit gather under a “more” button at its end.
 
@@ -165,16 +172,17 @@ Open **Layout** at the top of the sidebar, or choose **Layout settings** in the 
 
 | Setting | Choices |
 | --- | --- |
-| Theme | Both the standard and Glass rows offer Dark (default), Catppuccin Mocha and Light, in that order. Both Catppuccin variants share one accent choice (14 accents, lavender by default). |
+| Theme | Both the standard and Glass rows offer Dark (default), Catppuccin Mocha and Light, in that order. |
+| Accent | One of Catppuccin’s 14 accents, for any theme. Dark and Light also offer their own, amber, first and by default; Catppuccin starts on lavender. Dark, Catppuccin and Light each remember their choice and share it with their Glass version. Light darkens the accents so they stay readable. Agent states keep their colors. |
 | Follow system | In the Glass row, use Glass Light by day and Glass Dark by night, or choose Glass Catppuccin as the dark theme. |
 | Glass opacity (Linux) | Default or Custom (0–100%). Type a percentage and press Enter or click Custom. Changes the Glass background and sidebar, not the text or the compositor’s blur. |
-| Density | Normal (default) or Compact |
+| Density | Normal (default) or Compact: lower rows, bars and headers, smaller text, and a narrower sidebar and side panel unless you have resized them |
 | Layout options | Kanji, Pane gaps, Sidebar button, Sidebar icon order, Space marks, and Sub-agents |
 | Git | Git line: a space's branch and changes beside its name (Inline) or under it, its folder beside the name (Below); while inline, Beside name: the branch or the folder |
 | Panels | Which panels get a tab-bar button (Files, Search, Sessions, GitLab and installed external mods), and their order |
 | Updates | Notify (default; Off while Herdr's own updates are off), Auto or Off, beside the status and the **Check now**, **Update**, **Notes** and **Undo** buttons (see [Updates](#updates)) |
 
-The panel writes to Herdr App’s `settings.json`. It uses your accent to generate the untracked `themes/kumi-catppuccin.json` or `themes/kumi-glass-catppuccin.json` on demand from the bundled [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json). A custom Glass opacity on Linux generates a separate file in the Herdr App config (for example, `themes/kumi-glass-catppuccin-65.json` at 65%) without modifying the originals.
+The panel writes to Herdr App’s `settings.json`. A theme with a chosen accent or opacity is a file of its own in the Herdr App config, generated on demand from the bundled themes, which it never modifies: `themes/kumi-dark-accent.json` for Dark with one of the 14 accents, `themes/kumi-catppuccin.json` and `themes/kumi-glass-catppuccin.json` from [`themes/catppuccin-mocha.json`](themes/catppuccin-mocha.json), `themes/kumi-glass-dark-accent-65.json` for Glass Dark with an accent at 65% opacity (Linux). `kumi-tabs` refreshes the ones in use when Herdr starts, so they follow an update that changes a palette.
 
 In Glass themes, the `popover` color role automatically retains 15% of the theme’s remaining transparency. At 60% theme opacity, the backgrounds of Kumi’s floating windows, menus, dialogs and popups are 94% opaque. This includes Quick Terminal and the sub-agent transcript. No extra setting is needed.
 
@@ -261,7 +269,7 @@ It writes in `kumi/update/` and `kumi/backups/` in the Herdr App home, in `mods/
 
 The quota mod runs the local `claude` and `codex` CLIs through shell helpers and reads their session logs. For Antigravity it starts the agy ACP server of [pi-antigravity-acp-provider](https://github.com/zacbemis/pi-antigravity-acp-provider) and sends it `/usage`, which spends no quota; agy signs in through the provider's token file. OpenCode Go has no CLI that reports usage: its helper reads the Go key from OpenCode's or Pi's `auth.json` and sends it, through `curl`, to `opencode.ai/inference/go/v1/usage` only. The GitLab button is static and reads no state from the layout: it shows the default or chosen GitLab icon with a plain `GitLab` tooltip. GitLab authentication and requests are handled by [GitLab Reviews](https://github.com/Anthodev/herdr-gitlab-reviews#privacy).
 
-Kumi's own mods are trusted code too, including the nine internal clones. `kumi-hide-names` runs `ps` at startup to notice an app restart; `kumi-project-search` runs `ripgrep` and rewrites project files on replace (with undo); `kumi-machine-stats` collects CPU, GPU, RAM, disk, power and temperature through shell helpers; `kumi-pane-menu`, `kumi-go-to` and `kumi-go-to-file` drive Herdr commands, and Go to File lists project files with `rg` and `git`; `kumi-file-editor` edits files and renders previews with its `python3` helpers, using Poppler or MuPDF for PDFs and LibreOffice headless for office documents when they are installed, and opening links in your browser on request. `kumi-editor-links` only routes file-path clicks to the editor, and `kumi-toast-names` only restyles notifications, masking names while Hide Names is on. `kumi-tabs` also looks for Kumi releases on GitHub and installs one when you ask: [Network and programs](#network-and-programs) lists every request and program.
+Kumi's own mods are trusted code too, including the nine internal clones. `kumi-hide-names` runs `ps` at startup to notice an app restart; `kumi-project-search` runs `ripgrep` and rewrites project files on replace (with undo); `kumi-machine-stats` collects CPU, GPU, RAM, disk, power and temperature through shell helpers; `kumi-pane-menu`, `kumi-go-to` and `kumi-go-to-file` drive Herdr commands, and Go to File lists project files with `rg` and `git`; `kumi-file-editor` edits files and renders previews with its `python3` helpers, using Poppler or MuPDF for PDFs and LibreOffice headless for office documents when they are installed, and opening links in your browser on request. `kumi-editor-links` only routes file-path clicks to the editor, and `kumi-toast-names` only restyles notifications, masking names while Hide Names is on. `kumi-tabs` also looks for Kumi releases on GitHub and installs one when you ask: [Network and programs](#network-and-programs) lists every request and program. For the maps on the tabs it asks Herdr’s own `hc` how a tab is split, and for the history strips it keeps the last hour of your agents’ states in Herdr’s shared state on this computer: terminal addresses, states and times, no titles.
 
 ## Update and uninstall
 
@@ -273,17 +281,22 @@ Kumi's own mods are trusted code too, including the nine internal clones. `kumi-
 
 - **The sidebar navigates; the status bar measures.** Quotas and machine stats stay at the bottom.
 - **One selection per zone.** The highlight follows the active pane. The space row gets it only when that pane is not listed.
+- **Quiet until it matters.** A plate filled in red is an agent that needs you; a used-up quota is only outlined. Each state has its own shape as well as its color.
+- **Kanji translate.** Each one says what the label beside it says. An acronym such as CPU has none, and one option switches them all off.
+- **Minutes, not seconds.** Times change once a minute at most, so nothing ticks beside your work.
 
 ## Development
 
-Edit [`layouts/herdr-kumi.json`](layouts/herdr-kumi.json) for the layout and [`lib/eva.js`](lib/eva.js) for the shared theme and sizing helpers. The root layouts name Herdr's built-in themes, so a gallery copy applies before Kumi's theme files exist. Regenerate the Glass layout, `mods/kumi-tabs/install/` and the mod-local helper copies after editing their sources. `install/` holds the layout bases, the themes, `VERSION`, a copy of `keys.json`, and `manifest.txt`, the blob id of every file under `mods/kumi-*`, which the updater compares your files with: regenerate it after any change there.
+Edit [`layouts/herdr-kumi.json`](layouts/herdr-kumi.json) for the layout and [`lib/`](lib) for what the mods share: `eva.js` (sizes, titles, plates and controls), `draw.js` (wires, gauges, digits and the other shapes), `pane-glyph.js` (logos), `theme-variants.js` (accents and generated themes), `state-history.js` (times and history strips) and `words.js` (the Japanese words). The root layouts name Herdr's built-in themes, so a gallery copy applies before Kumi's theme files exist. Regenerate the mod-local helper copies, the Glass layout and `mods/kumi-tabs/install/` after editing their sources, in the order below. `install/` holds the layout bases, the themes, `VERSION`, a copy of `keys.json`, and `manifest.txt`, the blob id of every file under `mods/kumi-*`, which the updater compares your files with: regenerate it after any change there.
 
 ```sh
-node scripts/glass-layout.mjs
-node scripts/sync-install.mjs
 sh scripts/sync-eva.sh
 sh scripts/sync-panels.sh
+node scripts/glass-layout.mjs
+node scripts/sync-install.mjs
 ```
+
+A Japanese word is the translation of a label, written once, in `lib/words.js`. A new one also needs its drawing: run `uv run scripts/kanji.py` before the commands above. It takes the outlines from Noto Serif CJK JP (the variable font, installed on your computer or passed as an argument), with a pinned `fonttools` that `uv` fetches, and rewrites `mods/kumi-side/kanji/`.
 
 Lucide’s icons in `mods/kumi-side/icons/lucide/` are vendored from a pinned `lucide-static` (1.94.0) with `index.json`, their names and tags for the icon search, and their license beside them. To move to another release, change the version and integrity at the top of [`scripts/vendor-lucide.mjs`](scripts/vendor-lucide.mjs), then run `node scripts/vendor-lucide.mjs`: it downloads the package, checks it and runs nothing from it.
 
@@ -306,19 +319,19 @@ CI runs these checks on every push to `develop`, the work branch, and every pull
 
 | Mod | What it draws |
 | --- | --- |
-| [`kumi-spaces`](mods/kumi-spaces) | Spaces, panes, and sub-agent trees |
-| [`kumi-agents`](mods/kumi-agents) | Agents grouped by space and state |
+| [`kumi-spaces`](mods/kumi-spaces) | Spaces, their panes wired by tab, and sub-agent trees |
+| [`kumi-agents`](mods/kumi-agents) | Agents grouped by space and state, with the time in that state and a strip of their last hour |
 | [`kumi-new`](mods/kumi-new) | A space's **+** menu: terminal or installed agent |
 | [`kumi-stats`](mods/kumi-stats) | Status-bar stats and the hover card, using data from `kumi-machine-stats` |
 | [`kumi-quota`](mods/kumi-quota) | Claude Code, Codex, OpenCode Go and Antigravity quotas |
 | [`kumi-files`](mods/kumi-files) | Files side panel in the EVA look: tree, git or Jujutsu state, search; previews open in `kumi-preview` |
 | [`kumi-preview`](mods/kumi-preview) | File preview (Markdown, code, JSON, CSV/TSV, images, PDF) in a tab, a split or the floating Quick look, whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection) |
 | [`kumi-sessions`](mods/kumi-sessions) | Sessions side panel with automatic refresh for new conversations and a manual Refresh button |
-| [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons; hosts Kumi's updater |
+| [`kumi-tabs`](mods/kumi-tabs) | Tab bar and panel buttons; records the agents' state history and hosts Kumi's updater |
 | [`kumi-pane`](mods/kumi-pane) | Pane headers and agent context meter |
 | [`kumi-side`](mods/kumi-side) | Sidebar header, footer, Layout panel (theme, panel and update choices), the update dialog and the space menu with its Edit space dialog (name, emoji or icon marker) |
 | [`kumi-subagent`](mods/kumi-subagent) | Live conversation viewer for sub-agents (floating window or tab) |
-| [`kumi-hide-names`](mods/kumi-hide-names) | Hide/show names for screenshots and privacy (clone of Power Tools' `hide-names`) |
+| [`kumi-hide-names`](mods/kumi-hide-names) | Hide/show names for screenshots and privacy ([what it covers](#hiding-names)); draws the status bar's left end: agents that need you, machine, branch, palette key (clone of Power Tools' `hide-names`) |
 | [`kumi-project-search`](mods/kumi-project-search) | Search side panel: `ripgrep` find and replace in the project, results open in `kumi-file-editor` (clone of `project-search`) |
 | [`kumi-machine-stats`](mods/kumi-machine-stats) | Machine-stats collector feeding `kumi-stats`: CPU, GPU, RAM, disk, power, temperature (clone of `machine-stats`) |
 | [`kumi-pane-menu`](mods/kumi-pane-menu) | Terminal (pane) context menu (clone of `pane-menu`) |
@@ -337,7 +350,8 @@ CI runs these checks on every push to `develop`, the work branch, and every pull
 - **[Herdr](https://herdr.dev/)** — the bundled `sessions`, `sheet-tabs`, and `spaces` mods.
 - **[EVA-UI](https://www.ff.bio/ui/evangelion)** — the colors and shapes of its Modern variant. Kumi does not use its code.
 - **[Lucide](https://lucide.dev)** — the icons of the Panels dialog’s icon picker, in `mods/kumi-side/icons/lucide/` (`lucide-static` 1.94.0), their ISC license beside them.
+- **[Noto Serif CJK](https://github.com/notofonts/noto-cjk)** by Adobe — the Japanese words beside the titles: outlines of Noto Serif CJK JP, condensed, in `mods/kumi-side/kanji/`, their SIL Open Font License 1.1 beside them (also [`licenses/noto-serif-cjk-OFL.txt`](licenses/noto-serif-cjk-OFL.txt)).
 
 ## License
 
-Kumi is released under the [MIT License](LICENSE). The borrowed mods keep their Apache-2.0 licenses and notices, and Lucide’s icons their ISC license (MIT for those derived from Feather), in [`licenses/`](licenses/LICENSES.md).
+Kumi is released under the [MIT License](LICENSE). The borrowed mods keep their Apache-2.0 licenses and notices, Lucide’s icons their ISC license (MIT for those derived from Feather), and the kanji drawings the SIL Open Font License 1.1, in [`licenses/`](licenses/LICENSES.md).

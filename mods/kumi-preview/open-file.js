@@ -122,7 +122,8 @@ export function openTab(api, file, on, wait, done = () => {}, space = null) {
 // answers with `alive` = that probe, and an unanswered probe clears FLOAT (kumi-files main.js).
 export const FLOAT = "kumi-preview.float";
 export function floatSpec({ file, on = null, token }) {
-  return { kind: "window", key: "kumi-preview", mod: "kumi-preview", width: 0.6, height: 0.75, props: { file, on, float: token } };
+  // kumi: `frame: "none"`: kumi-preview draws its own square frame.
+  return { kind: "window", key: "kumi-preview", mod: "kumi-preview", frame: "none", width: 0.6, height: 0.75, props: { file, on, float: token } };
 }
 
 /** Whether FLOAT `f` names a window to follow: written fresh (no probe), or its probe answered. */

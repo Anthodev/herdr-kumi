@@ -32,27 +32,38 @@ export function screenMessage(screen, blocked) {
   return "";
 }
 
+// kumi: the end of a screen as it stands, for the preview: no blank lines at its ends, one at most
+// between two others.
+const LINES = 24;
+export function screenLines(screen) {
+  const lines = screen.trimEnd().split(/\r?\n/).map(line => line.trimEnd());
+  const kept = lines.filter((line, i) => line || lines[i - 1]).slice(-LINES);
+  return kept[0] === "" ? kept.slice(1) : kept;
+}
+
 // The view issues one read after arrow movement settles. An old answer must
 // never appear under a different selection or after Hide Names is enabled.
+// kumi: `a` is an agent, or `{ address }` for a plain terminal, whose screen shows alone.
 export class Preview {
   update(a, cx, read) {
     const key = a && JSON.stringify([a.address, a.status, a.since, a.seq, a.report?.msg]);
     if (this.key === key) return;
     this.key = key;
     this.text = excerpt(a?.report?.msg);
+    this.lines = [];
     const turn = this.turn = (this.turn || 0) + 1;
-    this.loading = Boolean(a && !this.text);
+    this.loading = Boolean(a);
     if (!this.loading) return;
     cx.spawn(async cx => {
       await cx.sleep(100);
       if (turn !== this.turn) return;
-      let text = "";
+      let screen = "";
       try {
-        const screen = await read(a.address);
-        text = screenMessage(screen, a.status === "blocked");
+        screen = await read(a.address);
       } catch {} // No screen, e.g. a machine went away.
       if (turn !== this.turn) return;
-      this.text = text;
+      if (!this.text && a.status) this.text = screenMessage(screen, a.status === "blocked");
+      this.lines = screenLines(screen);
       this.loading = false;
       cx.notify();
     });

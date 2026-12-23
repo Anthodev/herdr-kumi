@@ -38,18 +38,20 @@ export function severity(p) {
   return r >= TIGHT ? "tight" : "ok";
 }
 
-// How much of the meter a header of this width shows: "full" (bar, percent, tokens), "bar" (bar
-// and percent), "percent", or "none". The tokens go first, then the bar; the percent stays longest.
+// How much of the meter a header of this width shows: "full" (gauge, percent, tokens), "bar" (gauge
+// and percent), "percent", or "none". The tokens go first, then the gauge; the percent stays longest.
+// kumi: "wide" is "full" with its kanji and a longer gauge.
 // Widths are the whole header's, in the mod's px (headerTier converts on_size_change's).
-export const TIERS = { full: 560, bar: 420, percent: 300 };
+export const TIERS = { wide: 760, full: 560, bar: 420, percent: 300 };
 // With the plan limits beside the context (limits/) the pill is wider, and there is a step more:
 // "full" (all), "bar" (without the context's tokens), "narrow" (the context's bar and percent, and
 // only the tighter limit, from 70 %), "percent" (the context's percent, a mark for a limit from 90 %).
 // Set so the folder keeps about the room it has at the context's own thresholds.
 export const LIMIT_TIERS = { full: 660, bar: 540, narrow: 430, percent: 300 };
 export function tier(width, limits = false) {
-  if (!Number.isFinite(width)) return "full"; // before the first layout: as wide as it can be
+  if (!Number.isFinite(width)) return limits ? "full" : "wide"; // before the first layout: as wide as it can be
   const at = limits ? LIMIT_TIERS : TIERS;
+  if (!limits && width >= TIERS.wide) return "wide";
   if (width >= at.full) return "full";
   if (width >= at.bar) return "bar";
   if (limits && width >= at.narrow) return "narrow";
@@ -60,6 +62,18 @@ export function tier(width, limits = false) {
 // makes larger than the mod's (Herdr's picker divides the same way). No width yet stays "full".
 export function headerTier(width, zoom, limits = false) {
   return tier(Number.isFinite(width) ? width / (Number(zoom) || 1) : null, limits);
+}
+
+// kumi: what a header of this width says of the pane's place: "all" (folder and branch), "folder",
+// or "none", before what is left of them is a lone ellipsis; "bare", no room for the logo either.
+// A state's plate takes some room too.
+export function placeTier(width, zoom, stated = false) {
+  if (!Number.isFinite(width)) return "all";
+  const w = width / (Number(zoom) || 1);
+  if (w >= 480) return "all";
+  if (w < 140) return "bare";
+  const folder = stated ? 320 : 220;
+  return w >= folder ? "folder" : "none";
 }
 
 // The meter's words beside the bar: "97.6k / 200k", or tokens alone without a window ("265k").

@@ -10,8 +10,8 @@
 // listening for `kumi-quick-terminal.toggle`. The state machine is controller.js.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, closeOverlay, exec, focused, machines, nextCommand, notify, openOverlay, panes, props, run, setShared, shared, spaces, terminalRows, terminals, theme } from "herdr";
-import { floatingBackground, label, sizes } from "./eva.js";
+import { checking, closeOverlay, exec, focused, keys, machines, nextCommand, notify, openOverlay, panes, props, run, setShared, shared, spaces, terminalRows, terminals, theme } from "herdr";
+import { floatingBackground, heading, iconButton, keyCap, sizes } from "./eva.js";
 import { createQuickTerminal, lookupLocalTerminal } from "./controller.js";
 
 // The old singleton had no owner record. Never adopt or stop unrecorded terminals.
@@ -77,15 +77,18 @@ export default class QuickTerminal extends View {
     return div().size_full();
   }
 
-  // The frame's bar: the accent label and a quiet × that closes this exact dialog.
+  // The frame's bar: its title, the key that hides it, and a close button for this exact dialog.
+  // It has no background of its own: the frame's shows behind it (floatingBackground).
   headBar() {
     const t = themeColors();
     const s = sizes();
-    return h_flex().size_full().justify_between().items_center().px(s.pad)
-      .border_b_1().border_color(t.border)
-      .child(label("TERMINAL", t.accent, s.label))
-      .child(div().id("kumi-quick-terminal-close").px(6).cursor_pointer().text_color(t.muted)
-        .hover((el) => el.bg(t.hover).text_color(t.foreground)).child("×")
+    const key = keys().find((b) => b.action === "kumi-quick-terminal.toggle")?.keys;
+    return h_flex().relative().size_full().gap(8).items_center().pl(s.pad).pr(s.pad - 4)
+      .child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent))
+      .child(heading(t, "Terminal", { height: 17 }))
+      .child(div().flex_1())
+      .when(Boolean(key), (el) => el.child(keyCap(t, String(key).toUpperCase().replaceAll("-", " ")).border_color(t.dim).text_color(t.muted)))
+      .child(iconButton(t, "kumi-quick-terminal-close", "mods/workspace-chrome/x.svg", "Hide").text_color(t.muted)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click(() => {
           const id = props()?.overlay;

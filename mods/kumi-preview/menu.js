@@ -8,11 +8,11 @@ import { openInEditor } from "./editor.js";
 import { dirname, native, relativePath } from "./paths.js";
 import { commands, revealLabel } from "./platform.js";
 import { systemHere } from "./host.js";
-
-const ROW = 30;
+import { sizes } from "./eva.js";
 
 export function openMenu(file, on) {
-  openOverlay({ mod: "kumi-preview", kind: "popup", width: 240, props: { part: "menu", file, on } });
+  // kumi: `frame: "none"`: the menu draws its own square frame (render()).
+  openOverlay({ mod: "kumi-preview", kind: "popup", frame: "none", width: 240, props: { part: "menu", file, on } });
 }
 
 export class FileMenu {
@@ -37,17 +37,18 @@ export class FileMenu {
     const failed = (what) => (e) => notify({ title: `Couldn't ${what}`, body: String(e?.message ?? e), level: "error" });
     const desktop = ([program, args], what) => exec(program, args).then((r) => { if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim()); }).catch(failed(what));
     const copy = (cx, text, what) => { cx.write_to_clipboard(text); notify({ title: `${what} copied to the clipboard`, body: text, level: "success", timeout: 4000 }); };
-    const item = (id, label, run) => div().id(`file-menu-${id}`).h(ROW).px(10).flex().items_center().rounded(6).text_size(13)
-      .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { closeOverlay(overlay); run(cx); })
+    const s = sizes();
+    const item = (id, label, run) => div().id(`file-menu-${id}`).h(s.row).flex_none().px(s.pad + 2).flex().items_center()
+      .cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => { closeOverlay(overlay); run(cx); })
       .child(label);
     const opens = [
       can.editor && item("editor", "Open in editor", () => openInEditor(file, on).catch(failed("open the editor"))),
       can.open && item("default", "Open with default app", () => desktop(can.open(file), "open the file")),
       can.reveal && item("reveal", reveal, () => desktop(can.reveal(file), reveal.toLowerCase())),
     ].filter(Boolean);
-    return v_flex().id("file-menu").w_full().p(6).gap(2).bg(t.popover).text_color(t.foreground)
+    return v_flex().id("file-menu").w_full().py(4).bg(t.popover).border(1).border_color(t.raised).text_size(s.text).text_color(t.foreground)
       .children(opens)
-      .when(opens.length > 0, (el) => el.child(div().h(1).mx(6).my(2).bg(t.border)))
+      .when(opens.length > 0, (el) => el.child(div().h(1).flex_none().my(4).bg(t.raised)))
       .child(item("path", "Copy path", (cx) => copy(cx, native(file, this.system), "Path")))
       .child(item("relative", "Copy relative path", (cx) => copy(cx, this.relative, "Relative path")));
   }

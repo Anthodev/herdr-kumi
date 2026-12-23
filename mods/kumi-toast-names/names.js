@@ -257,6 +257,21 @@ function clicksOf(p, world, ctx) {
 // Herdr's agent alert: the one notification whose body opens with a "<space> / <tab>" place.
 const isAgentAlert = (p) => p.action?.name === "agent.focus" && AGENT.test(String(p.title ?? ""));
 
+// The state an agent alert announces, null for any other notification.
+export function alertStatus(p) {
+  if (!isAgentAlert(p)) return null;
+  return String(p.title).endsWith("needs you") ? "blocked" : "done";
+}
+
+// An agent alert's one line, its state being said beside it: the agent's drawn name before its
+// tab's title, unless the logo already says it (the program's own name, or nobody's).
+function alertLine(drawnTitle, title, program, complement) {
+  const who = AGENT.exec(drawnTitle)?.[1] ?? ANYONE;
+  const known = [ANYONE, title, program?.name, program?.key].map((x) => String(x ?? "").toLowerCase());
+  const line = known.includes(who.toLowerCase()) ? title : `${who}: ${title}`;
+  return complement ? `${line}\n${complement}` : line;
+}
+
 // Whether this line names a space/tab pair the world holds, exactly.
 function knownPlace(world, line) {
   for (const space of world?.spaces ?? []) {
@@ -284,16 +299,19 @@ function cardOf(p, world, hidden, ctx, shownText) {
   if (first === place || (isAgentAlert(p) && (knownPlace(world, first) || placeForm))) {
     complement = body.split("\n").slice(1).join("\n");
   }
-  let message = shownText.title;
-  if (complement) message = `${shownText.title}\n${hidden ? hider(world)(complement) : complement}`;
+  if (complement && hidden) complement = hider(world)(complement);
+  const message = complement ? `${shownText.title}\n${complement}` : shownText.title;
   const at = Number.isInteger(ctx.tab?.index) && ctx.tab.index >= 1 ? ctx.tab.index : ctx.at + 1;
+  const drawn = hidden ? alias.label(title, lead?.program?.name) : title;
+  const program = ctx.pane?.program ?? ctx.agent?.program ?? lead?.program ?? null;
   return {
     spaceId: ctx.space?.id,
     space: hidden ? alias.project(ctx.space?.name) : String(ctx.space?.name ?? ""),
     number: twoDigits(at),
-    title: hidden ? alias.label(title, lead?.program?.name) : title,
+    title: drawn,
     message,
-    program: ctx.pane?.program ?? ctx.agent?.program ?? lead?.program ?? null,
+    line: isAgentAlert(p) ? alertLine(shownText.title, drawn, program, complement) : message,
+    program,
   };
 }
 

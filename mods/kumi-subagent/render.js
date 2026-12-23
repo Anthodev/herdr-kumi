@@ -1,116 +1,88 @@
-// kumi: EVA-styled UI rendering helpers for kumi-subagent (floating window & tab views).
+// kumi: Console-styled UI rendering helpers for kumi-subagent (floating window & tab views).
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { code, label, monoFont, rail, sizes, veil } from "./eva.js";
+import { agentVariant, code, heading, iconButton, label, monoFont, plate, rail, sizes, veil } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
 import { tildePath } from "./resolve.js";
 
-/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {import("gpui-kit").Color} fg @param {import("gpui-kit").Color} bd @param {import("gpui-kit").Color} bg @param {(cx: any) => void} onClick */
-function plateChip(t, id, text, tip, fg, bd, bg, onClick) {
+/** @typedef {import("gpui-kit").Color} Color */
+/** @typedef {Record<string, Color>} Theme */
+
+/** An action of the header: `on` (a mode that is active), `danger` (armed), or `off`: it does not
+ *  apply right now, so no pointer and no promise, its tooltip says why.
+ *  @param {Theme} t @param {string} id @param {string} text @param {string} tip
+ *  @param {{ click?: (cx: any) => void, look?: "on" | "danger" | "off" }} [o] */
+function chip(t, id, text, tip, o = {}) {
   const s = sizes();
-  return h_flex().id(id).h(22).px(7).flex_none().items_center().gap(4)
-    .bg(bg).border_1().border_color(bd).cursor_pointer()
-    .font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(fg)
-    .tooltip(tip)
-    .hover((h) => h.bg(t.hover).text_color(t.foreground).border_color(t.raised))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-    .child(text);
-}
-
-/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {(cx: any) => void} onClick @param {boolean} [active] */
-function actionChip(t, id, text, tip, onClick, active = false) {
-  const fg = active ? t.accent : t.muted;
-  const bd = active ? t.accent : t.border;
-  const bg = active ? veil(t.accent, "1f") : t.surface;
-  return plateChip(t, id, text, tip, fg, bd, bg, onClick);
-}
-
-/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip @param {(cx: any) => void} onClick */
-function dangerChip(t, id, text, tip, onClick) {
-  return plateChip(t, id, text, tip, t.blocked, t.blocked, veil(t.blocked, "18"), onClick);
-}
-
-/** A chip for an action that does not apply right now: same plate, no pointer, no promise.
- *  @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} text @param {string} tip */
-function dimChip(t, id, text, tip) {
-  const s = sizes();
-  return h_flex().id(id).h(22).px(7).flex_none().items_center().gap(4)
-    .bg(t.surface).border_1().border_color(t.border)
-    .font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(t.dim)
-    .tooltip(tip)
-    .child(text);
+  const [ink, line] = { on: [t.accent, t.accent], danger: [t.solid_foreground, t.blocked], off: [t.dim, t.border] }[o.look] ?? [t.muted, t.raised];
+  const el = h_flex().id(id).h(s.compact ? 16 : 20).px(s.compact ? 5 : 8).flex_none().items_center().gap(4)
+    .border(1).border_color(line).text_size(s.label).font_semibold().text_color(ink).tooltip(tip);
+  if (o.look === "danger") el.bg(t.blocked);
+  if (o.click) {
+    if (o.look === "danger") el.hover((h) => h.opacity(0.88));
+    else el.hover((h) => h.border_color(t.dim).text_color(t.foreground));
+    el.cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); o.click(cx); });
+  }
+  return el.child(text);
 }
 
 /** Parent always sits in the header: live when the parent can be shown, inert with the
- *  reason when it cannot. @param {any} view @param {Record<string, import("gpui-kit").Color>} t */
+ *  reason when it cannot. @param {any} view @param {Theme} t */
 function parentButton(view, t) {
   if (!view.parentTarget()) {
-    return dimChip(t, "sub-parent", "PARENT", view.root ? "No parent pane available" : "No parent agent");
+    return chip(t, "sub-parent", "PARENT", view.root ? "No parent pane available" : "No parent agent", { look: "off" });
   }
-  return actionChip(t, "sub-parent", "PARENT", "Go to parent agent", (cx) => view.goParent(cx));
+  return chip(t, "sub-parent", "PARENT", "Go to parent agent", { click: (cx) => view.goParent(cx) });
 }
 
 /** Only a supported target gets a click handler.
- *  @param {any} view @param {Record<string, import("gpui-kit").Color>} t */
+ *  @param {any} view @param {Theme} t */
 function killButton(view, t) {
   const state = view.killState();
   if (!state.address) {
-    return dimChip(t, "sub-kill", "KILL", state.reason)
-      .child(svg("mods/workspace-chrome/x.svg").size(12));
+    return chip(t, "sub-kill", "KILL", state.reason, { look: "off" })
+      .child(svg("mods/workspace-chrome/x.svg").size(10));
   }
-  const armed = view.killArmedFor() === state.address;
-  const tip = armed ? `Click again to stop ${view.name}` : "Stop this sub-agent";
-  if (armed) return dangerChip(t, "sub-kill", "KILL?", tip, (cx) => view.requestKill(cx));
-  return actionChip(t, "sub-kill", "KILL", tip, (cx) => view.requestKill(cx));
-}
-
-/** @param {Record<string, import("gpui-kit").Color>} t @param {string} id @param {string} icon @param {string} tip @param {(cx: any) => void} onClick */
-function iconChip(t, id, icon, tip, onClick) {
-  return h_flex().id(id).size(22).flex_none().items_center().justify_center()
-    .bg(t.surface).border_1().border_color(t.border).cursor_pointer()
-    .text_color(t.muted)
-    .tooltip(tip)
-    .hover((h) => h.bg(t.hover).text_color(t.foreground).border_color(t.raised))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-    .child(svg(`mods/workspace-chrome/${icon}.svg`).size(12));
+  const click = (/** @type {any} */ cx) => view.requestKill(cx);
+  if (view.killArmedFor() === state.address) return chip(t, "sub-kill", "KILL?", `Click again to stop ${view.name}`, { click, look: "danger" });
+  return chip(t, "sub-kill", "KILL", "Stop this sub-agent", { click });
 }
 
 /** Header bar: draggable on its free part in float mode, with status and action buttons.
- *  @param {any} view @param {Record<string, import("gpui-kit").Color>} t */
+ *  @param {any} view @param {Theme} t */
 export function renderHeader(view, t) {
   const s = sizes();
   const thinkCount = view.parsed.entries.filter((/** @type {any} */ e) => e.kind === "thinking").length;
-  const roleTag = view.agentType ? view.agentType.toUpperCase() : null;
-  const dragTitle = view.float ? "Drag to move" : "";
-  return h_flex().id("sub-head").h(36).flex_none().px(10).gap(8).items_center()
-    .bg(t.chrome).border_b_1().border_color(t.border)
+  const actions = [];
+  if (thinkCount > 0) {
+    actions.push(chip(t, "sub-think", `THINK ${thinkCount}`, "Toggle thinking blocks",
+      { click: (cx) => view.toggleThinking(cx), look: view.showThinking ? "on" : undefined }));
+  }
+  if (view.float || view.root) actions.push(parentButton(view, t));
+  if (view.float) {
+    actions.push(killButton(view, t),
+      chip(t, "sub-tab", "TAB", "Open in a dedicated tab", { click: (cx) => view.toTab(cx) }),
+      iconButton(t, "sub-close", "mods/workspace-chrome/x.svg", "Close (Esc)")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); view.closeWindow(); }));
+  }
+  return h_flex().id("sub-head").h(s.popup).flex_none().pl(s.pad + 2).pr(s.pad - 2).gap(s.gap + 2).items_center().bg(t.chrome)
     .when(view.float, (el) => el.on_mouse_down("left", () => view.handle?.focus()))
-    .child(paneGlyph(t, view.program, t.foreground, s.glyph - 2))
-    .when(Boolean(roleTag), (el) => el.child(
-      div().flex_none().px(5).py(1).bg(t.surface).border_1().border_color(t.border)
-        .font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(t.accent).child(roleTag),
-    ))
-    .child(div().flex_1().min_w(0).truncate().text_size(s.text).font_semibold().text_color(t.foreground)
-      .when(Boolean(dragTitle), (el) => el.tooltip(dragTitle))
-      .child(view.name))
-    .child(code(t, view.status, true))
-    .when(thinkCount > 0, (el) => el.child(
-      actionChip(t, "sub-think", `THINK ${thinkCount}`, "Toggle thinking blocks", (cx) => view.toggleThinking(cx), view.showThinking),
-    ))
-    .when(view.float || Boolean(view.root), (el) => el.child(parentButton(view, t)))
-    .when(view.float, (el) => el.child(killButton(view, t)))
-    .when(view.float, (el) => el.child(
-      actionChip(t, "sub-tab", "TAB", "Open in a dedicated tab", (cx) => view.toTab(cx)),
-    ))
-    .when(view.float, (el) => el.child(
-      iconChip(t, "sub-close", "x", "Close (Esc)", () => view.closeWindow()),
-    ));
+    .when(view.roomy, (el) => el.child(heading(t, "Sub-agent", { height: 17 })))
+    .when(Boolean(view.program), (el) => el.child(paneGlyph(t, view.program, agentVariant(view.status), { status: view.status })))
+    .child(h_flex().flex_1().min_w(0).gap(s.gap + 2).items_center()
+      .child(div().min_w(0).truncate().text_size(s.text).font_semibold().text_color(t.foreground)
+        .when(view.float, (el) => el.tooltip("Drag to move"))
+        .child(view.name))
+      .when(Boolean(view.agentType), (el) => el.child(label(view.agentType, t.muted, s.label))))
+    .child(plate(t, view.status))
+    .child(h_flex().flex_none().gap(4).items_center().children(actions));
 }
 
-/** Compact metadata strip under the header (model, counts, copyable path).
- *  @param {any} view @param {Record<string, import("gpui-kit").Color>} t */
+/** The conversation's figures under the header: model, counts, the transcript's path (a click copies it).
+ *  @param {any} view @param {Theme} t */
 export function renderMeta(view, t) {
   const s = sizes();
   const entries = view.parsed.entries;
@@ -121,9 +93,9 @@ export function renderMeta(view, t) {
   if (msgs > 0 || tools > 0) bits.push(`${msgs} msg · ${tools} tool${tools === 1 ? "" : "s"}`);
   if (view.parsed.truncated) bits.push("tail");
   const shownPath = tildePath(view.resolvedPath);
-  return h_flex().id("sub-meta").h(24).flex_none().px(10).gap(10).items_center()
-    .bg(t.surface).border_b_1().border_color(t.border)
-    .font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim)
+  return h_flex().id("sub-meta").h(s.compact ? 18 : 24).flex_none().px(s.pad + 2).gap(s.pad).items_center()
+    .border_b(1).border_color(t.border)
+    .font_family(monoFont()).text_size(s.mono - 0.5).text_color(t.dim)
     .on_mouse_down("left", (_e, cx) => { view.focusSelf(); cx.stop_propagation(); })
     .when(bits.length > 0, (el) => el.child(div().flex_none().text_color(t.muted).child(bits.join(" · "))))
     .when(Boolean(shownPath), (el) => el.child(
@@ -135,67 +107,63 @@ export function renderMeta(view, t) {
     ));
 }
 
-/** @param {any} entry @param {Record<string, import("gpui-kit").Color>} t */
+/** How a tool call ended: running breathes, an error is outlined (a filled red is an agent's that
+ *  needs you), a success stays quiet. @param {any} entry @param {Theme} t */
 function toolTag(entry, t) {
-  if (!entry.done) return { text: "RUN", color: t.working };
-  if (entry.isError) return { text: "ERR", color: t.blocked };
-  return { text: "OK", color: t.done };
+  const s = sizes();
+  if (!entry.done) return code(t, "working");
+  const tag = div().flex_none().font_family(monoFont()).text_size(s.compact ? 9 : 10).font_semibold();
+  if (!entry.isError) return tag.text_color(t.dim).child("OK");
+  return tag.px(4).border(1).border_color(t.blocked).text_color(t.blocked).child("ERR");
 }
 
-/** @param {any} entry @param {Record<string, import("gpui-kit").Color>} t @param {boolean} open @param {(cx: any) => void} toggle */
+/** A tool call's arguments or its output, under its row.
+ *  @param {Theme} t @param {string} title @param {string} text @param {Color} [color] */
+function detail(t, title, text, color) {
+  const s = sizes();
+  return v_flex().px(s.pad + 2).py(6).gap(5).border_t(1).border_color(t.border)
+    .child(heading(t, title, { small: true, height: s.compact ? 11 : 13, color: color ?? t.muted }))
+    .child(div().font_family(monoFont()).text_size(s.mono - 0.5).text_color(color ?? t.foreground).child(text));
+}
+
+/** @param {any} entry @param {Theme} t @param {boolean} open @param {(cx: any) => void} toggle */
 function renderTool(entry, t, open, toggle) {
   const s = sizes();
-  const tag = toolTag(entry, t);
   const hasDetail = Boolean(entry.args || entry.output);
-  return v_flex().id(`sub-e-${entry.index}`).flex_none().bg(t.surface).border_1().border_color(entry.isError ? t.blocked : t.border)
-    .child(h_flex().id(`sub-t-${entry.index}`).h(s.row).px(8).gap(6).items_center()
+  return v_flex().id(`sub-e-${entry.index}`).flex_none().relative().bg(t.chrome)
+    .when(Boolean(entry.isError), (el) => el.child(rail(t.blocked)))
+    .child(h_flex().id(`sub-t-${entry.index}`).h(s.compact ? s.row : s.row - 2).px(s.pad + 2).gap(s.gap + 1).items_center()
       .when(hasDetail, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => toggle(cx)))
-      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(10).flex_none().text_color(hasDetail ? t.dim : t.surface))
-      .child(div().flex_none().font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(t.accent).child("TOOL"))
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(10).flex_none().text_color(hasDetail ? t.muted : veil(t.dim, "00")))
+      .child(heading(t, "Tool", { small: true, height: s.compact ? 11 : 13, color: t.muted }))
       .child(div().flex_none().font_family(monoFont()).text_size(s.mono).font_semibold().text_color(t.foreground).child(entry.name))
-      .when(Boolean(entry.hint), (el) => el.child(
-        div().flex_1().min_w(0).truncate().font_family(monoFont()).text_size(s.mono - 1).text_color(t.muted).child(entry.hint),
-      ))
-      .when(!entry.hint, (el) => el.child(div().flex_1()))
-      .child(div().flex_none().font_family(monoFont()).text_size(s.mono - 1).font_semibold().text_color(tag.color).child(tag.text)))
-    .when(open && Boolean(entry.args), (el) => el.child(
-      v_flex().px(10).py(6).gap(3).border_t_1().border_color(t.border).bg(t.background)
-        .child(label("ARGS", t.dim, s.label - 1))
-        .child(div().font_family(monoFont()).text_size(s.mono - 1).text_color(t.muted).child(entry.args)),
-    ))
-    .when(open && Boolean(entry.output), (el) => el.child(
-      v_flex().px(10).py(6).gap(3).border_t_1().border_color(t.border).bg(t.background)
-        .child(label(entry.isError ? "ERROR" : "OUTPUT", entry.isError ? t.blocked : t.dim, s.label - 1))
-        .child(div().font_family(monoFont()).text_size(s.mono - 1).text_color(entry.isError ? t.blocked : t.foreground).child(entry.output)),
-    ));
+      .child(div().flex_1().min_w(0).truncate().font_family(monoFont()).text_size(s.mono - 0.5).text_color(t.muted).child(entry.hint ?? ""))
+      .child(toolTag(entry, t)))
+    .when(open && Boolean(entry.args), (el) => el.child(detail(t, "Args", entry.args)))
+    .when(open && Boolean(entry.output), (el) => el.child(entry.isError
+      ? detail(t, "Error", entry.output, t.blocked) : detail(t, "Output", entry.output)));
 }
 
-/** @param {any} entry @param {Record<string, import("gpui-kit").Color>} t @param {any} view */
+/** @param {any} entry @param {Theme} t @param {any} view */
 function renderEntry(entry, t, view) {
   const s = sizes();
   if (entry.kind === "tool") {
     return renderTool(entry, t, view.expanded.has(entry.index), (cx) => view.toggleTool(entry.index, cx));
   }
+  const box = v_flex().id(`sub-e-${entry.index}`).flex_none().relative().px(s.pad + 2).py(s.compact ? 5 : 8).gap(s.compact ? 3 : 5);
   if (entry.kind === "thinking") {
-    return v_flex().id(`sub-e-${entry.index}`).flex_none().px(10).py(7).gap(4)
-      .bg(t.surface).border_l_2().border_color(t.dim)
-      .child(label("THINKING", t.dim, s.label - 1))
-      .child(div().text_size(s.text - 1).text_color(t.dim).child(entry.text));
+    return box.child(rail(t.raised))
+      .child(heading(t, "Thinking", { small: true, height: s.compact ? 11 : 13, color: t.dim }))
+      .child(div().text_size(s.text - 1).text_color(t.muted).child(entry.text));
   }
   if (entry.kind === "error") {
-    return v_flex().id(`sub-e-${entry.index}`).flex_none().relative().pl(12).pr(10).py(8).gap(4)
-      .bg(veil(t.blocked, "18")).border_1().border_color(t.blocked)
-      .child(rail(t.blocked))
-      .child(label("ERROR", t.blocked, s.label))
+    return box.bg(veil(t.blocked, "18")).child(rail(t.blocked))
+      .child(heading(t, "Error", { small: true, height: s.compact ? 11 : 13, color: t.blocked }))
       .child(div().text_size(s.text).text_color(t.foreground).child(entry.text));
   }
   const isUser = entry.kind === "user";
-  const who = isUser ? "PROMPT" : (view.agentType || view.tool || "AGENT").toUpperCase();
-  return v_flex().id(`sub-e-${entry.index}`).flex_none().relative()
-    .pl(isUser ? 12 : 10).pr(10).py(8).gap(4)
-    .bg(isUser ? veil(t.accent, "12") : t.surface)
-    .border_1().border_color(t.border)
-    .when(isUser, (el) => el.child(rail(t.accent)))
+  const who = isUser ? "Prompt" : (view.agentType || view.tool || "Agent");
+  return box.when(isUser, (el) => el.bg(t.selected).child(rail(t.accent)))
     .child(label(who, isUser ? t.accent : t.muted, s.label))
     .child(div().text_size(s.text).text_color(t.foreground).child(entry.text));
 }
@@ -214,7 +182,7 @@ export function renderEmpty(view, t) {
     .child(div().text_size(s.text).font_semibold().text_color(t.muted).child(headline))
     .child(div().text_size(s.text - 1).text_color(t.dim).child(detail))
     .when(Boolean(view.parentTarget()), (el) => el.child(
-      div().pt(6).child(actionChip(t, "sub-empty-parent", "FOCUS PARENT TERMINAL", "Jump to parent terminal", (cx) => view.goParent(cx), true)),
+      div().pt(6).child(chip(t, "sub-empty-parent", "FOCUS PARENT TERMINAL", "Jump to parent terminal", { click: (cx) => view.goParent(cx), look: "on" })),
     ));
 }
 
@@ -223,7 +191,8 @@ export function renderEmpty(view, t) {
 export function renderEntries(view, t) {
   const list = view.parsed.entries.filter((/** @type {any} */ e) => view.showThinking || e.kind !== "thinking");
   if (list.length === 0) return renderEmpty(view, t);
-  return v_flex().id("sub-body").flex_1().min_h(0).p(12).gap(8)
+  const s = sizes();
+  return v_flex().id("sub-body").flex_1().min_h(0).py(s.compact ? 4 : 6).gap(s.compact ? 4 : 6)
     .overflow_y_scrollbar().mode("always").track_scroll(view.scroll)
     .on_mouse_down("left", (_e, cx) => { view.focusSelf(); cx.stop_propagation(); })
     .children(list.map((/** @type {any} */ e) => renderEntry(e, t, view)));

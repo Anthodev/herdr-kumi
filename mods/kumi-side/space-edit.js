@@ -6,7 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { appHome, closeOverlay, notify, openOverlay, props, readTextFile, run, setShared, settings, shared, spaces } from "herdr";
-import { heading, label, monoFont, rail, segment, sizes, veil } from "./eva.js";
+import { button, field, iconButton, label, meta, monoFont, popHead, rail, rowName, segment, segments, sizes, veil } from "./eva.js";
 import { columnAt, filterGroups, gridColumns, gridLines, lucideChoices } from "./icon-search.js";
 import { LUCIDE_ICONS } from "./panel-settings.js";
 import { SPACE_MARKS_KEY, editStateFor, planSpaceEdit, validEmoji } from "./space-mark.js";
@@ -22,9 +22,8 @@ const ICON = 14;
 // A few markers one click away in the emoji field, for whoever has no emoji to paste.
 const QUICK_EMOJI = ["🚀", "✨", "🔥", "⭐", "📌", "💡", "🐛", "📁", "🧪", "🎯"];
 
-/** A workspace-chrome glyph, as menus.js's icon() draws them (kept local: no import cycle). */
-const chromeIcon = (/** @type {string} */ name, /** @type {number} */ size) =>
-  svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
+/** A workspace-chrome glyph's path, as menus.js's iconPath() gives it (kept local: no import cycle). */
+const chromePath = (/** @type {string} */ name) => `mods/workspace-chrome/${name}.svg`;
 
 const cellSize = (/** @type {ReturnType<typeof sizes>} */ s) => s.row - 2;
 const headSize = (/** @type {ReturnType<typeof sizes>} */ s) => s.row2 + s.gap;
@@ -248,7 +247,7 @@ export class SpaceEditPanel {
     const { t, s } = v;
     if (!line.cells) {
       return h_flex().w_full().h(headSize(s)).pb(3).gap(6).items_end()
-        .child(label(line.head, t.dim, s.label - 1))
+        .child(label(line.head, meta(t), s.label - 1))
         .child(div().flex_none().font_family(monoFont()).text_size(s.mono - 2).text_color(t.dim).child(String(line.count)));
     }
     return h_flex().w_full().h(cellSize(s) + CELL_GAP).gap(CELL_GAP).items_start()
@@ -280,42 +279,33 @@ export class SpaceEditPanel {
 
   /** @param {Draw} v @param {string} id @param {any} state @param {string} focused @param {number} textSize */
   textField(v, id, state, focused, textSize) {
-    const { t, s } = v;
-    return h_flex().id(id).flex_none().h(s.row).px(6).gap(6).items_center().bg(t.background)
-      .border(1).border_b(2).border_color(this.focused === focused ? t.accent : t.raised).cursor_text()
+    const { t } = v;
+    return field(t, this.focused === focused).id(id)
       .child(Input.new(state).flex_1().h_full().text_size(textSize).text_color(t.foreground));
   }
 
   /** @param {Draw} v */
   searchField(v) {
     const { t, s } = v;
-    const field = h_flex().id("space-icon-search").flex_none().h(s.row).px(6).gap(6).items_center().bg(t.background)
-      .border(1).border_b(2).border_color(this.focused === "search" ? t.accent : t.raised).cursor_text()
-      .child(chromeIcon("search", 12).text_color(t.dim))
+    const search = field(t, this.focused === "search").id("space-icon-search")
+      .child(svg(chromePath("search")).size(13).flex_none().text_color(t.dim))
       .child(Input.new(this.searchInput).flex_1().h_full().text_size(s.text - 1).text_color(t.foreground));
-    if (this.query === "") return field;
-    return field.child(h_flex().id("space-icon-clear").flex_none().size(s.row - 10)
-      .items_center().justify_center().text_color(t.dim).cursor_pointer().hover(st => st.text_color(t.foreground))
-      .tooltip("Clear search").accessibility_label("Clear the icon search")
-      .on_click((_e, cx) => { this.searchInput.set_value(""); this.query = ""; this.searchInput.focus(); cx.notify(); })
-      .child(chromeIcon("x", 11)));
+    if (this.query === "") return search;
+    return search.child(iconButton(t, "space-icon-clear", chromePath("x"), "Clear search", { size: s.row - 10, icon: 11 })
+      .accessibility_label("Clear the icon search")
+      .on_click((_e, cx) => { this.searchInput.set_value(""); this.query = ""; this.searchInput.focus(); cx.notify(); }));
   }
 
   /** @param {Draw} v */
   head(v) {
-    const { t, s } = v;
-    return h_flex().flex_none().h(s.sec).pl(s.pad).pr(6).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(heading(t, "Edit space", "編集")).child(div().flex_1())
-      .child(h_flex().id("space-edit-close").size(s.row - 6).items_center().justify_center().text_color(t.dim)
-        .hover(st => st.text_color(t.foreground)).cursor_pointer().tooltip("Close")
-        .on_click(() => this.close()).child(chromeIcon("x", 13)));
+    return popHead(v.t, "Edit space", [iconButton(v.t, "space-edit-close", chromePath("x"), "Close").on_click(() => this.close())]);
   }
 
   /** @param {Draw} v @param {any} space */
   nameSection(v, space) {
     const { t, s } = v;
     return v_flex().flex_none().gap(s.gap)
-      .child(label("Name", t.muted, s.label))
+      .child(rowName(t, "Name"))
       .child(this.textField(v, "space-edit-name", this.nameInput, "name", s.text - 1))
       .when(Boolean(space.named), el => el.child(div().flex_none().text_size(s.mono - 1).text_color(t.dim)
         .child("Leave empty to restore the automatic name.")));
@@ -323,12 +313,11 @@ export class SpaceEditPanel {
 
   /** @param {Draw} v */
   modeRow(v) {
-    const { t, s } = v;
+    const { t } = v;
     const mode = (/** @type {string} */ id, /** @type {string} */ text) =>
-      segment(t, text, this.mode === id, s.row - 8).id(`space-edit-mode-${id}`)
+      segment(t, text, this.mode === id).id(`space-edit-mode-${id}`)
         .on_click((_e, cx) => this.setMode(id, cx));
-    return h_flex().flex_none().gap(4).items_center()
-      .child(mode("emoji", "Emoji")).child(mode("icon", "Icon")).child(mode("none", "None"));
+    return h_flex().flex_none().child(segments(t, [mode("emoji", "Emoji"), mode("icon", "Icon"), mode("none", "None")]));
   }
 
   /** @param {Draw} v */
@@ -379,7 +368,7 @@ export class SpaceEditPanel {
       mark = svg(this.iconPath).size(ICON).flex_none().text_color(t.muted);
     }
     return v_flex().flex_none().gap(s.gap)
-      .child(label("Preview", t.muted, s.label))
+      .child(rowName(t, "Preview"))
       .child(h_flex().flex_none().gap(6).items_center()
         .child(mark)
         .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).child(name)));
@@ -388,12 +377,10 @@ export class SpaceEditPanel {
   /** @param {Draw} v @param {boolean} canSave */
   foot(v, canSave) {
     const { t, s } = v;
-    return h_flex().flex_none().h(s.row + 6).px(s.pad).gap(4).items_center().justify_end()
+    return h_flex().flex_none().h(s.row + 8).px(s.pad + 2).gap(6).items_center().justify_end()
       .border_t(1).border_color(t.border)
-      .child(segment(t, "Cancel", false, s.row - 8).id("space-edit-cancel")
-        .on_click(() => this.close()))
-      .when(canSave, el => el.child(segment(t, "Save", false, s.row - 8).id("space-edit-save")
-        .text_color(t.accent).on_click((_e, cx) => this.save(cx))));
+      .child(button(t, "Cancel").id("space-edit-cancel").on_click(() => this.close()))
+      .when(canSave, el => el.child(button(t, "Save", { primary: true }).id("space-edit-save").on_click((_e, cx) => this.save(cx))));
   }
 
   /** @param {Record<string, Color>} t */
@@ -416,7 +403,7 @@ export class SpaceEditPanel {
         .child(v_flex().flex_none().px(s.pad + 4).pt(s.pad).pb(s.pad + 2).gap(s.row2)
           .child(this.nameSection(v, space))
           .child(v_flex().flex_none().gap(s.gap)
-            .child(label("Marker", t.muted, s.label))
+            .child(rowName(t, "Marker"))
             .child(this.modeRow(v))
             .child(this.markerSection(v)))
           .child(this.preview(v, space))

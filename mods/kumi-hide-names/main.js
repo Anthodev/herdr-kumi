@@ -9,12 +9,16 @@
 // shared keys (`names.hidden`, `names.boot`, `powertools.features`, `spotify-mini.generation`) keep
 // their names, other mods read them.
 // kumi: for tsc and pi-lens, theme() and shared state are typed, unused parameters dropped or
-// `_`-named, and a nested ternary is an if; nothing drawn or done changes.
+// `_`-named, and a nested ternary is an if.
+// kumi: the Console look (eva.js): what needs you as a plate that goes there, the number of agents
+// in segments, the machine and its branch, the palette's key; row.js says what gives way.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { props, notify, layoutOptions, spaces, agents, theme, run, window, keys, shared, setShared, nextCommand, exec, checking } from "herdr";
+import { props, notify, layoutOptions, spaces, agents, focused, theme, run, window, keys, shared, setShared, nextCommand, exec, checking } from "herdr";
 import { importFeatures, followBlocks } from "./feature-blocks.js";
+import { fitRow, longestWaiting } from "./row.js";
+import { hazard, kanji, label, meta, monoFont, seg7, sizes, unzoom } from "./eva.js";
 import * as alias from "./alias.js";
 
 // names: the Herdr app's own process (its id and when it started), read through the parent of a
@@ -103,10 +107,36 @@ export default class WorkspaceStatus extends View {
 
   // The palette key as actually bound, not a hardcoded one; without a
   // binding the hint stays useful ("commands") instead of lying.
-  hint(_t) {
+  hint() {
     const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
-    const key = formatShortcut(b?.keys, window()?.platform === "macos");
-    return key ? `${key}  commands` : "commands";
+    return formatShortcut(b?.keys, window()?.platform === "macos");
+  }
+
+  // kumi: the bar's loudest element, and quiet when nobody waits. A click goes to the agent that
+  // has waited longest, then to the next one.
+  annunciator(t, s, needs, words) {
+    const height = s.compact ? 12 : 15;
+    if (!needs) {
+      return this.cell(t, s).px(12).children([kanji("All clear", t.dim, s.compact ? 11 : 15)].filter(Boolean))
+        .child(label("All clear", t.muted, s.label));
+    }
+    const ink = t.solid_foreground;
+    return h_flex().id("needs-you").flex_none().h_full().gap(8).pr(12).items_center().bg(t.blocked).cursor_pointer()
+      .tooltip("Go to the agent waiting longest")
+      .on_click(() => {
+        const next = longestWaiting(agents(), focused()?.terminal);
+        if (next) run("agent.focus", { terminal: next.address });
+      })
+      .child(div().relative().w(16).h_full().child(hazard(ink)))
+      .children([kanji("Needs you", ink, height)].filter(Boolean))
+      // The count apart: the interface's font leaves next to nothing between a figure and a word.
+      .child(h_flex().flex_none().gap(5).children(words.split(/ (.*)/).filter(Boolean).map(text => label(text, ink, s.label))));
+  }
+
+  // kumi: one plate of the bar.
+  cell(t, s) {
+    return h_flex().h_full().flex_none().gap(s.compact ? 6 : 7).px(s.compact ? 8 : 9).items_center().bg(t.chrome)
+      .text_size(s.label + 0.5).text_color(t.muted);
   }
 
   // names: this part of the status row stays visible when Spotify Mini is hidden.
@@ -127,22 +157,32 @@ export default class WorkspaceStatus extends View {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const space = spaces().find(s => s.active);
     const list = agents();
+    const s = sizes();
     const needs = list.filter(a => a.status === "blocked").length;
     // names: a label gives way with an ellipsis, so the row never runs under the blocks to its right (zoom 2 and more).
-    const label = (icon, text) => h_flex().min_w(0).gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none())
-      .child(div().min_w(0).truncate().child(text));
+    const item = (icon, text) => h_flex().min_w(0).gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none())
+      .children(text ? [text.min_w(0).truncate()] : []);
     // names: made up while hidden.
     const hidden = shared("names.hidden") === true;
     let machine = "This computer";
     if (space?.machine) machine = hidden ? alias.machine(space.machine) : space.machine;
     const branch = hidden ? alias.branch(space?.branch) : space?.branch;
+    const key = this.hint();
+    const show = fitRow(unzoom(this.width), { s, needs, key, branch: branch ?? "", machine, remote: Boolean(space?.machine) });
+    const count = String(list.length).padStart(2, "0");
     // names: no top border, which would cut straight under the sheet's rounded corners.
-    return h_flex().size_full().min_w(0).overflow_hidden().px(14).gap(16).items_center().bg(t.chrome).text_size(11.8).text_color(t.muted)
-      .child(label(space?.machine ? "server" : "monitor", machine))
-      .when(Boolean(space?.branch), el => el.child(label("branch", branch)))
-      .child(h_flex().min_w(0).gap(6).items_center().child(div().size(6).rounded(3).flex_none().bg(t.dim)).child(div().flex_none().child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`))
-        .when(needs > 0, el => el.child(div().min_w(0).truncate().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
-      .child(div().flex_1())
-      .child(div().id("palette").flex_none().text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
+    // kumi: plates with the canvas between them, as the layout's own blocks.
+    return h_flex().id("status").size_full().min_w(0).overflow_hidden().gap(2).items_center()
+      .on_size_change((size, cx) => { this.width = size.width; cx.notify(); })
+      .child(this.annunciator(t, s, needs, show.words))
+      .when(show.count, el => el.child(this.cell(t, s).id("agents").tooltip(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
+        .child(label("Agents", t.muted, s.label)).child(seg7(count, s.compact ? 10 : 12, t.foreground))))
+      .child(this.cell(t, s).id("place").min_w(0).flex_shrink(1).gap(12).tooltip([machine, branch].filter(Boolean).join(" · "))
+        .child(item(space?.machine ? "server" : "monitor", show.machine ? div().child(machine) : null))
+        .when(Boolean(space?.branch) && show.branch, el => el.child(item("branch", div().font_family(monoFont()).text_size(s.mono).text_color(meta(t)).child(branch)))))
+      .child(this.cell(t, s).id("palette").flex_grow(1).justify_center().text_color(t.dim)
+        .when(show.key || show.commands, el => el.cursor_pointer().hover(st => st.text_color(t.foreground)).tooltip("Commands").on_click(() => run("app.palette")))
+        .when(show.key, el => el.child(div().flex_none().font_family(monoFont()).text_size(s.mono).child(key)))
+        .when(show.commands, el => el.child(div().flex_none().text_size(s.label).font_semibold().child("COMMANDS"))));
   }
 }

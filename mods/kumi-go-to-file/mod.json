@@ -6,7 +6,8 @@
     "at": "top",
     "offset": 40,
     "width": 640,
-    "height": 0.8
+    "height": 0.8,
+    "frame": "none"
   },
   "cloned_from": {
     "name": "go-to-file",

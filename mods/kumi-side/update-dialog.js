@@ -6,8 +6,8 @@
 import { div } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, notify, props, run, shared } from "herdr";
-import { heading, kanji, kanjiOn, label, monoFont, openUpdateDialog, segment, sizes } from "./eva.js";
-import { icon } from "./menus.js";
+import { button, iconButton, monoFont, openUpdateDialog, panelMetrics, popHead, rowName, sizes } from "./eva.js";
+import { iconPath } from "./menus.js";
 import { UPDATE_STATUS_KEY, checkedLabel, conflictKind, keyGroups, readUpdate, statusLine, updateActions } from "./update-state.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
@@ -43,7 +43,7 @@ export function statusView(v, u, id) {
   const line = statusLine(u);
   const { mark, ink } = toneColors(t, line.tone);
   const checked = u.state === "idle" ? checkedLabel(u.checkedAt) : "";
-  return h_flex().id(id).flex_none().h(s.row - 2).gap(6).items_center().tooltip(line.text)
+  return h_flex().id(id).flex_none().h(panelMetrics(s).line).gap(6).items_center().tooltip(line.text)
     .when(Boolean(mark), el => el.child(div().flex_none().size(5).bg(mark)
       .when(line.tone === "busy", e => e.loop("opacity", { from: 0.4, to: 1, period: 2000 }))))
     .child(h_flex().flex_1().min_w(0).gap(4).items_center().children(line.parts.map(p => statusPart(v, p, ink))))
@@ -58,17 +58,14 @@ function runAction(action) {
 }
 
 /**
- * The Updates buttons as segments, Update (the one that changes Kumi) in the accent. `only`
- * keeps the ids it names.
+ * The Updates buttons, Update (the one that changes Kumi) filled with the accent. `only` keeps
+ * the ids it names.
  * @param {Draw} v
  * @param {string[]} [only]
  */
 export function actionButtons(v, u, prefix, only) {
-  const { t, s } = v;
   return updateActions(u).filter(a => !only || only.includes(a.id)).map(a =>
-    segment(t, a.label, false, s.row - 8).id(`${prefix}-${a.id}`)
-      .when(a.id === "apply", el => el.text_color(t.accent))
-      .on_click(() => runAction(a)));
+    button(v.t, a.label, { primary: a.id === "apply" }).id(`${prefix}-${a.id}`).on_click(() => runAction(a)));
 }
 
 /** Release notes come from the network: only their https links open, in the browser. */
@@ -81,14 +78,7 @@ export class UpdateDialog {
 
   /** @param {Draw} v */
   button(v, id, text, action) {
-    return segment(v.t, text, false, v.s.row - 8).id(`update-${id}`).on_click(action);
-  }
-
-  /** A block's title: its label, then its kanji when they are on. @param {Draw} v */
-  title(v, text, jp) {
-    const { t, s } = v;
-    return h_flex().flex_none().gap(6).items_center().child(label(text, t.muted, s.label))
-      .when(kanjiOn(), el => el.child(kanji(jp, t.dim, s.label)));
+    return button(v.t, text).id(`update-${id}`).on_click(action);
   }
 
   /** @param {Draw} v */
@@ -100,7 +90,7 @@ export class UpdateDialog {
   /** A framed block of lines in the terminal font: paths, commands, keys. @param {Draw} v */
   frame(v) {
     const { t, s } = v;
-    return v_flex().flex_none().px(8).py(6).gap(3).border(1).border_color(t.border).bg(t.chrome)
+    return v_flex().flex_none().px(8).py(6).gap(3).border(1).border_color(t.border).bg(t.background)
       .font_family(monoFont()).text_size(s.mono);
   }
 
@@ -112,18 +102,15 @@ export class UpdateDialog {
   /** @param {Draw} v */
   head(v, installed) {
     const { t, s } = v;
-    return h_flex().flex_none().h(s.sec).pl(s.pad).pr(6).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(heading(t, "Update", "更新")).child(div().flex_1())
-      .when(Boolean(installed), el => el.child(div().font_family(monoFont()).text_size(s.mono).text_color(t.dim).child(`v${installed}`)))
-      .child(h_flex().id("update-close").size(s.row - 6).items_center().justify_center().text_color(t.dim)
-        .hover(st => st.text_color(t.foreground)).cursor_pointer().tooltip("Close")
-        .on_click(() => this.close()).child(icon("x", 13)));
+    const version = div().flex_none().font_family(monoFont()).text_size(s.mono).text_color(t.dim).child(`v${installed}`);
+    const close = iconButton(t, "update-close", iconPath("x"), "Close").on_click(() => this.close());
+    return popHead(t, "Update", installed ? [version, close] : [close]);
   }
 
   /** @param {Draw} v */
   error(v, text) {
     const { t, s } = v;
-    return v_flex().flex_none().gap(s.gap).child(this.title(v, "Error", "異常"))
+    return v_flex().flex_none().gap(s.gap).child(rowName(v.t, "Error"))
       .child(div().flex_none().text_size(s.mono).text_color(t.foreground).child(text));
   }
 
@@ -141,7 +128,7 @@ export class UpdateDialog {
       .child(this.button(v, "ask-agent", "Ask an agent", () => { run("kumi-tabs.update-ask-agent"); this.close(); }))
       .child(this.button(v, "later", "Later", () => this.close()));
     return v_flex().flex_none().gap(s.gap)
-      .child(this.title(v, "Conflicts", "衝突"))
+      .child(rowName(v.t, "Conflicts"))
       .child(this.note(v, "This update changes files you edited, so nothing was changed. Replace my edits updates them and keeps yours in a backup; an agent can merge them instead."))
       .child(this.frame(v).children(rows))
       .child(ways);
@@ -153,7 +140,7 @@ export class UpdateDialog {
     // An empty line keeps its height.
     const lines = commands.split("\n").map(text => div().text_color(t.foreground).child(text || " "));
     return v_flex().flex_none().gap(s.gap)
-      .child(this.title(v, "Manual update", "手動"))
+      .child(rowName(v.t, "Manual update"))
       .child(this.note(v, "Kumi doesn't change a checkout on a branch, with local changes or new commits. Run these in it:"))
       .child(this.frame(v).children(lines))
       .child(h_flex().flex_none().child(this.button(v, "copy", "Copy", (_e, cx) => this.copy(cx, commands))));
@@ -168,7 +155,7 @@ export class UpdateDialog {
         .child(div().flex_none().min_w(s.mono * 9).text_color(t.foreground).child(k.key))
         .child(div().min_w(0).truncate().text_color(t.muted).child(k.action)))));
     return v_flex().flex_none().gap(s.gap)
-      .child(this.title(v, "New keys", "鍵"))
+      .child(rowName(v.t, "New keys"))
       .child(this.note(v, "Kumi doesn't edit your keys.json: add these to it."))
       .child(this.frame(v).gap(s.gap).children(groups));
   }
@@ -184,7 +171,7 @@ export class UpdateDialog {
         .child(TextView.markdown(`update-notes-${n.version}`, n.markdown).raw_html(false).selectable(true)
           .on_link_click((url, cx) => openLink(url, cx)))));
     return v_flex().flex_none().gap(s.gap)
-      .child(this.title(v, "Release notes", "変更"))
+      .child(rowName(v.t, "Release notes"))
       .child(v_flex().flex_none().gap(s.row2).children(versions));
   }
 

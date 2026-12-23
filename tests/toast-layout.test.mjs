@@ -18,7 +18,8 @@ const kit = stub(`
     }
   });
   export class View {}
-  export const Background = {}, PathBuilder = { fill: () => node("path") };
+  export const Background = { linear_gradient() {}, pattern_slash() {} }, PathBuilder = { fill: () => node("path") };
+  globalThis.window = { paint_path: () => node("path") };
   export const div = () => node("div"), svg = src => node("svg", src), image = src => node("image", src);
 `);
 const herdr = stub(`
@@ -39,53 +40,84 @@ const hooks = registerHooks({
 });
 const { default: Toast } = await import("../mods/kumi-toast-names/main.js").finally(() => hooks.deregister());
 const { state } = await import(herdr);
-const theme = { ansi6: "cyan", accent: "gold", muted: "muted", dim: "dim", raised: "raised", foreground: "ink" };
+const theme = { ansi6: "#00ffff", accent: "#ffd700", muted: "#999999", dim: "#777777", raised: "#333333", foreground: "#eeeeee",
+  solid: "#fafafa", solid_foreground: "#111111", blocked: "#ff0000", done: "#8888ff", working: "#ffaa00", popover: "#222222", chrome: "#1a1a1a" };
 const pi = { name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
 
-function render({ program = pi, mark, color, mode, density, fitHeight, hidden } = {}) {
+const agentAlert = { name: "agent.focus", args: { terminal: "term" } };
+
+function render({ program = pi, mark, color, mode, density, fitHeight, hidden, kanji, toast, level } = {}) {
   Object.assign(state, {
-    theme, density, space_marks: mode, "space.marks": { dest: mark }, "space.colors": { dest: color }, "names.hidden": hidden,
+    theme, density, kanji, space_marks: mode, "space.marks": { dest: mark }, "space.colors": { dest: color }, "names.hidden": hidden,
     spaces: [
       { id: "other", name: "Other", active: true, tabs: [] },
       { id: "dest", name: "Atelier", tabs: [{ id: "tab", name: "Revue", named: true, index: 2 }] },
     ],
     panes: [{ pane: "pane", terminal: "term", tab: "tab", focused: true, program }],
-    toast: { title: "Message", body: "Atelier / Revue", fitHeight, action: { name: "agent.focus", args: { terminal: "term" } } },
+    toast: { title: "Message", body: "Atelier / Revue", level, fitHeight, action: agentAlert, ...toast },
   });
   const root = new Toast().render();
-  const [rail, card] = root.children;
-  const [row, rule, message] = card.children;
-  const [badges, pipe, title, marker] = row.children;
-  return { root, rail, badges, pipe, title, marker, rule, message };
+  const [plate, card, close] = root.children.slice(-3);
+  const [where, body] = card.children;
+  // An agent alert's first line opens with its state; the number always ends it, after its place.
+  const [place, number] = where.children.slice(-2), marker = where.children.length > 2 ? where.children.at(-3) : undefined;
+  const message = body?.children.at(-1), logo = body?.children.length > 1 ? body.children[0] : undefined;
+  return { root, plate, card, close, where, place, number, marker, logo, message };
 }
 
-test("fixed card: two square badges, short pipe, shrinking title and reserved marker over a strong message", () => {
-  const { root, rail, badges, pipe, title, marker, rule, message } = render();
+test("a tab's card: its space marker, title and number over the message beside the tab's logo", () => {
+  const { root, plate, place, number, marker, logo, message } = render();
   assert.equal(root.props.size_full, true);
-  assert.equal(root.props.pl, 18);
-  assert.equal(root.props.pr, 18);
+  assert.equal(root.props.pl, 62 + 12, "the text starts after the plate");
   assert.equal(root.props.tooltip, "Atelier\n02 Revue\nMessage");
-  assert.equal(rail.props.w, 2);
-  assert.equal(badges.props.gap, 6);
-  assert.deepEqual(badges.children.map(b => [b.props.size, b.props.border]), [[20, 1], [20, 1]]);
-  assert.equal(badges.children[0].children[0], "02");
-  assert.equal(badges.children[1].children[0].arg, pi.icon);
-  assert.deepEqual([pipe.props.w, pipe.props.h, pipe.props.bg], [1, 13, theme.dim]);
-  assert.deepEqual([pipe.props.ml, pipe.props.mr, title.props.mr], [8, 7, 12]);
+  assert.deepEqual([plate.props.left, plate.props.w, plate.props.bg], [0, 62, theme.accent + "1f"]);
+  assert.deepEqual([place.children[0], place.props.truncate], ["Revue", true]);
+  assert.equal(number.children[0], "02");
+  assert.deepEqual([marker.props.size, marker.props.bg, marker.props.flex_none], [7, theme.ansi6, true]);
+  assert.deepEqual([logo.props.size, logo.props.border, logo.props.bg, logo.children[0].arg], [20, undefined, theme.raised, pi.icon]);
   // GPUI treats a numeric line height as a multiplier, not pixels.
   assert.equal(message.props.line_height, "20px");
-  assert.deepEqual([rule.props.mt, rule.props.mb], [4, 5]);
-  assert.deepEqual([title.props.text_size, title.props.text_color, title.props.truncate], [12, theme.muted, true]);
-  assert.deepEqual([marker.props.size, marker.props.bg, marker.props.flex_none], [7, theme.ansi6, true]);
-  assert.deepEqual([rule.props.h, rule.props.bg], [1, theme.raised]);
-  assert.deepEqual([message.props.text_size, message.props.font_semibold, message.children[0]], [14, true, "Message"]);
+  assert.deepEqual([message.props.truncate, message.props.font_semibold, message.children[0]], [true, true, "Message"]);
 });
 
-test("compact growing shell card uses the same masked hover and the shell badge", () => {
-  const { root, badges, message } = render({ program: { shell: true }, density: "compact", fitHeight: true, hidden: true });
+test("only an agent's own alert fills the plate: red and hatched when it needs you, its state said once", () => {
+  const texts = node => [node, ...(node?.children ?? []).flatMap(texts)].filter(n => typeof n === "string");
+  for (const [title, status, label] of [["Pi needs you", "blocked", "NEEDS YOU"], ["Pi finished", "done", "DONE"]]) {
+    const { root, plate, where, logo, message } = render({ toast: { title }, level: "warning" });
+    assert.equal(plate.props.bg, theme[status], title);
+    assert.equal(root.children.length, status === "blocked" ? 4 : 3, "hazard stripes only for a need");
+    assert.ok(texts(where).includes(label) && texts(where).includes("Atelier"), title);
+    assert.equal(logo.props.bg, theme.solid);
+    assert.equal(message.children[0], "Revue");
+    assert.equal(root.props.tooltip, `Atelier\n02 Revue\n${title}`);
+  }
+  // A terminal's own name says which agent; an error that points at a tab isn't an agent's need.
+  assert.equal(render({ toast: { title: "auth needs you" } }).message.children[0], "auth: Revue");
+  const error = render({ level: "error", toast: { title: "Pi needs you soon" } });
+  assert.equal(error.plate.props.bg, theme.blocked + "1f");
+  assert.equal(error.root.children.length, 3);
+});
+
+test("the plate says its level in words when kanji are off", () => {
+  const texts = node => [node, ...(node?.children ?? []).flatMap(texts)].filter(n => typeof n === "string");
+  assert.deepEqual(texts(render({ kanji: false, toast: { title: "Pi needs you" } }).plate), ["NEED"]);
+  assert.deepEqual(texts(render({ kanji: false, level: "error" }).plate), ["ERROR"]);
+  assert.deepEqual(texts(render({ level: "error" }).plate), ["ERROR"], "and beside the kanji too");
+});
+
+test("the cross dismisses without running the notification's action", () => {
+  const { close } = render();
+  let stopped = 0;
+  close.children[0].props.on_click(null, { stop_propagation: () => stopped++ });
+  assert.equal(stopped, 1);
+  assert.equal(close.children[0].props.tooltip, "Dismiss");
+});
+
+test("compact growing shell card uses the same masked hover and the shell mark", () => {
+  const { root, logo, message } = render({ program: { shell: true }, density: "compact", fitHeight: true, hidden: true });
   assert.doesNotMatch(root.props.tooltip, /Atelier|Revue/);
-  assert.equal(badges.children[1].props.size, 14);
-  assert.equal(badges.children[1].children[0], "$");
+  assert.equal(logo.props.size, 16);
+  assert.equal(logo.children[0], "$");
   assert.equal(message.props.truncate, undefined);
 });
 
@@ -118,13 +150,10 @@ test("a chosen marker in color mode stays drawn while Hide Names masks the space
   assert.doesNotMatch(root.props.tooltip, /Atelier/);
 });
 
-test("off frees the whole marker slot without moving the badges, pipe or rule", () => {
-  const { marker, title, pipe, badges, rule } = render({ mode: "off", mark: { emoji: "🔨" } });
+test("off drops the marker and keeps the rest of the line", () => {
+  const { marker, place, number } = render({ mode: "off", mark: { emoji: "🔨" } });
   assert.equal(marker, undefined);
-  assert.equal(title.props.mr, 0);
-  assert.equal(title.props.flex_1, true);
-  assert.deepEqual([badges.props.gap, pipe.props.ml, pipe.props.mr], [6, 8, 7]);
-  assert.equal(rule.props.w_full, true);
+  assert.deepEqual([place.children[0], number.children[0]], ["Revue", "02"]);
 });
 
 test("letter prefers a chosen marker, otherwise using only the displayed space name", () => {

@@ -233,7 +233,7 @@ export default class MachineStats extends View {
         .child(h_flex().h(22).px(8).gap(7).items_center().text_size(11).text_color(t.dim)
           .child(svg(`mods/workspace-chrome/${k ? "server" : "monitor"}.svg`).size(13).flex_none())
           .child(div().flex_1().truncate().child(machineName(k, hidden)))
-          .children([statsSide(currentStats(value, k), t, { mod: MOD, compact: !!p.compact })].filter(Boolean)))
+          .children([statsSide(currentStats(value, k), t, { compact: !!p.compact })].filter(Boolean)))
         .child(statsRow(currentStats(value, k), t, { machine: k || null, id: k || "local", compact: !!p.compact, namesHidden: hidden, mod: MOD }))));
   }
 }

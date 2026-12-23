@@ -1,19 +1,21 @@
 // Modified from Herdr's `sheet-tabs` mod (version 0.1.21, Apache-2.0): see NOTICE at the repository root.
-// kumi: EVA tab strip and Power Tools panels; "names:" marks alias and drag changes.
+// kumi: Console tab cells and Power Tools panels; "names:" marks alias and drag changes.
 
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 // names: appHome, readTextFile, focused, nextCommand and notify serve the Editor button and the key commands.
-import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, home } from "herdr";
+import { appHome, readTextFile, focused, nextCommand, notify, spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, layoutOptions, settings, home } from "herdr";
 import { paneGlyph } from "./pane-glyph.js";
 import { SESSION_TITLES, tabLabel, tabLead } from "./pane-label.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
+import { INSETS, SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 // names: made-up tab names while shared `names.hidden` is on.
 import * as alias from "./alias.js";
-import { code, glyph, monoFont, openLayoutPanel, sizes, veil } from "./eva.js";
+import { agentVariant, glyph, hazard, minimap, mix, monoFont, openLayoutPanel, plate, rail, sizes, triangle, veil } from "./eva.js";
 import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, extName, panelButtonKey, panelEntries, resolvePanelButtonIcon } from "./panel-settings.js";
+import { Keeper } from "./keeper.js";
 import { panelCatalog, requestLayoutRepair, startPanelSync } from "./panel-sync.js";
-import { morePanelWidth, panelBecameUnavailable, panelHasButton, panelToolbar, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
+import { CELL_GAP, morePanelWidth, moreTabsWidth, panelBecameUnavailable, panelHasButton, panelToolbar, shownTabWidth, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
+import { TabMaps } from "./tab-map.js";
 // kumi: Kumi's self-updater (update/updater.js); kumi-tabs hosts it as it shows in both layouts.
 import { startUpdater, updateCommand } from "./update/host.js";
 
@@ -21,9 +23,11 @@ import { startUpdater, updateCommand } from "./update/host.js";
 const EDITOR_MOD = "kumi-file-editor";
 const builtinMod = (id) => BUILTIN_PANELS.find(panel => panel.id === id)?.mod;
 
-// kumi: leave space for the bottom border.
-const tabH = () => sizes().top - 1;
-const two = (n) => String(n).padStart(2, "0");
+// kumi: the canvas kept between the tabs and the tools, to drag the window by, and between the
+// tools and the window's own buttons.
+const DRAG_ROOM = 24;
+const CAPTION_GAP = 6;
+const tabIndex = (/** @type {number} */ i) => div().flex_none().font_family(monoFont()).text_size(sizes().mono).font_normal().child(String(i + 1).padStart(2, "0"));
 
 function tabName(tab, spaceName, lead, titles, hidden) {
   const title = tabLabel(tab, spaceName, lead, titles, home());
@@ -39,15 +43,6 @@ function inkOn(hex) {
   return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
 }
 
-/** @returns {import("gpui-kit").Color} kumi: typed */
-function mix(background, foreground, weight) {
-  return /** @type {import("gpui-kit").Color} */ ("#" + [1, 3, 5].map(i => {
-    const base = parseInt(background.slice(i, i + 2), 16);
-    const ink = parseInt(foreground.slice(i, i + 2), 16);
-    return Math.round(base + (ink - base) * weight).toString(16).padStart(2, "0");
-  }).join(""));
-}
-
 function shownPanel(panel, body) {
   return panel && !panel.hidden ? body?.active ?? null : null;
 }
@@ -60,12 +55,8 @@ function savedPanels() {
   return {};
 }
 
-// names: each toolbar button's width with its label (its padding, icon, gap and text at 12.5 px),
-// and with only its icon (a 28 px square, as the row's other buttons), so the squeeze makes room for
-// Power Tools' extra buttons. The labels show only with Toolbar labels on in Power Tools Settings
-// (shared `tabs-names.toolbarLabels`, off unless true).
-// kumi: Jujutsu, Sessions and GitLab are panels of this layout too.
-const TOOL_WIDTH = { editor: 71, files: 64, search: 78, git: 54, changes: 86, jj: 86, sessions: 92, gitlab: 80 };
+// names: the labels show only with Toolbar labels on in Power Tools Settings (shared
+// `tabs-names.toolbarLabels`, off unless true).
 const TOOLBAR_LABELS = "tabs-names.toolbarLabels";
 // names: how far (px at zoom 1) the pointer moves with a tab held before it is a drag, so a plain
 // click draws nothing new; and how a dragged tab and the place it would land look.
@@ -74,7 +65,18 @@ const DRAG_DIM = 0.4;
 
 const stop = (_e, cx) => cx.stop_propagation();
 // The accent line where a dragged tab would land.
-const marker = (t) => div().absolute().top(6).w(2).h(tabH() - 12).bg(t.accent);
+const marker = (t) => div().absolute().top(0).w(2).h_full().bg(t.accent);
+// kumi: the ground of a tab whose agent needs you; Glass keeps the desktop showing through.
+const needGround = (t) => (t.chrome.length === 9 ? veil(t.blocked, "57") : mix(t.chrome, t.blocked, 0.2));
+const named = (status) => status === "working" || status === "blocked" || status === "done";
+
+// kumi: what the shown tab gives up as its room shrinks, its name last.
+function tabFit(room) {
+  return { tight: room < 145, index: room >= 200, map: room >= 230 };
+}
+const WHOLE = tabFit(Infinity);
+const FADE = 28;
+const NO_EDGES = Object.freeze({ left: [], right: [], cutLeft: 0, cutRight: 0 });
 
 // A full-screen program that paints its own background (black, say) fills the sheet under the
 // active tab: the tab takes that color too, so it still reads as part of the sheet.
@@ -114,13 +116,17 @@ export default class Tabs extends View {
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
     this.shown = [];
     this.widths = new Map();
-    this.edges = { left: [], right: [] };
+    this.edges = NO_EDGES;
+    // kumi: where each tab's panes stand, for its mini-map.
+    this.maps = new TabMaps();
     if (!checking()) {
       const stopSync = startPanelSync(cx);
       const stopUpdater = startUpdater(cx);
+      this.keeper = new Keeper(cx);
       this.close = () => {
         stopSync();
         stopUpdater();
+        this.keeper.close();
       };
     }
     // names: Hide Names can also be installed without File Editor.
@@ -128,16 +134,17 @@ export default class Tabs extends View {
     if (!checking()) cx.spawn(async cx => {
       this.hasEditor = await readTextFile(`${appHome()}/mods/${EDITOR_MOD}/mod.json`).then(text => text != null, () => false);
       if (this.hasEditor) cx.notify();
-      for (;;) {
-        const command = await nextCommand();
-        // kumi: the palette's "Kumi: Repair layouts" (mod.json), also a foreign-edit notice's action.
-        if (command === "repair-layouts") requestLayoutRepair();
-        // kumi: update-check, update-apply, update-undo, update-notes, update-replace-edits, update-ask-agent.
-        else if (updateCommand(cx, command)) continue;
-        else if (command === "toggle-git") this.togglePanel("git", cx);
-        else if (this.hasEditor && (command === "toggle-editor" || command === "open-editor")) this.editorAction(focused()?.tab, command);
-      }
+      for (;;) this.command(await nextCommand(), cx);
     });
+  }
+
+  command(name, cx) {
+    // kumi: the palette's "Kumi: Repair layouts" (mod.json), also a foreign-edit notice's action.
+    if (name === "repair-layouts") return requestLayoutRepair();
+    // kumi: update-check, update-apply, update-undo, update-notes, update-replace-edits, update-ask-agent.
+    if (updateCommand(cx, name)) return;
+    if (name === "toggle-git") this.togglePanel("git", cx);
+    else if (this.hasEditor && (name === "toggle-editor" || name === "open-editor")) this.editorAction(focused()?.tab, name);
   }
 
   // The scroll position only settles after layout: look once things have moved.
@@ -146,7 +153,7 @@ export default class Tabs extends View {
     this.measuring = cx.timer.after(30, cx => {
       this.measuring = null;
       // Size observers schedule a fresh measurement when the strip gets space.
-      const next = this.hidden(), key = e => `${e.left}|${e.right}`;
+      const next = this.hidden(), key = e => `${e.left}|${e.right}|${e.cutLeft}|${e.cutRight}`;
       if (key(next) !== key(this.edges)) { this.edges = next; cx.notify(); }
     });
   }
@@ -155,16 +162,23 @@ export default class Tabs extends View {
   hidden() {
     const off = this.scroll.offset().x, view = this.scroll.viewport_size().width;
     const left = [], right = [];
-    if (view <= 0) return { left, right };
-    let x = 0;
+    if (view <= 0) return NO_EDGES;
+    // kumi: how much still shows of the tab cut on each side: the fade covers that only, never
+    // the whole tab beside it.
+    let x = 0, cutLeft = 0, cutRight = 0;
     for (const { id } of this.shown) {
       const w = this.widths.get(id);
       if (w === undefined) return this.edges;
-      if (x < off - 1) left.unshift(id);
-      else if (x + w > off + view + 1) right.push(id);
-      x += w;
+      if (x < off - 1) {
+        left.unshift(id);
+        cutLeft = Math.max(0, Math.round(x + w - off));
+      } else if (x + w > off + view + 1) {
+        if (!right.length) cutRight = Math.max(0, Math.round(off + view - x));
+        right.push(id);
+      }
+      x += w + CELL_GAP;
     }
-    return { left, right };
+    return { left, right, cutLeft, cutRight };
   }
 
   // names: the editor restores its files from localStorage keyed by { tab }.
@@ -393,8 +407,7 @@ export default class Tabs extends View {
     const titles = shared(SESSION_TITLES) ?? {};
     const tabs = (space?.tabs ?? []).filter(tab => this.menu.ids.includes(tab.id));
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
-    return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
-      .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
+    return this.menuFrame(t, "hidden-tabs", this.menu, tabs.length)
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
         else if ((e.key === "up" || e.key === "down") && tabs.length) {
@@ -409,13 +422,31 @@ export default class Tabs extends View {
       .children(tabs.map((tab, i) => {
         const lead = tabLead(tab.id, allPanes);
         const name = tabName(tab, space?.name, lead, titles, hidden);
-        return h_flex().id(`hidden-tab-${tab.id}`).h(31).px(8).gap(9).items_center().flex_none()
-          .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
-          .on_click(() => pick(tab))
-          .when(Boolean(lead), el => el.child(paneGlyph(t, lead?.program, t.muted, sizes().glyph)))
+        return this.menuRow(t, `hidden-tab-${tab.id}`, i === this.menu.at)
+          .text_color(t.foreground).on_click(() => pick(tab))
+          // kumi: numbered as its cell in the row is: several shells often share one name.
+          .child(tabIndex((space?.tabs ?? []).indexOf(tab)).text_color(t.dim))
+          .when(Boolean(lead), el => el.child(paneGlyph(t, lead?.program, agentVariant(lead?.status))))
           .child(div().flex_1().min_w(0).truncate().child(name))
-          .when(tab.status === "working" || tab.status === "blocked" || tab.status === "done", el => el.child(code(t, tab.status)));
+          .when(named(tab.status), el => el.child(plate(t, tab.status)));
       }));
+  }
+
+  // kumi: both popups draw their own square frame (menuOverlay()); past nine rows they scroll.
+  menuFrame(t, id, menu, count) {
+    const s = sizes();
+    return v_flex().id(id).track_focus(menu.focus).w_full().min_h(0).py(4).bg(t.popover).border(1).border_color(t.raised).text_size(s.text)
+      .when(count > 9, el => el.h(9 * s.row + 10).overflow_y_scrollbar().mode("hover").track_scroll(menu.scroll));
+  }
+
+  menuRow(t, id, on) {
+    const s = sizes();
+    return h_flex().id(id).relative().h(s.row).px(s.pad).gap(8).items_center().flex_none().cursor_pointer()
+      .when(on, el => el.bg(t.selected).child(rail(t.accent))).hover(h => h.bg(t.hover));
+  }
+
+  menuOverlay(count, props) {
+    openOverlay({ mod: "kumi-tabs", kind: "popup", frame: "none", width: 240, height: Math.min(9, count) * sizes().row + 10, props });
   }
 
   // kumi: the overflow popup: the panels that did not fit the toolbar, in toolbar order.
@@ -426,8 +457,7 @@ export default class Tabs extends View {
     const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
     const on = shownPanel(panel, body);
     const pick = (p, cx) => { close(); this.togglePanel(p.id, cx); };
-    return v_flex().id("hidden-panels").track_focus(this.panelMenu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
-      .when(panels.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.panelMenu.scroll))
+    return this.menuFrame(t, "hidden-panels", this.panelMenu, panels.length)
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
         else if ((e.key === "up" || e.key === "down") && panels.length) {
@@ -439,8 +469,8 @@ export default class Tabs extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .children(panels.map((p, i) => h_flex().id(`panel-menu-${p.id}`).h(31).px(8).gap(9).items_center().flex_none()
-        .text_color(p.id === on ? t.foreground : t.muted).when(i === this.panelMenu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+      .children(panels.map((p, i) => this.menuRow(t, `panel-menu-${p.id}`, i === this.panelMenu.at)
+        .text_color(p.id === on ? t.foreground : t.muted)
         .on_click((_e, cx) => pick(p, cx))
         .child(this.panelIconEl(t, p, p.id === on ? t.foreground : t.muted))
         .child(div().flex_1().min_w(0).truncate().child(p.label))
@@ -455,11 +485,11 @@ export default class Tabs extends View {
     const key = panelButtonKey(panel.mod);
     const look = resolvePanelButtonIcon(panel, key ? shared(key) : null);
     if (!look) return null;
-    return look.tint ? svg(look.icon).size(13) : image(look.icon).size(13);
+    return look.tint ? svg(look.icon).size(14) : image(look.icon).size(14);
   }
 
   // kumi: a panel's icon in the overflow popup: its button glyph, or, without one, its initial
-  // in an EVA glyph box sized from the density's label.
+  // in a glyph box, as tall as the icons beside it.
   panelIconEl(t, p, ink) {
     return this.panelButtonGlyph(p) ?? this.initialIcon(t, p.label, ink);
   }
@@ -468,13 +498,15 @@ export default class Tabs extends View {
     let mark = "?";
     const first = [...String(label ?? "").trim()][0];
     if (first) mark = first.toUpperCase();
-    return glyph(t, mark, Math.round(sizes().label * 1.2), ink);
+    return glyph(t, mark, 16, { variant: "rest", ink });
   }
 
   render(cx) {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     if (this.menu) return this.renderMenu(t);
     if (this.panelMenu) return this.renderPanelMenu(t);
+    // kumi: the agents' state history, for every mod that shows it.
+    this.keeper?.watch(cx);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const active = shown.findIndex(tab => tab.active);
@@ -488,16 +520,18 @@ export default class Tabs extends View {
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
     const tools = this.toolsOf(root, selected, allPanes);
+    const byTab = new Map(shown.map(tab => [tab.id, allPanes.filter(p => p.tab === tab.id)]));
+    this.maps.watch(space, byTab, cx);
     const moving = Boolean(this.drag?.moving);
     const v = {
-      t, space, shown, active, selected, allPanes, sidebar, w, moving,
+      t, space, shown, active, selected, allPanes, byTab, sidebar, w, moving,
       titles: shared(SESSION_TITLES) ?? {},
       namesHidden: shared("names.hidden") === true, // names:
       // names: the drag's feedback (see stir()).
       dragged: moving ? this.drag.id : null,
       landing: moving ? this.drag.gap : null,
       ...tools,
-      ...this.geometry(w, sidebar, root, tools.panels, tools.editor),
+      ...this.geometry(w, sidebar, root, tools, active, shown.length),
       ...sheetOf(allPanes, selected),
       ...this.trackShown(shown, selected, cx),
     };
@@ -507,14 +541,14 @@ export default class Tabs extends View {
     return this.tabRow(v);
   }
 
-  // kumi: the sidebar's width remembered and followed; with the sidebar gone the sheet would touch
-  // the window's edge: it gets the same margin as on the right.
+  // kumi: the sidebar's width remembered and followed; the tabs' and the status row's space beside it
+  // goes when it does.
   syncLayout(root, sidebar) {
     rememberWidth(root, sidebar);
     this.syncSidebar(sidebar);
-    const leftMargin = findNode(root, "sheet-left-margin");
-    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
-      run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
+    const inset = findNode(root, INSETS[0].id);
+    if (inset && Boolean(inset.hidden) !== Boolean(sidebar?.hidden))
+      for (const node of INSETS) run(sidebar?.hidden ? "layout.hide" : "layout.show", node);
   }
 
   // kumi: what this layout's panel-body actually holds, by slot.
@@ -587,37 +621,35 @@ export default class Tabs extends View {
     return { enabled, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.map(p => p.id) };
   }
 
-  // kumi: a button's labelled width: the known panels' (TOOL_WIDTH), else estimated from its
-  // label (padding, icon and gap at 12.5 px) — externals have no entry in the table.
-  toolWidth(panel) {
-    const known = TOOL_WIDTH[panel.id];
-    if (known) return known;
-    return Math.round(35 + String(panel.label ?? "").length * 7);
+  // kumi: a labelled button's cell: its padding, icon and gap, then its label in upper case.
+  toolWidth(label) {
+    const text = String(label ?? "").length;
+    return Math.round(sizes().compact ? 35 + text * 7 : 43 + text * 7.7);
   }
 
-
-
-  geometry(w, sidebar, root, panels, editor) {
+  // kumi: how the row's width is shared out: the cells every row has, the tools that fit, and what
+  // is left to the shown tab (`tabWidth`). `cell`: an icon's cell, narrower when the tabs are out of room.
+  geometry(w, sidebar, root, { panels, panel, editor }, active, count) {
+    const zoom = Number(settings().zoom) || 1;
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const sidebarPx = sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0;
-    const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(0, (root.traffic_lights[0] + 64) / Number(settings().zoom) - sidebarPx)
+    const lights = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
+      ? Math.max(0, (root.traffic_lights[0] + 64) / zoom - sidebarPx)
       : 0;
-    const windows = w?.platform === "windows";
-    const rowWidth = (this.rowWidth ?? Infinity) / Number(settings().zoom);
-    const captionW = windows ? 28 : 22;
-    const captions = w?.buttons ? 3 * captionW + 2 * 8 + 16 : 0;
-    const restore = sidebar?.hidden ? 28 : 0;
-    const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
-    const left = Math.max(compact ? 4 : 11, lightsPadding);
-    const right = compact ? 4 : 12;
-    const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
-    const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
-    const tools = panelToolbar(panels, tabRoom, editor ? TOOL_WIDTH.editor : 0,
-      shared(TOOLBAR_LABELS) === true, panel => this.toolWidth(panel));
-    const tabWidth = tabRoom - tools.width;
-    return { windows, captionW, compact, left, right, panelLabels: tools.labels, tabWidth,
-      narrowTab: tabWidth < 145, visiblePanels: tools.visible, overflowPanels: tools.overflow };
+    const rowWidth = (this.rowWidth ?? Infinity) / zoom;
+    const captions = (/** @type {number} */ cell) => (w?.buttons ? CAPTION_GAP + 3 * (cell + CELL_GAP) : 0);
+    const kept = (/** @type {number} */ cell) => lights + (sidebar?.hidden ? 3 : 1) * (cell + CELL_GAP) + DRAG_ROOM + CELL_GAP + captions(cell);
+    const full = sizes().compact ? 26 : TOOL_ICON_WIDTH;
+    const cell = rowWidth - kept(full) < 110 ? 20 : full;
+    const tabRoom = rowWidth - kept(cell);
+    const tools = panelToolbar(panels, tabRoom, editor ? this.toolWidth("Editor") : 0,
+      shared(TOOLBAR_LABELS) === true, p => this.toolWidth(p.label), cell);
+    const tabWidth = shownTabWidth(tabRoom - tools.width - (tools.width ? CELL_GAP : 0), active, count);
+    // Over an open side panel the tools span it, while the tabs leave them the room.
+    const outer = Math.max(0, (Number(layoutOptions().pane_gaps) || 0) - 3); // sheet-right-margin's
+    const over = panel && !panel.hidden ? (panel.size?.px ?? 0) + outer - captions(cell) : 0;
+    return { lights, cell, panelLabels: tools.labels, toolsWidth: tools.width, toolsOver: Math.max(over, tools.width), tabWidth,
+      fit: tabFit(tabWidth), visiblePanels: tools.visible, overflowPanels: tools.overflow };
   }
 
   // kumi: the tabs drawn now, and which ones are off each side (measure()).
@@ -628,38 +660,50 @@ export default class Tabs extends View {
     if (!shown.length) {
       this.measuring?.cancel();
       this.measuring = null;
-      this.edges = { left: [], right: [] };
+      this.edges = NO_EDGES;
     }
     const shape = `${[...ids]}|${selected}|${this.rowWidth}`;
     if (shape !== this.shape) { this.shape = shape; this.measure(cx); }
     return { hiddenLeft: this.edges.left.filter(id => ids.has(id)), hiddenRight: this.edges.right.filter(id => ids.has(id)) };
   }
 
-  // kumi: square (EVA); caption buttons keep their raised background.
-  button(t, id, icon, label, action, round = false, size = round ? 22 : 28) {
-    return div().id(id).size(size).flex_none().flex().items_center().justify_center()
-      .border(1).border_color(veil(t.raised, "00")).when(round, el => el.bg(t.raised)).text_color(t.muted)
-      .hover(s => s.border_color(t.raised).text_color(t.foreground))
+  // kumi: an icon's cell, a filled plate as the tabs are.
+  cell(v, id, icon, label, action) {
+    const { t } = v;
+    return h_flex().id(id).w(v.cell).h_full().flex_none().items_center().justify_center().bg(t.chrome).text_color(t.muted)
+      .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
   }
 
-  // kumi: a program's background extends into its active tab.
-  tabChip(v, c, i, name, lead) {
-    const { t, sheetColor, sheetInk, closeInk, tabWidth, compact, dragged } = v;
+  // kumi: a tab's colors. A program's background extends into its active tab; an agent that needs
+  // you comes first, whatever the program paints.
+  tabInk(v, c) {
+    const { t, sheetColor, sheetInk } = v;
+    if (c.status === "blocked") return { ground: needGround(t), ink: t.foreground, index: t.foreground, mark: t.accent, edge: t.blocked, map: t.foreground };
+    if (!c.active) return { ground: t.chrome, ink: t.muted, index: t.dim, mark: t.accent, edge: t.accent, map: t.muted };
+    const own = sheetColor ? sheetInk : null;
+    return { ground: sheetColor ?? t.background, ink: own ?? t.foreground, index: own ?? t.accent, mark: own ?? t.accent, edge: t.accent, map: own ?? t.muted };
+  }
+
+  // kumi: a tab is a cell: its triangle when shown, its number, the plan of its panes, its name
+  // and its state; hazard stripes lead one whose agent needs you.
+  tabChip(v, c, i, name) {
+    const { t, closeInk, tabWidth, dragged } = v;
     const s = sizes();
-    const programSheet = c.active && sheetColor;
-    const ink = c.active ? sheetInk ?? t.foreground : t.muted;
-    const squeeze = c.active && v.narrowTab;
-    const showCode = !squeeze && (c.status === "working" || c.status === "blocked" || c.status === "done");
-    return h_flex().id(`tab-${c.id}`).relative().h(tabH()).px(squeeze ? 4 : 10).gap(squeeze ? 4 : 6).items_center().flex_none()
-      .border_r(1).border_color(t.border).text_size(s.text).font_medium()
-      .when(c.active, el => el.bg(sheetColor ?? t.surface)
-        .child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent))
-        .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
-      .when(!programSheet, el => el.hover(h => h.bg(c.active ? sheetColor ?? t.surface : t.hover)))
+    const need = c.status === "blocked";
+    const programSheet = c.active && !need && v.sheetColor;
+    const fit = c.active ? v.fit : WHOLE;
+    const { ground, ink, index, mark, edge, map } = this.tabInk(v, c);
+    const stripes = fit.tight ? 6 : 14;
+    const pad = fit.tight ? 5 : s.pad, from = pad + (need ? stripes - 2 : 0);
+    return h_flex().id(`tab-${c.id}`).relative().h_full().pl(from).pr(pad).gap(fit.tight ? 5 : 8).items_center().flex_none()
+      .bg(ground).text_size(s.text).font_medium().text_color(ink).cursor_pointer()
+      .when(need, el => el.child(div().absolute().left(0).top(0).w(stripes).h_full().child(hazard(t.blocked))))
+      .when(c.active, el => el.child(div().absolute().left(0).right(0).top(0).h(2).bg(edge))
+        .when(Number.isFinite(tabWidth), tab => tab.max_w(tabWidth).tooltip(name)))
+      .when(!c.active && !need, el => el.hover(h => h.bg(t.hover).text_color(t.foreground)))
       // names: a dragged tab that isn't the sheet's keeps a slab under it, so it reads as held.
       .when(!c.active && dragged === c.id, el => el.bg(t.selected))
-      .text_color(ink)
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation(); this.pressed = c.id;
         // names: arms the drag (stir() starts it); a drag left behind ends first.
@@ -673,13 +717,14 @@ export default class Tabs extends View {
       // kumi: a middle click closes the tab, on release over the tab it was pressed on.
       .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.middle = c.id; })
       .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.middle === c.id) run("tab.close", { id: c.id }); this.middle = null; })
-      .when(!squeeze, el => el.child(div().flex_none().font_family(monoFont()).text_size(s.mono).font_normal()
-        .text_color(c.active ? t.muted : t.dim).child(two(i + 1))))
-      .when(Boolean(lead), el => el.child(paneGlyph(t, lead?.program, ink, s.glyph)))
+      .when(c.active, el => el.child(triangle(mark)))
+      .when(fit.index, el => el.child(tabIndex(i).text_color(index)))
+      .when(fit.map, el => el.child(minimap(t, this.maps.cells(c.id, v.space?.machine ?? null, v.byTab.get(c.id) ?? []), { ink: map })))
       .child(div().min_w(0).max_w(170).truncate().child(name))
-      .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
-      .when(showCode, el => el.child(code(t, c.status)))
-      .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(h => h.text_color(ink))
+      .when(!fit.tight && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(mark)))
+      .when(!fit.tight && named(c.status), el => el.child(plate(t, c.status)))
+      .when(c.active && !fit.tight, el => el.child(h_flex().id(`close-${c.id}`).size(16).ml(-3).mr(-5).flex_none().items_center().justify_center()
+        .text_color(programSheet ? closeInk : t.dim).hover(h => h.text_color(ink))
         .accessibility_label("Close tab").tooltip("Close tab")
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
   }
@@ -689,54 +734,54 @@ export default class Tabs extends View {
     const { t, allPanes, shown, active, landing, dragged, moving } = v;
     const lead = tabLead(c.id, allPanes);
     const name = tabName(c, v.space?.name, lead, v.titles, v.namesHidden);
-    return h_flex().id(`tab-slot-${c.id}`).relative().h(tabH()).items_start().flex_none()
+    return h_flex().id(`tab-slot-${c.id}`).relative().h_full().items_start().flex_none()
       // names: the dragged tab fades, as if lifted out of the row; the gap it would land in is an
       // accent line. over() finds the gap from the pointer.
       .opacity(dragged === c.id ? DRAG_DIM : 1).transition("opacity", { duration: 120, easing: "ease-out" })
       .when(moving, el => el.on_mouse_move((e, cx) => this.over(e, i, shown, cx)))
-      .when(landing === i, el => el.child(marker(t).left(i === 0 ? 0 : -1)))
+      .when(landing === i, el => el.child(marker(t).left(i === 0 ? 0 : -CELL_GAP)))
       .when(landing === shown.length && i === shown.length - 1, el => el.child(marker(t).right(0)))
       // A rename or status code on this or an earlier tab can push the active one out.
       .on_size_change((size, cx) => {
-        this.widths.set(c.id, size.width / Number(settings().zoom));
+        this.widths.set(c.id, size.width / (Number(settings().zoom) || 1));
         if (i <= active) { this.scroll.scroll_to_item(active); cx.notify(); }
         this.measure(cx);
       })
-      .child(this.tabChip(v, c, i, name, lead));
+      .child(this.tabChip(v, c, i, name));
   }
 
   // How many tabs are off that side; a click lists them.
-  moreTabs(t, side, list) {
-    const s = sizes();
-    return div().h(tabH()).flex_none().flex().items_center().when(side === "left", el => el.mr(4)).when(side === "right", el => el.ml(4).mr(6))
-      .child(h_flex().id(`more-${side}`).h(s.row - 8).px(6).items_center().border(1).border_color(t.raised)
-        .font_family(monoFont()).text_size(s.mono).font_medium().text_color(t.muted).hover(h => h.bg(t.hover).text_color(t.foreground))
-        .accessibility_label(`${list.length} more tabs`).tooltip(`${list.length} more`)
-        .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "kumi-tabs", kind: "popup", width: 220,
-          height: Math.min(310, list.length * 31 + 10), props: { hidden: list } }))
-        .child(side === "left" ? `‹ ${list.length}` : `${list.length} ›`));
+  moreTabs(v, side, list) {
+    const { t } = v, w = moreTabsWidth(list.length);
+    return h_flex().id(`more-${side}`).relative().h_full().w(w).flex_none().items_center().justify_center().bg(t.chrome).cursor_pointer()
+      .font_family(monoFont()).text_size(sizes().mono).font_medium().text_color(t.muted).hover(h => h.bg(t.hover).text_color(t.foreground))
+      .accessibility_label(`${list.length} more tabs`).tooltip(`${list.length} more`)
+      .on_mouse_down("left", stop).on_click(() => this.menuOverlay(list.length, { hidden: list }))
+      .child(side === "left" ? `‹ ${list.length}` : `${list.length} ›`);
   }
 
   // The fade over the tabs where some are off that side.
-  fade(t, side) {
+  // kumi: into the canvas between the cells; Glass has none to fade into.
+  fade({ t }, side, cut) {
     const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-    return div().absolute().top(0).h_full().w(36).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
-      .child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, `${t.chrome}00`, t.chrome)).absolute().top(0).left(0).size_full());
+    return div().absolute().top(0).bottom(0).w(Math.min(FADE, cut)).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
+      .when(t.canvas.length === 7, el => el.child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, veil(t.canvas, "00"), t.canvas)).absolute().top(0).left(0).size_full()));
   }
 
   // names: Editor toggles a pane, while Files, Search and Git switch the side panel through togglePanel().
-  // kumi: EVA: one choice of a segmented control, framed when on; labels in upper case.
+  // kumi: a cell, on as the shown tab is; its label in upper case when there is one.
   toolButton(v, id, label, icon, on, click, tip) {
     const { t, panelLabels } = v;
     const s = sizes();
-    return h_flex().id(id).h(Math.min(26, tabH() - 10)).flex_none().items_center().border(1)
-      .border_color(on ? t.raised : veil(t.raised, "00")).when(on, el => el.bg(t.hover))
-      .when(panelLabels, el => el.px(8).gap(6)).when(!panelLabels, el => el.w(TOOL_ICON_WIDTH).justify_center())
+    return h_flex().id(id).relative().h_full().min_w(v.cell).flex_grow(1).flex_shrink(0).items_center().justify_center()
+      .bg(on ? t.background : t.chrome).text_color(on ? t.foreground : t.muted).cursor_pointer()
+      .when(on, el => el.child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)))
+      .when(panelLabels, el => el.px(s.compact ? 8 : 12).gap(6))
       .accessibility_label(label).when(Boolean(tip) || !panelLabels, el => el.tooltip(tip ?? label))
-      .text_size(s.label).font_semibold().text_color(on ? t.foreground : t.muted)
-      .hover(h => h.text_color(t.foreground)).on_mouse_down("left", stop)
+      .text_size(s.label).font_semibold()
+      .hover(h => h.bg(on ? t.background : t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
       // kumi: an icon is a path (tinted with the text) or an element drawn as is (a published picture).
-      .on_click(click).child(typeof icon === "string" ? svg(icon).size(13) : icon).when(panelLabels, el => el.child(label.toUpperCase()));
+      .on_click(click).child(typeof icon === "string" ? svg(icon).size(14) : icon).when(panelLabels, el => el.child(label.toUpperCase()));
   }
 
   panelOn(v, id) {
@@ -755,42 +800,33 @@ export default class Tabs extends View {
 
   // kumi: the button that opens the overflow popup, drawn like moreTabs'.
   morePanels(t, panels) {
-    const s = sizes();
-    return h_flex().id("panel-more").h(Math.min(26, tabH() - 10)).w(morePanelWidth(panels.length)).flex_none().items_center().justify_center().border(1)
-      .border_color(t.raised).bg(t.surface).font_family(monoFont()).text_size(s.mono).font_medium().text_color(t.muted)
+    return h_flex().id("panel-more").h_full().w(morePanelWidth(panels.length)).flex_none().items_center().justify_center()
+      .bg(t.chrome).font_family(monoFont()).text_size(sizes().mono).font_medium().text_color(t.muted)
       .hover(h => h.bg(t.hover).text_color(t.foreground)).cursor_pointer()
       .accessibility_label(`${panels.length} more panels`).tooltip("More panels")
-      .on_mouse_down("left", stop)
-      .on_click(() => openOverlay({ mod: "kumi-tabs", kind: "popup", width: 220,
-        height: Math.min(310, panels.length * 31 + 10), props: { panels } }))
+      .on_mouse_down("left", stop).on_click(() => this.menuOverlay(panels.length, { panels }))
       .child(`${panels.length} ›`);
   }
 
-  // names: Editor, then Files, Search and Git (Changes when the slot holds Herdr's own panel); then
-  // the window's buttons where it draws them.
-  // kumi: the panels in one segmented control (EVA), Editor beside it.
+  // names: Editor, then Files, Search and Git (Changes when the slot holds Herdr's own panel).
+  // kumi: cells; over an open side panel they stretch to its width, and give it back first.
   toolbar(v) {
-    const { t, editor, editorOpen, visiblePanels, overflowPanels } = v;
-    const segment = visiblePanels.map(panel => this.panelToolButton(v, panel));
-    if (overflowPanels.length) segment.push(this.morePanels(t, overflowPanels));
-    return h_flex().h(tabH()).flex_none().items_center().gap(6)
+    const { editor, editorOpen, visiblePanels, overflowPanels } = v;
+    return h_flex().h_full().w(v.toolsOver).min_w(v.toolsWidth).flex_grow(0).flex_shrink(999).gap(CELL_GAP)
       .when(editor, el => el.child(this.toolButton(v, "toggle-editor", "Editor", "mods/workspace-chrome/square-pen.svg", editorOpen,
         () => this.editorAction(v.selected, "toggle-editor"), editorOpen ? "Close this tab’s file editor" : "Open this tab’s file editor")))
-      .when(visiblePanels.length > 0, el => el.child(h_flex().flex_none().p(2).gap(2).items_center().bg(t.surface).children(segment)))
-      .when(visiblePanels.length === 0 && overflowPanels.length > 0, el => el.child(this.morePanels(t, overflowPanels)))
-      .when(v.w?.buttons, el => el.child(this.captionButtons(v)));
+      .children(visiblePanels.map(panel => this.panelToolButton(v, panel)))
+      .when(overflowPanels.length > 0, el => el.child(this.morePanels(v.t, overflowPanels)));
   }
 
   // Minimize, maximize and close, on a platform where the window draws no title bar of its own.
   captionButtons(v) {
-    const { t, w, windows, compact } = v;
-    const windowIcon = name => svg(`mods/kumi-tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
-    const size = compact ? 20 : v.captionW;
-    const maxLabel = w.maximized ? "Restore" : "Maximize";
-    return h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
-      .child(this.button(t, "minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, size))
-      .child(this.button(t, "maximize", windowIcon(w.maximized ? "restore" : "max"), maxLabel, () => run("window.maximize"), !windows, size))
-      .child(this.button(t, "close-window", windowIcon("close"), "Close window", () => run("window.close"), !windows, size));
+    const windowIcon = name => svg(`mods/kumi-tabs/win-${name}.svg`).size(v.w.platform === "windows" && v.cell > 20 ? 16 : 14);
+    const maxLabel = v.w.maximized ? "Restore" : "Maximize";
+    return h_flex().h_full().ml(CAPTION_GAP).gap(CELL_GAP).flex_none()
+      .child(this.cell(v, "minimize", windowIcon("min"), "Minimize", () => run("window.minimize")))
+      .child(this.cell(v, "maximize", windowIcon(v.w.maximized ? "restore" : "max"), maxLabel, () => run("window.maximize")))
+      .child(this.cell(v, "close-window", windowIcon("close"), "Close window", () => run("window.close")));
   }
 
   // names: the move also starts the drag (stir()), and outside the row nothing is aimed at;
@@ -805,7 +841,7 @@ export default class Tabs extends View {
   // The row: the sidebar's restore button, the tabs (with their overflow), +, and the toolbar.
   tabRow(v) {
     const { t, moving, hiddenLeft, hiddenRight, active } = v;
-    return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(v.left).pr(v.right).border_b(1).border_color(t.border).items_start()
+    return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(v.lights).gap(CELL_GAP).items_start()
       .on_size_change(({ width }, cx) => {
         if (width === this.rowWidth) return;
         this.rowWidth = width;
@@ -831,25 +867,23 @@ export default class Tabs extends View {
       }))
       .on_scroll_wheel((e, cx) => { this.wheel(e); this.measure(cx); })
       // kumi: with the sidebar hidden, its fold and Layout buttons lead the row (kumi-side's icons).
-      .when(Boolean(v.sidebar?.hidden), el => el.child(h_flex().h(tabH()).flex_none().items_center().gap(2).pr(6).mr(4)
-        .border_r(1).border_color(t.border)
-        .child(Button.new("restore-sidebar").size(sizes().row - 4).flex_none().flex().items_center().justify_center()
-          .border(1).border_color(veil(t.raised, "00")).text_color(t.muted)
-          .hover(h => h.border_color(t.raised).text_color(t.foreground)).focus(h => h.bg(t.selected))
+      .when(Boolean(v.sidebar?.hidden), el => el
+        .child(Button.new("restore-sidebar").w(v.cell).h_full().flex_none().flex().items_center().justify_center()
+          .bg(t.chrome).text_color(t.muted).hover(h => h.bg(t.hover).text_color(t.foreground)).focus(h => h.bg(t.selected))
           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
           .on_click(toggleSidebar).child(svg("mods/kumi-side/fold.svg").size(14)))
-        .child(this.button(t, "tabs-layout", svg("mods/kumi-side/sliders.svg").size(14), "Layout", openLayoutPanel, false, sizes().row - 4))))
-      .when(hiddenLeft.length > 0, el => el.child(this.moreTabs(t, "left", hiddenLeft)))
+        .child(this.cell(v, "tabs-layout", svg("mods/kumi-side/sliders.svg").size(14), "Layout", openLayoutPanel)))
+      .when(hiddenLeft.length > 0, el => el.child(this.moreTabs(v, "left", hiddenLeft)))
       .child(div().relative().flex_initial().min_w(0).h_full()
-        .child(h_flex().id("tab-scroll").h_full().items_end().overflow_x_scroll().track_scroll(this.scroll)
+        .child(h_flex().id("tab-scroll").h_full().gap(CELL_GAP).items_start().overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } this.measure(cx); })
           .children(v.shown.map((c, i) => this.tabItem(v, c, i))))
-        .when(hiddenLeft.length > 0, el => el.child(this.fade(t, "left")))
-        .when(hiddenRight.length > 0, el => el.child(this.fade(t, "right"))))
-      .when(hiddenRight.length > 0, el => el.child(this.moreTabs(t, "right", hiddenRight)))
-      .child(div().h(tabH()).flex_none().flex().items_center().pl(4)
-        .child(this.button(t, "tab-new", svg("mods/workspace-chrome/plus.svg").size(14), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
-      .child(div().flex_1())
-      .child(this.toolbar(v));
+        .when(hiddenLeft.length > 0 && this.edges.cutLeft > 0, el => el.child(this.fade(v, "left", this.edges.cutLeft)))
+        .when(hiddenRight.length > 0 && this.edges.cutRight > 0, el => el.child(this.fade(v, "right", this.edges.cutRight))))
+      .when(hiddenRight.length > 0, el => el.child(this.moreTabs(v, "right", hiddenRight)))
+      .child(this.cell(v, "tab-new", svg("mods/workspace-chrome/plus.svg").size(14), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(div().flex_1().min_w(DRAG_ROOM))
+      .when(v.toolsWidth > 0, el => el.child(this.toolbar(v)))
+      .when(Boolean(v.w?.buttons), el => el.child(this.captionButtons(v)));
   }
 }

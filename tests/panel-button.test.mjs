@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  panelButtonKey, panelEntries, publishedPanelButton, resolvePanelButtonIcon,
+  BUILTIN_PANELS, panelButtonKey, panelEntries, publishedPanelButton, resolvePanelButtonIcon,
 } from "../lib/panel-settings.js";
 
 const entry = (over = {}) => ({ icon: "mods/foo/icon.svg", iconSource: "mod", ...over });
@@ -106,4 +106,11 @@ test("panelEntries feed the same pipeline: GitLab is an ordinary panel", () => {
   ] }, catalog).find((item) => item.id === "gitlab");
   assert.deepEqual(resolvePanelButtonIcon(chosen, colored),
     { icon: "mods/kumi-side/icons/lucide/gitlab.svg", tint: true }, "the person's choice still wins");
+});
+
+test("every builtin panel's own icon is drawn, a Lucide one too", () => {
+  for (const { id, icon } of BUILTIN_PANELS) {
+    const own = panelEntries(null).find((panel) => panel.id === id);
+    assert.deepEqual(resolvePanelButtonIcon(own, undefined), { icon, tint: true }, id);
+  }
 });

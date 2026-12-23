@@ -1,10 +1,11 @@
+// kumi: source for the synced Glass palettes. Edit here, then run scripts/sync-eva.sh.
 export function glassBase(name) {
   return name.replace(/-(?:100|[1-9]?\d)$/, "");
 }
 
 export function showGlassOpacity({ linux, current }, glassThemes) {
   if (!linux) return false;
-  const base = glassBase(current);
+  const base = glassBase(current).replace(/^(kumi-glass-(?:dark|light))-accent$/, "$1");
   return glassThemes.some(entry => entry.theme === base);
 }
 
@@ -32,21 +33,26 @@ function glassSurfaces(colors, alpha, chromeAlpha = alpha) {
   };
 }
 
-/** Glass Dark's alphas over Mocha, tinted with its text instead of white.
+/** Glass over Mocha: its lines and quiet fills tinted with its text, its selection with the accent.
  * @param {Record<string, string>} colors
  */
 export function glassCatppuccin(colors) {
   const tint = colors.foreground;
   return {
     ...colors,
-    ...glassSurfaces(colors, 0xc2, 0xa6),
+    ...glassSurfaces(colors, 0xd1, 0xc7),
     canvas: "#00000000",
     surface: tint + "12",
-    raised: tint + "24",
-    hover: tint + "0d",
-    selected: tint + "1a",
-    border: tint + "17",
-    input: tint + "2e",
+    raised: tint + "2e",
+    hover: colors.accent + "12",
+    selected: colors.accent + "24",
+    border: tint + "1f",
+    input: tint + "38",
+    // Lighter than on Mocha's own surfaces: the desktop shows through.
+    muted: "#b9c0da",
+    dim: "#949ab3",
+    idle: "#949ab3",
+    unknown: "#949ab3",
   };
 }
 

@@ -8,6 +8,7 @@ import { theme, settings } from "herdr";
 import { flatten, containers, toggleDeep } from "../json-tree.js";
 import { readText, codeState, codeView } from "./text.js";
 import { rawToggle, iconButton } from "./controls.js";
+import { sizes } from "../eva.js";
 
 const ROW = 24;
 let views = 0;
@@ -35,7 +36,7 @@ export default {
 
   toolbar(state) {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-    if (state.error) return div().max_w(420).truncate().text_size(12).text_color(t.ansi1).child(`Invalid JSON: ${state.error}`);
+    if (state.error) return div().max_w(420).min_w(0).truncate().text_size(sizes().text - 1.5).text_color(t.ansi1).child(`Invalid JSON: ${state.error}`);
     const open = [...state.all].every((p) => state.expanded.has(p));
     return h_flex().gap(6).items_center()
       .when(!state.raw && state.all.size > 1, (el) => el.child(iconButton("fold", open ? "collapse" : "expand",

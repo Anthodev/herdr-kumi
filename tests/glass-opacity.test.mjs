@@ -16,7 +16,10 @@ test("Glass opacity stays visible only on Linux for base and canonical Glass the
       assert.equal(visible(`${theme}-${suffix}`), false, suffix);
     }
   }
-  for (const name of ["kumi-dark", "kumi-light-40", "kumi-glass-other-40"]) assert.equal(visible(name), false, name);
+  for (const mode of ["dark", "light"]) {
+    for (const suffix of ["", "-0", "-57"]) assert.equal(visible(`kumi-glass-${mode}-accent${suffix}`), true, mode + suffix);
+  }
+  for (const name of ["kumi-dark", "kumi-light-40", "kumi-glass-other-40", "kumi-dark-accent", "kumi-glass-catppuccin-accent"]) assert.equal(visible(name), false, name);
 });
 
 test("Glass opacity accepts any integer percentage, including the endpoints", () => {
@@ -33,24 +36,21 @@ test("Manual input accepts whole percentages, not empty or malformed values", ()
   }
 });
 
-test("Glass Catppuccin keeps Mocha's palette with Glass Dark alphas", () => {
+test("Glass Catppuccin keeps Mocha's palette under Glass, its selection tinted with the accent", () => {
   const mocha = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/themes/catppuccin-mocha.json", import.meta.url)));
-  const dark = JSON.parse(readFileSync(new URL("../themes/kumi-glass-dark.json", import.meta.url)));
-  const colors = glassCatppuccin(Object.freeze(mocha.colors));
-  const overlays = {};
-  for (const role of ["surface", "raised", "hover", "selected", "border", "input"]) {
-    overlays[role] = mocha.foreground + dark.colors[role].slice(7);
-  }
-  assert.deepEqual(colors, {
-    ...mocha.colors, ...overlays, background: "#1e1e2ec2", chrome: "#181825a6", canvas: "#00000000",
-    popover: "#1e1e2ef6",
+  const { foreground: ink, accent } = mocha.colors;
+  assert.deepEqual(glassCatppuccin(Object.freeze(mocha.colors)), {
+    ...mocha.colors, background: "#1e1e2ed1", chrome: "#181825c7", canvas: "#00000000", popover: "#1e1e2ef8",
+    surface: `${ink}12`, raised: `${ink}2e`, border: `${ink}1f`, input: `${ink}38`,
+    hover: `${accent}12`, selected: `${accent}24`,
+    muted: "#b9c0da", dim: "#949ab3", idle: "#949ab3", unknown: "#949ab3",
   });
 });
 
 for (const [name, popover] of [
-  ["kumi-glass-dark", "#1b1b1ff6"],
-  ["kumi-glass-light", "#fbfbfcf4"],
-  ["catppuccin-mocha", "#1e1e2ef6"],
+  ["kumi-glass-dark", "#18181bf7"],
+  ["kumi-glass-light", "#fffffff7"],
+  ["catppuccin-mocha", "#1e1e2ef8"],
 ]) {
   test(`Glass ${name} keeps 15% of the background transparency on popovers`, () => {
     const theme = JSON.parse(readFileSync(new URL(`../themes/${name}.json`, import.meta.url)));

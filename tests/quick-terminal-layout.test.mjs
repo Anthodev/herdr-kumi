@@ -6,7 +6,9 @@ import { dialogLayout } from "../mods/kumi-quick-terminal/controller.js";
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const kit = stub(`
   export class View {}
-  export const Background = {}, PathBuilder = { fill: () => div() };
+  export const Background = { linear_gradient() {}, pattern_slash() {} }, PathBuilder = { fill: () => div() };
+  export const svg = () => div(), image = svg;
+  globalThis.window = { paint_path: () => div() };
   export const div = () => new Proxy({ props: {} }, {
     get(target, key, self) {
       if (key in target) return target[key];
@@ -21,7 +23,7 @@ const herdr = stub(`
   export const state = {};
   export const theme = () => state.theme, props = () => state.props, layoutOptions = () => ({});
   export const checking = () => false, closeOverlay = null, exec = null, focused = null,
-    machines = null, nextCommand = null, notify = null, openOverlay = null, panes = null,
+    keys = () => [], machines = null, nextCommand = null, notify = null, openOverlay = null, panes = null,
     run = null, setShared = null, shared = null, spaces = null, terminalRows = null,
     terminals = null, settings = null, window = null;
 `);

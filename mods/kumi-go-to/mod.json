@@ -5,8 +5,9 @@
     "kind": "popup",
     "at": "top",
     "offset": 40,
-    "width": 660,
-    "height": 0.85
+    "width": 760,
+    "height": 0.85,
+    "frame": "none"
   },
   "cloned_from": {
     "name": "go-to",

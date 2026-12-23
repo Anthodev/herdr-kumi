@@ -1,6 +1,6 @@
 {
   "place": "none",
-  "overlay": { "width": 220, "height": 260 },
+  "overlay": { "width": 240, "height": 270, "frame": "none" },
   "cloned_from": {
     "name": "pane-menu",
     "version": "4201bca"

@@ -6,6 +6,7 @@ import { coreMachines, DEFAULT_COLOR, PALETTE, PALETTE2, markFill, place } from 
 import { openSpaceEditor } from "./space-edit.js";
 // names: a made-up machine name while shared `names.hidden` is on.
 import * as alias from "./alias.js";
+import { monoFont, rail, sizes } from "./eva.js";
 
 // kumi: both color rows as one flat list: left/right walks row one, then row two, and
 // wraps; up/down keep driving the menu items, so the colors never trap them.
@@ -71,8 +72,10 @@ export function formatShortcut(keys, mac) {
   }).join(", ");
 }
 
+export const iconPath = name => `mods/workspace-chrome/${name}.svg`;
+
 export function icon(name, size) {
-  return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
+  return svg(iconPath(name)).size(size).flex_none();
 }
 
 export class SidebarMenu {
@@ -161,11 +164,11 @@ export class SidebarMenu {
   }
 
   colorSwatch(t, selected, token, name, j) {
-    return h_flex().id(`swatch-${token}`).size(28).items_center().justify_center().rounded(5)
+    return h_flex().id(`swatch-${token}`).size(28).items_center().justify_center()
       .tooltip(name).cursor_pointer().hover(s => s.bg(t.hover))
       .when(j === this.colorAt, el => el.bg(t.selected))
       .on_click(() => this.chooseColor(token))
-      .child(h_flex().size(16).items_center().justify_center().rounded(4).bg(markFill(t, token))
+      .child(h_flex().size(16).items_center().justify_center().bg(markFill(t, token))
         .when(token === selected, el => el.child(icon("check", 11).text_color(t.chrome))));
   }
 
@@ -186,7 +189,9 @@ export class SidebarMenu {
   render(t) {
     const menu = this.options.menu === "space" ? this.spaceItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
-    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+    // kumi: square, in its own frame: it is opened with `frame: "none"`.
+    const s = sizes();
+    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).py(4).bg(t.popover).border(1).border_color(t.raised).text_size(s.text)
       .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
@@ -211,8 +216,8 @@ export class SidebarMenu {
       })
       .children(menu.flatMap((item, i) => {
         const color = item.label === "Color";
-        const row = h_flex().id(`menu-item-${i}`).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
-          .text_color(t.foreground).when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+        const row = h_flex().id(`menu-item-${i}`).relative().h(s.row).px(s.pad).gap(9).items_center().flex_none()
+          .text_color(t.foreground).when(i === this.at, el => el.bg(t.selected).child(rail(t.accent))).hover(st => st.bg(t.hover)).cursor_pointer()
           .on_click((_e, cx) => {
             this.at = i;
             item.action();
@@ -220,10 +225,10 @@ export class SidebarMenu {
           })
           .child(icon(item.icon, 14).text_color(t.muted))
           .child(div().flex_1().truncate().child(item.label))
-          .when(Boolean(item.hint), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint)))
-          .when(item.checked, el => el.child(icon("check", 14)))
-          .when(color, el => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(t.dim)));
-        if (item.separated) return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
+          .when(Boolean(item.hint), el => el.child(div().flex_none().font_family(monoFont()).text_size(s.mono - 0.5).text_color(i === this.at ? t.muted : t.dim).child(item.hint)))
+          .when(item.checked, el => el.child(icon("check", 14).text_color(t.accent)))
+          .when(color, el => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(i === this.at ? t.muted : t.dim)));
+        if (item.separated) return [v_flex().flex_none().child(div().my(4).h(1).bg(t.border)).child(row)];
         if (!color || !this.colors) return [row];
         return [row, this.colorRows(t, selected)];
       }));

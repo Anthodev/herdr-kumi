@@ -22,9 +22,9 @@ const percent = (s) => Math.round((s.tokens / s.window) * 100);
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function context(s) {
-  if (!s.window) return { text: tokens(s.tokens), detail: null, fill: null, level: "ok" };
+  if (!s.window) return { text: tokens(s.tokens), detail: null, percent: null, level: "ok" };
   const p = percent(s);
-  return { text: `${p}%`, detail: `${tokens(s.tokens)} of ${tokens(s.window)}`, fill: Math.min(1, s.tokens / s.window), level: level(p) };
+  return { text: `${p}%`, detail: `${tokens(s.tokens)} of ${tokens(s.window)}`, percent: Math.min(100, p), level: level(p) };
 }
 
 export function sessionView(s, title) {
@@ -42,8 +42,9 @@ export function sessionOnBar(s, prefs) {
   if (!s) return [];
   const c = context(s);
   return [
-    { id: "context", text: `ctx ${c.text}`, level: c.level },
-    { id: "calls", text: `⇄ ${s.calls}`, level: "ok" },
-    s.compactions != null ? { id: "compactions", text: `▼ ${s.compactions}`, level: "ok" } : null,
+    // kumi: a name and a figure; no `value` for a context whose window isn't known: its text ("120k").
+    { id: "context", name: "Ctx", text: c.text, value: s.window ? percent(s) : null, level: c.level },
+    { id: "calls", name: "Calls", text: String(s.calls), value: s.calls, level: "ok" },
+    s.compactions != null ? { id: "compactions", name: "Compacted", text: String(s.compactions), value: s.compactions, level: "ok" } : null,
   ].filter((n) => n && isOnBar(prefs, n.id));
 }

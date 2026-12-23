@@ -1,12 +1,14 @@
 // kumi: EVA session picker.
 // Props: `scope`: "space" (default) lists the sessions started where the shown space works (its
 // terminals' folders, their repos, and what is under them), "all" lists every session.
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, closeOverlay, focused, home, knownAgents, nextCommand, notify, panes, props, run, settings, spaces, theme, watchFolder } from "herdr";
 import * as data from "./sessions.js";
-// kumi: the EVA look (eva.js): sizes after the `density` option, headings, state codes.
-import { code, heading, monoFont, rail, sizes } from "./eva.js";
+// kumi: the Console look (eva.js): sizes after the `density` option, headings, state plates.
+import { agentVariant, button, field, iconButton, label, meta, monoFont, plate, popHead, rail, secHead, sizes, tableHead, th, veil } from "./eva.js";
+import { paneGlyph } from "./pane-glyph.js";
+import { emptyState, keyHints } from "./panel-parts.js";
 
 // kumi: where a submit goes (copy the id, a split on the right, a new tab), as if/else rather
 // than nested ternaries.
@@ -21,6 +23,11 @@ const AGENT_ICON = { claude: "icons/claude.svg", codex: "icons/codex.svg", omp: 
 // kumi: a row is two lines (eva.js sizes: the `density` option).
 const rowH = () => sizes().row + sizes().row2;
 const WINDOW = 9;
+// kumi: the columns after the name: how many turns, then the age (or a running session's state).
+const LIST = 450, POPUP = 918; // a popup's list, and its inside
+const columns = () => (sizes().compact ? { turns: 28, age: 46 } : { turns: 32, age: 54 });
+/** @type {[string, string][]} */
+const KEYS = [["Enter", "resume"], ["⇧Enter", "split"], ["Ctrl+O", "fork"], ["Tab", "search transcripts"], ["Ctrl+S", "send last exchange"], ["⌘/Ctrl+Enter", "copy id"]];
 
 function ago(ms) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
@@ -96,6 +103,9 @@ export default class Sessions extends View {
     this.input = InputState.new({ placeholder: "Find a session…   /text searches what was said" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.at = 0; this.update(cx); });
     this.input.on("submit", (e, cx) => this.submit(submitMode(e?.secondary, e?.shift), cx));
+    // kumi: the field's line follows the keyboard.
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.input.focus();
     cx.timer.after(400, () => this.input.focus());
     this.watchSessions(cx);
@@ -368,27 +378,23 @@ export default class Sessions extends View {
     this.query = next; this.at = 0; this.update(cx);
   }
 
-  // kumi: the agent's icon in a square glyph box (EVA).
-  agentIcon(s, size = 16) {
+  // kumi: the agent's logo on its plate, filled while the session works, is done or needs you.
+  agentIcon(s, live, size = undefined) {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-    const p = this.programs[s.agent];
-    const icon = p?.icon ?? AGENT_ICON[s.agent] ?? "icons/agent.svg";
-    const glyph = p?.tint ? svg(icon).text_color(/** @type {import("gpui-kit").Color} */ (p.color ?? t.foreground)) /* kumi: typed as Color */ : image(icon);
-    return div().size(size + 6).flex_none().border(1).border_color(t.raised).when(Boolean(p?.tile), (el) => el.bg(p.tile))
-      .flex().items_center().justify_center().child(glyph.size(Math.round(size * 0.75)));
+    const p = this.programs[s.agent] ?? { key: s.agent, name: data.agentName(s), icon: AGENT_ICON[s.agent] ?? "icons/agent.svg", tint: true, tile: null, color: null, shell: false };
+    return paneGlyph(t, { ...p, agent: true }, agentVariant(live?.status), { size });
   }
 
-  // kumi: EVA: the row's number, a square glyph box, the headline over the project in the terminal
-  // font, the age (or LIVE in its state's color) over the turns; the selected row on `selected`
-  // with the accent rail.
+  // kumi: a table's row in two lines: its number, the agent's logo, the headline over the project
+  // in the terminal font, the turns, then the age (or a running session's state) over the
+  // provider; the selected row on `selected` with the accent rail. Under 340 px the turns join the
+  // second line.
   row(s, index, t) {
-    const z = sizes();
-    const mono = monoFont();
-    const live = this.liveIds[s.id];
-    const hit = this.hits[s.path];
-    const project = data.project(s);
-    const detail = hit !== undefined ? `${project} · ${hit}` : [project, s.branch].filter(Boolean).join(" · ");
-    const on = index === this.at;
+    const z = sizes(), w = columns(), mono = monoFont(), wide = this.width() >= 340;
+    const live = this.liveIds[s.id], hit = this.hits[s.path], on = index === this.at;
+    const quiet = on ? t.muted : t.dim;
+    const line = () => h_flex().h(z.row2).items_center().gap(z.gap).font_family(mono).text_size(z.mono - 0.5);
+    const under = [data.providerMark(s), wide ? "" : `${s.turns}T`].filter(Boolean).join(" · ");
     return h_flex().id(`row-${s.path}`).relative().h(rowH()).flex_none().px(z.pad).gap(8).items_center().cursor_pointer()
       .border_b(1).border_color(t.border)
       .when(on, (el) => el.bg(t.selected).child(rail(t.accent)))
@@ -397,14 +403,37 @@ export default class Sessions extends View {
         if (this.at !== index) { this.at = index; this.select(cx); cx.notify(); return; }
         this.submit(submitMode(e.modifiers.platform || e.modifiers.control, e.modifiers.shift), cx);
       })
-      .child(div().w(z.mono * 1.4).flex_none().font_family(mono).text_size(z.mono).text_color(on ? t.muted : t.dim).child(String(index + 1).padStart(2, "0")))
-      .child(this.agentIcon(s, z.glyph - 4))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().text_size(z.text - 0.5).text_color(t.foreground).child(data.headline(s)))
-        .child(div().truncate().font_family(mono).text_size(z.mono - 0.5).text_color(hit !== undefined || on ? t.muted : t.dim).child(detail)))
-      .child(v_flex().flex_none().items_end().gap(2)
-        .child(this.when(s, live, on, t))
-        .child(div().font_family(mono).text_size(z.mono - 1).text_color(t.dim).child([data.providerMark(s), `${s.turns}T`].filter(Boolean).join(" · "))));
+      .child(this.number(t).text_color(quiet).child(String(index + 1).padStart(2, "0")))
+      .child(this.agentIcon(s, live))
+      .child(v_flex().flex_1().min_w(0)
+        .child(h_flex().gap(8).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).when(on, (el) => el.font_medium()).child(data.headline(s)))
+          .when(wide, (el) => el.child(div().w(w.turns).flex_none().text_right().font_family(mono).text_size(z.mono).text_color(quiet).child(`${s.turns}T`)))
+          .child(h_flex().w(w.age).flex_none().justify_end().child(this.when(s, live, on, t))))
+        .child(line().text_color(hit !== undefined || on ? t.muted : t.dim)
+          .child(div().flex_1().min_w(0).truncate().child(this.detail(s, hit, t)))
+          .when(under !== "", (el) => el.child(div().flex_none().text_color(quiet).child(under)))));
+  }
+
+  // kumi: the cell of a row's number.
+  number(t) {
+    const z = sizes();
+    return div().w(Math.ceil(z.mono * 1.4)).flex_none().font_family(monoFont()).text_size(z.mono).text_color(t.dim);
+  }
+
+  // kumi: the second line: the project and its branch, or the project and what was said there,
+  // the text looked for lit as in Search.
+  detail(s, hit, t) {
+    const project = data.project(s);
+    if (hit === undefined) return [project, s.branch].filter(Boolean).join(" · ");
+    const term = this.query.slice(1).trim(), at = term ? hit.toLowerCase().indexOf(term.toLowerCase()) : -1;
+    if (at < 0) return `${project} · ${hit}`;
+    // Cut a long lead, so the text found stays in sight.
+    const room = Math.max(6, Math.floor(this.width() / 24)), lead = at > room ? `…${hit.slice(at - room, at)}` : hit.slice(0, at);
+    return h_flex().min_w(0).overflow_hidden().whitespace_nowrap()
+      .child(div().flex_none().child(`${clip(project, 18)} · ${lead}`))
+      .child(div().flex_none().bg(veil(t.accent, "4d")).text_color(t.foreground).child(hit.slice(at, at + term.length)))
+      .child(div().flex_1().min_w(0).truncate().child(hit.slice(at + term.length)));
   }
 
   previewPane(t) {
@@ -412,57 +441,52 @@ export default class Sessions extends View {
     if (!s) return v_flex().flex_1().min_w(0);
     const live = this.liveIds[s.id];
     const p = this.previews[s.path];
-    const meta = (icon, text, color = t.muted) => h_flex().gap(7).items_center().min_w(0)
+    const z = sizes();
+    const fact = (icon, text, color = t.muted) => h_flex().gap(8).items_center().min_w(0)
       .child(svg(ICON(icon)).size(13).flex_none().text_color(t.dim))
-      .child(div().truncate().font_family(monoFont()).text_size(11.5).text_color(color).child(text));
+      .child(div().truncate().font_family(monoFont()).text_size(z.mono).text_color(color).child(text));
     const items = p?.items ?? [];
-    return v_flex().flex_1().min_w(0).h_full().min_h(0).gap(10).p(12).border_l_1().border_color(t.border)
+    return v_flex().flex_1().min_w(0).h_full().min_h(0).gap(10).p(12).bg(t.background).border_l_1().border_color(t.raised)
       .child(v_flex().gap(6).flex_none()
         .child(h_flex().gap(8).items_center()
-          .child(this.agentIcon(s, 18))
-          .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(data.headline(s))))
+          .child(this.agentIcon(s, live, 24))
+          .child(div().flex_1().min_w(0).truncate().text_size(z.text + 1).font_semibold().text_color(t.foreground).child(data.headline(s))))
         .when(Boolean(s.prompt && data.headline(s) !== s.prompt), (el) =>
-          el.child(div().text_size(12).text_color(t.muted).child(clip(s.prompt, 160))))
-        .child(meta("folder", data.tilde(s.cwd ?? "?")))
-        .when(Boolean(s.branch), (el) => el.child(meta("git-branch", s.branch)))
-        .child(meta("clock", `${data.agentName(s)}${s.provider ? ` · ${s.provider}/${s.model}` : ""} · ${ago(s.mtime) === "now" ? "just now" : `${ago(s.mtime)} ago`} · ${s.turns} ${s.turns === 1 ? "turn" : "turns"}`))
-        .child(meta("hash", s.id, t.dim))
-        .when(Boolean(live), (el) => el.child(h_flex().gap(7).items_center()
-          .child(code(t, live.status === "idle" ? "done" : live.status))
-          .child(div().truncate().text_size(12).text_color(t.foreground).child(`Running in ${live.where} · ${live.status}`)))))
+          el.child(div().text_size(z.text - 1.5).text_color(t.muted).child(clip(s.prompt, 160))))
+        .child(fact("folder", data.tilde(s.cwd ?? "?")))
+        .when(Boolean(s.branch), (el) => el.child(fact("git-branch", s.branch, meta(t))))
+        .child(fact("clock", `${data.agentName(s)}${s.provider ? ` · ${s.provider}/${s.model}` : ""} · ${ago(s.mtime) === "now" ? "just now" : `${ago(s.mtime)} ago`} · ${s.turns} ${s.turns === 1 ? "turn" : "turns"}`))
+        .child(fact("hash", s.id, t.dim))
+        .when(Boolean(live), (el) => el.child(h_flex().gap(8).items_center()
+          .child(plate(t, live.status))
+          .child(div().truncate().text_size(z.text - 1.5).text_color(t.foreground).child(`Running in ${live.where} · ${live.status}`)))))
       .child(h_flex().gap(6).flex_none().items_center()
-        .child(this.button("act-resume", live ? "Show" : "Resume", t, (cx) => this.submit("tab", cx)))
+        .child(this.button("act-resume", live ? "Show" : "Resume", t, (cx) => this.submit("tab", cx), { primary: true }))
         .child(this.button("act-fork", "Fork", t, (cx) => this.submit("fork", cx)))
-        .child(this.button("act-send", this.target ? `Send to ${this.target.name}` : "Send", t, (cx) => this.sendLast(cx), !this.target || !items.length))
+        .child(this.button("act-send", this.target ? `Send to ${this.target.name}` : "Send", t, (cx) => this.sendLast(cx), { off: !this.target || !items.length }))
         .child(this.button("act-copy", "Copy id", t, (cx) => this.submit("copy", cx))))
       .child(div().h(1).flex_none().bg(t.border))
-      .when(!items.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(p ? "Nothing to preview" : "Loading…")))
+      .when(!items.length, (el) => el.child(div().text_size(z.text - 1.5).text_color(t.dim).child(p ? "Nothing to preview" : "Loading…")))
       .child(v_flex().id("exchanges").flex_1().min_h(0).gap(10).overflow_hidden()
         .on_size_change((size, cx) => { const h = unzoom(size.height), w = unzoom(size.width); if (h !== this.pvH || w !== this.pvW) { this.pvH = h; this.pvW = w; cx.notify(); } })
         .children(this.fitting(items).map((m, i) => v_flex().id(`msg-${i}`).gap(3).flex_none()
           .child(h_flex().justify_between().items_center()
-            .child(div().text_size(11).font_semibold().text_color(m.who === "you" ? t.accent : t.muted)
-              .child(m.who === "you" ? "YOU" : data.agentName(s).toUpperCase()))
-            .when(Boolean(this.target), (el) => el.child(div().id(`send-${i}`).px(6).border_1().border_color(t.raised).text_size(10.5).text_color(t.dim).cursor_pointer()
-              .hover((x) => x.text_color(t.accent).bg(t.hover))
-              .on_click((_e, cx) => this.send([m.src], cx))
-              .child("SEND"))))
+            .child(label(m.who === "you" ? "You" : data.agentName(s), m.who === "you" ? t.accent : meta(t), z.label))
+            .when(Boolean(this.target), (el) => el.child(button(t, "Send").id(`send-${i}`).h(16).px(6)
+              .on_click((_e, cx) => this.send([m.src], cx)))))
           .child(div().text_size(12.5).text_color(m.who === "you" ? t.foreground : t.muted).child(m.text)))));
   }
 
-  // kumi: a row's age, or the live session's state as a code (one at rest reads DONE).
+  // kumi: a row's age, or the running session's state as its plate.
   when(s, live, on, t) {
-    const z = sizes();
-    if (!live) return div().font_family(monoFont()).text_size(z.mono).text_color(on ? t.muted : t.dim).child(ago(s.mtime));
-    return code(t, live.status === "idle" ? "done" : live.status);
+    if (live) return plate(t, live.status);
+    return div().font_family(monoFont()).text_size(sizes().mono).text_color(on ? t.muted : t.dim).child(ago(s.mtime));
   }
 
-  // kumi: square, upper case (EVA).
-  button(id, label, t, act, disabled = false) {
-    return h_flex().id(id).h(22).px(7).flex_none().items_center().border_1().border_color(t.raised)
-      .text_size(10.5).font_semibold().text_color(disabled ? t.dim : t.foreground)
-      .when(!disabled, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((_e, cx) => act(cx)))
-      .child(String(label).toUpperCase());
+  // kumi: eva.js's button, dimmed and dead while `off`.
+  button(id, text, t, act, o = {}) {
+    if (o.off) return h_flex().id(id).opacity(0.4).cursor_default().child(button(t, text).cursor_default());
+    return button(t, text, o).id(id).on_click((_e, cx) => act(cx));
   }
 
   // The newest exchanges that fit the preview's measured size, oldest first. Line counts
@@ -495,49 +519,79 @@ export default class Sessions extends View {
     const fit = this.fit();
     const first = Math.max(0, Math.min(this.at - Math.floor(fit / 2), rows.length - fit));
     const shown = rows.slice(first, first + fit);
-    // kumi: the status line as a function, not nested ternaries.
-    const quietStatus = () => {
-      if (this.rows === null) return "Reading sessions…";
-      if (this.searching && !rows.length) return "Searching transcripts…";
-      if (rows.length) return null;
-      if (text) return this.query.slice(1).trim() ? "Nobody said that" : "Type to search what was said in every session";
-      if (!this.all?.length) return "No Claude Code, Codex, omo, omp or pi sessions found";
-      return this.count ? "No sessions match" : "No sessions in this space";
-    };
-    const status = this.error ?? quietStatus();
-    const live = Object.keys(this.liveIds).length;
-    const footer = "Enter resume · Shift+Enter split · Ctrl+O fork · Ctrl+S send last exchange · ⌘/Ctrl+Enter copy id · Tab search transcripts";
     // A popup sizes to its content, so the height is set here and stays put while typing.
     // In a layout block there is no overlay: fill the block and drop the preview.
     const docked = !props()?.overlay;
-    // kumi: EVA: SESSIONS (or TRANSCRIPTS) and its kanji, the counts in the terminal font, a square
-    // search field underlined in the accent, a hairline between rows.
+    const over = this.nothing(t, rows);
+    const list = v_flex().when(docked, (el) => el.flex_1().min_w(0)).when(!docked, (el) => el.w(LIST).flex_none()).h_full().min_h(0)
+      .child(this.columnNames(t))
+      .child(v_flex().id("list").relative().flex_1().min_h(0).overflow_hidden()
+        .on_size_change((size, cx) => {
+          const h = unzoom(size.height), w = unzoom(size.width);
+          if (h !== this.listH || w !== this.listW) { this.listH = h; this.listW = w; cx.notify(); }
+        })
+        .on_scroll_wheel((e, cx) => {
+          // Trackpads send many small deltas: move a row per row's height scrolled.
+          this.wheel = (this.wheel ?? 0) + (e.delta_lines ? e.delta_lines.y : e.delta.y / rowH());
+          const steps = Math.trunc(this.wheel);
+          if (steps) { this.wheel -= steps; this.move(-steps, cx); cx.notify(); }
+        })
+        .children(over ? [over] : [])
+        .children(shown.map((s, i) => this.row(s, first + i, t))));
+    // kumi: SESSIONS (or TRANSCRIPTS) and its kanji, the counts in the terminal font, a square
+    // search field, a table of sessions, the keys. A popup draws its own square frame.
     return v_flex().id("sessions").w_full().when(docked, (el) => el.h_full()).when(!docked, (el) => el.h(560)).min_h(0)
       .bg(docked ? t.chrome : t.popover).when(!docked, (el) => el.border_1().border_color(t.raised)).text_size(z.text)
       .on_key_down((e, cx) => this.key(e, cx))
-      .child(h_flex().h(z.sec).flex_none().px(z.pad).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(heading(t, text ? "Transcripts" : "Sessions", text ? "全文" : "記録"))
-        .when(live > 0, (el) => el.child(code(t, "working")).child(div().font_family(monoFont()).text_size(z.mono).text_color(t.muted).child(String(live))))
-        .child(div().flex_1())
-        .child(div().font_family(monoFont()).text_size(z.mono).text_color(t.dim).child(this.all ? `${rows.length}/${this.count ?? 0}` : ""))
-        .child(this.button("sessions-refresh", this.refreshing ? "Refreshing…" : "Refresh", t, (cx) => this.refresh(cx), this.refreshing)))
-      .child(h_flex().h(z.row + 2).flex_none().mx(z.pad).my(6).px(8).gap(8).items_center().border_1().border_color(t.raised)
-        .border_b(2).border_color(t.accent).bg(t.background)
-        .child(svg(ICON(text ? "text-search" : "search")).size(13).flex_none().text_color(t.muted))
-        .child(Input.new(this.input).flex_1().h_full().text_size(z.text - 0.5).text_color(t.foreground)))
-      .child(h_flex().flex_1().min_h(0).items_start().gap(0).border_t(1).border_color(t.border)
-        .child(v_flex().id("list").when(docked, (el) => el.flex_1().min_w(0)).when(!docked, (el) => el.w(450).flex_none()).h_full().min_h(0).overflow_hidden()
-          .on_size_change((size, cx) => { const h = unzoom(size.height); if (h !== this.listH) { this.listH = h; cx.notify(); } })
-          .on_scroll_wheel((e, cx) => {
-            // Trackpads send many small deltas: move a row per row's height scrolled.
-            this.wheel = (this.wheel ?? 0) + (e.delta_lines ? e.delta_lines.y : e.delta.y / rowH());
-            const steps = Math.trunc(this.wheel);
-            if (steps) { this.wheel -= steps; this.move(-steps, cx); cx.notify(); }
-          })
-          .when(Boolean(status), (el) => el.child(div().p(z.pad).font_family(monoFont()).text_size(z.mono).text_color(this.error ? t.blocked : t.muted).child(status ?? "")))
-          .children(shown.map((s, i) => this.row(s, first + i, t))))
+      .child(this.head(t, text ? "Transcripts" : "Sessions", rows.length, docked))
+      .child(field(t, this.typing).id("sessions-search").mx(docked ? 8 : z.pad).mt(docked ? 0 : 8).mb(z.compact ? 5 : 8)
+        .child(svg(ICON(text ? "text-search" : "search")).size(13).flex_none().text_color(text ? t.accent : t.dim))
+        .child(Input.new(this.input).flex_1().h_full().text_size(z.text - 1).text_color(t.foreground)))
+      .child(h_flex().flex_1().min_h(0).items_start().gap(0)
+        .child(list)
         .when(!docked, (el) => el.child(this.previewPane(t))))
-      .child(div().flex_none().px(z.pad).py(5).border_t(1).border_color(t.border).truncate().font_family(monoFont())
-        .text_size(z.mono - 1).text_color(t.dim).child(footer));
+      .child(keyHints(t, KEYS, docked ? this.width() : POPUP));
+  }
+
+  // kumi: the list's width, and so a docked panel's; before it is measured, the panel's default.
+  width() {
+    return this.listW ?? (props()?.overlay ? LIST : sizes().panel);
+  }
+
+  // kumi: the title, how many sessions run in a terminal, how many are listed, Refresh (an icon
+  // where its word doesn't fit).
+  head(t, title, shown, docked) {
+    const z = sizes(), live = Object.keys(this.liveIds).length, room = docked ? this.width() : POPUP;
+    const count = (/** @type {string} */ text, /** @type {import("gpui-kit").Color} */ color) => div().flex_none().font_family(monoFont()).text_size(z.mono).text_color(color).child(text);
+    const right = [];
+    if (live > 0 && room >= 330) right.push(count(`${live} live`, t.muted).id("sessions-live").tooltip("Sessions running in a terminal of this window"));
+    if (this.all) right.push(count(`${shown}/${this.count ?? 0}`, t.dim));
+    if (room >= 350) right.push(this.button("sessions-refresh", this.refreshing ? "Refreshing…" : "Refresh", t, (cx) => this.refresh(cx), { off: this.refreshing }));
+    else right.push(iconButton(t, "sessions-refresh", ICON("refresh"), this.refreshing ? "Refreshing…" : "Refresh").when(this.refreshing, (el) => el.opacity(0.4)).on_click((_e, cx) => this.refresh(cx)));
+    return (docked ? secHead : popHead)(t, title, right);
+  }
+
+  // kumi: the names of the rows' columns.
+  columnNames(t) {
+    const w = columns(), right = (/** @type {number} */ size, /** @type {string} */ text) => div().w(size).flex_none().flex().justify_end().child(th(t, text));
+    return tableHead(t, [this.number(t).child(th(t, "#")), div().flex_1().min_w(0).child(th(t, "Session")),
+      ...(this.width() >= 340 ? [right(w.turns, "Turn")] : []), right(w.age, "Age")]);
+  }
+
+  // kumi: over a list without rows: an error, a read under way or what to type as a line of text;
+  // a list that is truly empty as its empty state. Null with rows, unless there is an error.
+  nothing(t, rows) {
+    const z = sizes(), text = this.textMode();
+    const say = (/** @type {string} */ words, color = t.dim) => div().flex_none().px(z.pad).py(8).text_size(z.text - 1.5).text_color(color).child(words);
+    if (this.error) return say(this.error, t.blocked);
+    if (this.rows === null) return say("Reading sessions…");
+    if (rows.length) return null;
+    if (this.searching) return say("Searching transcripts…");
+    if (text && !this.query.slice(1).trim()) return say("Type to search what was said in every session");
+    const over = (/** @type {string} */ title, /** @type {string} */ why) => emptyState(t, title, why, this.width(), this.listH ?? 0);
+    if (!this.all?.length) return over("No sessions", "No Claude Code, Codex, omo, omp or pi sessions found");
+    if (text) return over("No matches", "Nobody said that");
+    if (this.count) return over("No matches", this.folders ? "Among the sessions of this space" : "Among every session");
+    return over("No sessions", "In this space");
   }
 }

@@ -6,7 +6,7 @@ import { ScrollHandle, v_flex } from "gpui-base";
 import {
   agents, checking, closeOverlay, focused, notify, panes, props, run, setShared, shared, spaces, terminals, theme, watchFolder,
 } from "herdr";
-import { floatingBackground } from "./eva.js";
+import { floatingBackground, unzoom } from "./eva.js";
 import { parseTranscript } from "./subagent-transcript.js";
 import { PiStop } from "./pi-stop.js";
 import { dirnameOf, liveKid, loadTranscript, underHome } from "./resolve.js";
@@ -15,6 +15,8 @@ import { renderEntries, renderHeader, renderMeta } from "./render.js";
 const TABS_KEY = "kumi-subagent.tabs";
 const POLL_MS = 1500;
 const KILL_ARM_MS = 4000;
+// Under this width the header keeps the agent's name and the actions, not the window's title.
+const ROOMY = 620;
 
 /** @param {string} address */
 function openTabPane(address) {
@@ -78,6 +80,7 @@ export default class SubagentView extends View {
     this.piStop = this.float && this.address.startsWith("pi:") ? new PiStop(this) : null;
     this.killArmed = null;
     this.killTimer = null;
+    this.width = Infinity; // the window's pixels, before the first layout: as wide as it can be
 
     if (!this.float && this.address) {
       const own = panes().find((x) => x.mod === "kumi-subagent" && x.focused);
@@ -412,11 +415,18 @@ export default class SubagentView extends View {
     });
   }
 
+  get roomy() { return unzoom(this.width) >= ROOMY; }
+
   render() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     return v_flex().id("kumi-subagent").size_full().min_h(0)
       .bg(this.float ? floatingBackground(t) : t.background).text_color(t.foreground)
-      .when(this.float, (el) => el.border_1().border_color(t.border))
+      .when(this.float, (el) => el.border_1().border_color(t.raised))
+      .on_size_change(({ width }, cx) => {
+        const before = this.roomy;
+        this.width = width;
+        if (this.roomy !== before) cx.notify();
+      })
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.keystroke === "escape" && this.float) { this.closeWindow(); cx.stop_propagation(); }

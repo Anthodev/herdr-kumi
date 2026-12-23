@@ -26,18 +26,21 @@
 // are the clones' (`kumi-go-to-file`, `kumi-file-editor`); the shared keys keep theirs
 // (`file-editor.open`, `file-editor.shown`, ops.js's `go-to-file.recent`). JSDoc types (a theme
 // color, a rejection's reason) are for `tsc` only.
-import { View, div, svg } from "gpui-kit";
+// kumi: the Console look (eva.js): a plate for the title, square rows, the folder at the right. The
+// list keeps its height, so that the popup doesn't jump while typing.
+import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, theme, props, closeOverlay, run, shared, setShared, nextCommand, checking } from "herdr";
 import * as match from "./match.js";
 import * as ops from "./ops.js";
 import * as fieldKeys from "./fieldkeys.js";
+import { hints, kanji, keyCap, label, monoFont, popHead, sizes, triangle } from "./eva.js";
 
 // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
 const MOD = "kumi-go-to-file";
 const EDITOR = "kumi-file-editor", OPEN = "file-editor.open", SHOWN = "file-editor.shown";
-// A row's height, and how many rows show before the list scrolls.
-const ROW = 30, TALL = 10;
+// How many rows show before the list scrolls.
+const TALL = 10;
 // How long after the last key the machine is asked, when the project is not listed whole.
 const TYPE_AFTER = 180;
 // The field may not be drawn yet when the popup opens: it is given the keyboard again.
@@ -288,41 +291,56 @@ export default class GoToFile extends View {
     return this.total > this.rows.length ? `The best ${num(this.rows.length)} of ${count(this.total, "match", "matches")}` : count(this.total, "match", "matches");
   }
 
-  row(t, r, i) {
+  row(t, s, r, i) {
+    const on = i === this.at, quiet = on ? t.muted : t.dim;
     return h_flex()
       .id(`gtf-${i}`)
       .flex_none()
-      .h(ROW)
-      .mx(4)
-      .px(10)
-      .gap(10)
+      .h(s.row + 2)
+      .pl(s.pad)
+      .pr(s.pad + 2)
+      .gap(s.compact ? 7 : 9)
       .items_center()
-      .rounded(7)
       .cursor_pointer()
-      .when(i === this.at, (el) => el.bg(t.hover))
-      .hover((s) => s.bg(t.hover))
+      .when(on, (el) => el.bg(t.selected))
+      .hover((st) => st.bg(on ? t.selected : t.hover))
       .on_click(() => this.pick(r))
-      .child(h_flex().flex_none().max_w(360).overflow_hidden().text_color(t.foreground)
+      .child(div().flex_none().w(7).when(on, (el) => el.child(triangle(t.accent))))
+      .child(h_flex().flex_none().max_w(360).overflow_hidden().text_size(s.text - 0.5).text_color(t.foreground)
         .children(r.pieces.map((p) => div().flex_none().whitespace_nowrap().when(p.hit, (d) => d.text_color(t.accent).font_semibold()).child(hard(p.text)))))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(r.dir))
-      .when(r.late, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("recent")));
+      .child(h_flex().flex_1().min_w(0).justify_end()
+        .child(div().min_w(0).truncate().font_family(monoFont()).text_size(s.mono - 0.5).text_color(quiet).child(r.dir)))
+      .when(r.late, (el) => el.child(label("Recent", quiet, s.label - 1)));
+  }
+
+  // kumi: no row to show: nothing found, said large; or what the list waits for.
+  empty(t, s, q, says) {
+    const none = q.terms.length > 0 && this.ix && !this.error && !this.loading && !this.asking;
+    const text = none ? "No match" : says;
+    const word = none ? kanji(text, t.dim, 30) : null;
+    const ink = this.error ? t.blocked : t.dim;
+    return v_flex().size_full().px(s.pad + 2).items_center().justify_center().gap(12)
+      .children([word].filter(Boolean))
+      .child(none ? label(text, t.muted, s.label) : div().text_size(s.label + 1).text_color(ink).child(text));
   }
 
   render(cx) {
     fieldKeys.watch(MOD, cx);
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), rows = this.rows, q = match.parse(this.input.value());
     this.at = Math.max(0, Math.min(this.at, rows.length - 1));
-    const name = projectName(this.root, this.on);
-    const says = this.status(q);
+    // names: a project's folder and its machine are names.
+    const name = shared("names.hidden") === true ? "" : projectName(this.root, this.on);
+    const says = this.status(q), s = sizes();
     return v_flex()
       .id("go-to-file")
       .track_focus(this.handle)
       .w_full()
       .min_h(0)
-      .p(18)
-      .gap(10)
       .bg(t.popover)
-      .text_size(13)
+      .border(1)
+      .border_color(t.raised)
+      .shadow_lg()
+      .text_size(s.label + 1)
       // For a key no binding took. The rest count only with the keyboard on the popup itself:
       // Enter in the field comes here too, after its `submit`.
       .on_key_down((e, cx) => {
@@ -335,18 +353,21 @@ export default class GoToFile extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(h_flex().items_center().gap(8)
-        .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Go to File"))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(name))
-        .child(div().id("gtf-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
-      .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
-        .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(t.dim))
-        .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
-        .when(Boolean(q.line), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`line ${num(q.line)}`))))
-      .when(rows.length > 0, (el) => el.child(v_flex().id("gtf-list").flex_none().h(Math.min(rows.length, TALL) * ROW).overflow_y_scrollbar().track_scroll(this.scroll)
-        .children(rows.map((r, i) => this.row(t, r, i)))))
-      .child(h_flex().flex_none().px(4).gap(10).text_size(11).text_color(this.error ? t.blocked : t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(says))
-        .child(div().flex_none().text_color(t.dim).child("name:12 goes to a line")));
+      .child(popHead(t, "Go to file", [
+        div().min_w(0).truncate().font_family(monoFont()).text_size(s.mono - 0.5).text_color(t.dim).child(name),
+        div().id("gtf-esc").flex_none().cursor_pointer().tooltip("Close").on_click(() => this.close()).child(keyCap(t, "ESC")),
+      ]))
+      .child(h_flex().h(s.compact ? 32 : 42).flex_none().px(s.pad + 4).gap(10).items_center().border_b(1).border_color(t.raised)
+        .child(triangle(t.accent))
+        .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(s.text + 1).text_color(t.foreground))
+        .when(Boolean(q.line), (el) => el.child(label(`line ${num(q.line)}`, t.accent, s.label - 1))))
+      .child(div().h(TALL * (s.row + 2)).flex_shrink(1).min_h(0)
+        .when(!rows.length, (el) => el.child(this.empty(t, s, q, says)))
+        .when(rows.length > 0, (el) => el.child(v_flex().id("gtf-list").size_full().overflow_y_scrollbar().track_scroll(this.scroll)
+          .children(rows.map((r, i) => this.row(t, s, r, i))))))
+      .child(h_flex().flex_none().w_full()
+        .child(hints(t, [["↑↓", "choose"], ["Enter", "open"], ["name:12", "go to a line"]]).flex_1().min_w(0))
+        .child(div().flex_none().max_w("55%").h(s.compact ? 20 : 24).px(s.pad + 2).flex().items_center().border_t(1).border_color(t.border)
+          .child(div().min_w(0).truncate().text_size(s.label).text_color(this.error ? t.blocked : t.muted).child(rows.length ? says : ""))));
   }
 }

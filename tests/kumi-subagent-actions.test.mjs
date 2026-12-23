@@ -32,7 +32,8 @@ const modules = {
     export const div = make, image = make;
     export function svg(path) { const icon = make(); icon.icon = path; return icon; }
     export const PathBuilder = { fill: make };
-    export const Background = {};
+    export const Background = { linear_gradient() {}, pattern_slash() {} };
+    globalThis.window = { paint_path: make };
     export class View {}
   `),
   "gpui-base": stub(`

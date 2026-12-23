@@ -18,7 +18,8 @@ const modules = {
       },
     });
     export class View {}
-    export const svg = div, image = div, PathBuilder = { fill: div }, Background = {};
+    export const svg = div, image = div, PathBuilder = { fill: div }, Background = { linear_gradient() {}, pattern_slash() {} };
+    globalThis.window = { paint_path: div };
   `),
   "gpui-base": stub(`
     export { div as h_flex, div as v_flex } from "gpui-kit";

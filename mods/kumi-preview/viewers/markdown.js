@@ -12,7 +12,8 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { theme, notify } from "herdr";
 import { resolveLink } from "../links.js";
 import { readText, codeState, codeView } from "./text.js";
-import { rawToggle, iconButton } from "./controls.js";
+import { rawToggle, iconButton, plateRow, gapInk, GAP } from "./controls.js";
+import { rail, secHead, sizes } from "../eva.js";
 import { splitBlocks, imageNote } from "../markdown-blocks.js";
 import { stageImage, fetchImage, pruneCache } from "../media.js";
 // kumi: each view's selection, kept for the floating window's Ctrl+C.
@@ -80,7 +81,7 @@ export default {
     return h_flex().gap(6).items_center()
       .when(headings > 1 && !state.raw, (el) => el.child(iconButton("toc", "toc", state.contents ? "Hide the ToC" : "Show the ToC", state.contents,
         () => { state.contents = !state.contents; })))
-      .child(rawToggle(state, "Preview", "markdown"));
+      .child(rawToggle(state, "Rendered", "markdown"));
   },
 
   // kumi: the selected text of the views shown, in document order, for the floating window's
@@ -95,7 +96,7 @@ export default {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), column = Math.max(120, Math.min(920, env.size.width - (state.contents ? 240 : 0)) - 80);
     const start = state.from ? state.blocks.findIndex((b) => b.heading?.slug === state.from) : 0;
     // kumi: an image not drawn, out of picture()'s nested ternary.
-    const missing = (shown) => div().px(8).py(4).rounded(6).bg(t.raised).text_size(12).text_color(shown.url ? t.accent : t.dim)
+    const missing = (shown) => div().px(8).py(4).bg(t.raised).text_size(12).text_color(shown.url ? t.accent : t.dim)
       .child(`Image: ${shown.alt || "untitled"} (${imageNote(shown, state.web)})`);
     const picture = (shown, i) => {
       const { link, url, picture: p } = shown, target = link ?? url;
@@ -113,26 +114,26 @@ export default {
         .child(TextView.markdown(id, b.text).selectable().on_selection_change((s) => remember(state.selected, id, s))
           .on_link_click((url, cx) => follow(url, state, env, cx)));
     };
-    const contents = v_flex().id(`${state.id}-contents`).w(240).h_full().flex_none().min_h(0).overflow_y_scrollbar().py(16).px(10).gap(1)
-      .border_r(1).border_color(t.border).bg(t.surface).text_size(12.5)
-      .child(div().px(6).pb(6).text_size(11).font_semibold().text_color(t.dim).child("Table of contents"))
-      .children(state.blocks.filter((b) => b.heading).map(({ heading: h }) => {
-        const on = h.slug === state.from;
-        return div().id(`${state.id}-toc-${h.slug}`).pl(6 + (h.level - 1) * 12).pr(6).py(3).rounded(5).cursor_pointer().truncate()
-          .text_color(on || h.level === 1 ? t.foreground : t.muted).when(on, (d) => d.bg(t.selected)).hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { state.from = h.slug; cx.notify(); }).child(h.title);
-      }));
+    // kumi: a panel of its own beside the page: a section head that stays, then the headings.
+    const s = sizes();
+    const contents = v_flex().w(240).h_full().flex_none().min_h(0).border_r(GAP).border_color(gapInk(t)).bg(t.chrome).text_size(s.text - 1)
+      .child(secHead(t, "Table of contents"))
+      .child(v_flex().id(`${state.id}-contents`).flex_1().min_h(0).overflow_y_scrollbar().pb(8)
+        .children(state.blocks.filter((b) => b.heading).map(({ heading: h }) => {
+          const on = h.slug === state.from;
+          return h_flex().id(`${state.id}-toc-${h.slug}`).relative().h(s.sub).flex_none().items_center().pl(s.pad + (h.level - 1) * 12).pr(8).cursor_pointer()
+            .text_color(on || h.level === 1 ? t.foreground : t.muted).when(on, (d) => d.bg(t.selected).child(rail(t.accent))).hover((st) => st.bg(t.hover))
+            .on_click((_e, cx) => { state.from = h.slug; cx.notify(); }).child(div().min_w(0).truncate().child(h.title));
+        })));
     const web = state.blocks.filter((b) => b.image?.url && !b.image.picture).length;
     const document = v_flex().flex_1().h_full().min_w(0).min_h(0)
-      .when(web > 0 && state.web === "ask", (el) => el.child(h_flex().id(`${state.id}-web`).flex_none().h(30).px(16).gap(8).items_center().border_b(1).border_color(t.border)
-        .bg(t.surface).text_size(12).text_color(t.dim)
+      .when(web > 0 && state.web === "ask", (el) => el.child(plateRow(t, `${state.id}-web`)
         .child(`${web} web image${web === 1 ? "" : "s"} not loaded`)
         .child(div().id(`${state.id}-web-load`).cursor_pointer().text_color(t.accent).hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => loadWeb(state, cx)).child("Load them"))))
-      .when(start > 0, (el) => el.child(h_flex().id(`${state.id}-from`).flex_none().h(30).px(16).gap(8).items_center().border_b(1).border_color(t.border)
-        .bg(t.surface).text_size(12).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .when(start > 0, (el) => el.child(plateRow(t, `${state.id}-from`).cursor_pointer().hover((st) => st.text_color(t.foreground))
         .on_click((_e, cx) => { state.from = null; cx.notify(); })
-        .child(`↑ Showing from “${state.blocks[start].heading.title}” · show the whole document`)))
+        .child(div().min_w(0).truncate().child(`↑ Showing from “${state.blocks[start].heading.title}” · show the whole document`))))
       .child(v_flex().id(`${state.id}-scroll-${state.from ?? ""}`).flex_1().min_h(0).overflow_y_scrollbar()
         .child(v_flex().w_full().max_w(920).mx_auto().px(40).pt(28).pb(48).text_size(14.5)
           .children(state.blocks.slice(start).map((b, j) => b.image ? picture(b.image, start + j) : text(b, j)))));

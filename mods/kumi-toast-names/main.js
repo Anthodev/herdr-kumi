@@ -10,16 +10,17 @@
 // kumi: cloned as `kumi-toast-names` from Herdr Power Tools' `toast-names` (4201bca, Apache-2.0;
 // its LICENSE and NOTICE are in this folder), so from Herdr's `toast` 0.1.18 through it: mod.json's
 // `cloned_from` names the Power Tools mod. It reads shared `names.hidden`, which keeps its name.
-// kumi: EVA restyle (eva.js, synced from lib/): a 2 px rail in the level's color, always shown,
-// sizes() for the dimensions, a square Copy; a login keeps the title Herdr gave it over the command.
-// kumi: a structured tab target gets the tab's badges, title and space marker above the
-// message. The full space name stays in the masked hover details at either height.
+// kumi: Console restyle (eva.js, synced from lib/): a plate at the left says the level, its Japanese
+// word and its label; it is filled only for an agent that needs you (with hazard stripes) or is done.
+// kumi: a cross dismisses without running the action.
+// kumi: a structured tab target gets the tab's number, title, logo and space marker with its
+// message; the hover's details hold all of it, masked, at either height.
 // kumi: for tsc and pi-lens, theme() is typed and render() drops its unused `cx`.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, layoutOptions, settings, spaces, machines, panes, terminals, agents, home } from "herdr";
-import { glyph, monoFont, rail, sizes, veil } from "./eva.js";
+import { button, hazard, iconButton, kanji, label, monoFont, sizes, veil } from "./eva.js";
 // kumi: the tab strip's pane glyph and session titles (synced from lib/), so the attached
 // card's glyph and tab title match the strip without a runtime dependency on another mod.
 import { paneGlyph } from "./pane-glyph.js";
@@ -29,7 +30,13 @@ import { EMOJI, markOf, SPACE_MARKS_KEY } from "./space-mark.js";
 import * as names from "./names.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
+const WORD = { error: "Error", warning: "Warning", success: "Done", info: "Info" };
+const STATE = { blocked: "Needs you", done: "Done" };
+const HAZARD = 10;
+// Inside the corners of the card Herdr draws around a notification.
+const CARD_RADIUS = 5;
 
+const plateWidth = (/** @type {ReturnType<typeof sizes>} */ s) => (s.compact ? 52 : 62);
 const firstLine = (value) => (typeof value === "string" ? value.split("\n", 1)[0] : value);
 
 // One drawn line: whole when the card grows (fitHeight), its first line truncated otherwise;
@@ -39,15 +46,29 @@ const drawnLine = (fitHeight, value) => fitHeight
   : div().truncate().child(firstLine(value));
 
 export default class Toast extends View {
+  // The plate at the left. An agent's state fills it, its label standing at the text's side; any
+  // other level is its color's ink on a faint plate, the label under its word.
+  /** @param {Record<string, import("gpui-kit").Color>} t @param {ReturnType<typeof sizes>} s @param {string} level @param {"blocked" | "done" | null} status */
+  plate(t, s, level, status) {
+    const color = t[status ?? DOT[level] ?? "accent"];
+    const box = v_flex().absolute().top(0).bottom(0).left(status === "blocked" ? HAZARD : 0).w(plateWidth(s))
+      .items_center().justify_center().gap(s.compact ? 4 : 6)
+      .when(status !== "blocked", (el) => el.rounded_l(CARD_RADIUS));
+    if (status) {
+      const word = kanji(STATE[status], t.solid_foreground, s.compact ? 17 : 22);
+      return box.bg(color).child(word ?? label(status === "blocked" ? "Need" : "Done", t.solid_foreground, s.label + 2));
+    }
+    const text = WORD[level] ?? WORD.info, word = kanji(text, color, s.compact ? 13 : 16);
+    return box.bg(veil(color, "1f")).when(word !== null, (el) => el.child(word)).child(label(text, color, word ? 9 : s.label));
+  }
+
   // The login command, drawn, with its square Copy: copying stops the toast's own click.
   /** @param {Record<string, import("gpui-kit").Color>} t @param {ReturnType<typeof sizes>} s @param {ReturnType<typeof names.present>} v */
   loginRow(t, s, v) {
     return h_flex().gap(s.gap).items_center()
       .child(div().flex_1().min_w(0).truncate().tooltip(v.login.drawn).text_size(s.label + 1).text_color(t.muted).child(v.login.drawn))
-      .child(div().id("toast-login-copy").flex_none().px(6).py(3).bg(t.raised)
-        .text_size(s.label + 1).text_color(t.foreground).cursor_pointer().hover((st) => st.bg(t.hover))
-        .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(v.login.command); this.copied = true; cx.notify(); })
-        .child(this.copied ? "Copied" : "Copy"));
+      .child(button(t, this.copied ? "Copied" : "Copy").id("toast-login-copy")
+        .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(v.login.command); this.copied = true; cx.notify(); }));
   }
 
   // Stock layouts offer color and letter; off (not offered by Kumi) and inherit also come from
@@ -75,30 +96,23 @@ export default class Toast extends View {
     return div().flex_none().size(7).bg(fill);
   }
 
-  // At normal density the two 20 px badges start at x=18 and 44, the pipe at 72 and
-  // the title at 80. Only the title can shrink; the marker stays flush with the rule.
-  /** @param {Record<string, import("gpui-kit").Color>} t @param {ReturnType<typeof sizes>} s @param {ReturnType<typeof names.present>} v */
-  attachedRow(t, s, v) {
-    const marker = this.spaceMark(t, s, v.card);
-    return h_flex().min_w(0).items_center().flex_none().h(s.glyph)
-      .child(h_flex().flex_none().items_center().gap(s.gap)
-        .child(glyph(t, v.card.number, s.glyph, t.muted))
-        .when(Boolean(v.card.program), (el) => el.child(paneGlyph(t, v.card.program, t.muted, s.glyph))))
-      .child(div().flex_none().w(1).h(Math.round(s.glyph * 0.65)).bg(t.dim).ml(s.gap + 2).mr(s.gap + 1))
-      .child(div().flex_1().min_w(0).mr(marker ? s.pad : 0).truncate().text_size(s.label + 1).font_medium()
-        .line_height(`${s.glyph}px`).text_color(t.muted).child(firstLine(v.card.title)))
-      .when(Boolean(marker), (el) => el.child(marker));
-  }
-
-  // Normal: 20 + 4 + 1 + 5 + 20 = 50 px, centred in the fixed 72 px slot. A growing
-  // toast wraps the full message below the rule instead of clipping it to one line.
-  /** @param {Record<string, import("gpui-kit").Color>} t @param {ReturnType<typeof sizes>} s @param {ReturnType<typeof names.present>} v */
-  attachedCard(t, s, v) {
-    return v_flex().flex_1().min_w(0).overflow_hidden()
-      .child(this.attachedRow(t, s, v))
-      .child(div().flex_none().w_full().h(1).bg(t.raised).mt(s.gap - 2).mb(s.gap - 1))
-      .child(drawnLine(v.fitHeight, v.card.message).font_semibold().text_size(Math.round(s.text))
-        .line_height(`${s.label + 9}px`).text_color(t.foreground));
+  // A tab's notification: where it comes from, then its message beside the tab's logo. An agent's
+  // state and its space come first, the message being its tab's title; another one names its tab.
+  /** @param {Record<string, import("gpui-kit").Color>} t @param {ReturnType<typeof sizes>} s @param {ReturnType<typeof names.present>} v @param {"blocked" | "done" | null} status */
+  attachedCard(t, s, v, status) {
+    const { card } = v;
+    const marker = this.spaceMark(t, s, card);
+    const mono = () => div().font_family(monoFont()).text_size(s.mono).text_color(t.dim);
+    return v_flex().flex_1().min_w(0).overflow_hidden().gap(s.gap)
+      .child(h_flex().flex_none().w_full().min_w(0).h(s.compact ? 14 : 18).gap(s.gap + 1).items_center()
+        .when(Boolean(status), (el) => el.child(label(STATE[status], t[status], s.label)))
+        .when(Boolean(marker), (el) => el.child(marker))
+        .child(mono().min_w(0).truncate().text_color(t.muted).child(firstLine(status ? card.space : card.title)))
+        .child(mono().flex_none().child(card.number)))
+      .child(h_flex().w_full().min_w(0).gap(s.gap + 2).when(v.fitHeight, (el) => el.items_start()).when(!v.fitHeight, (el) => el.items_center())
+        .when(Boolean(card.program), (el) => el.child(paneGlyph(t, card.program, status ? "active" : "rest")))
+        .child(drawnLine(v.fitHeight, status ? card.line : card.message).flex_1().min_w(0).font_semibold().text_size(s.text)
+          .line_height(`${s.glyph}px`).text_color(t.foreground)));
   }
 
   render() {
@@ -114,14 +128,15 @@ export default class Toast extends View {
     };
     const v = names.present(p, world, hidden);
     const text = (value) => drawnLine(Boolean(p.fitHeight), value);
+    const status = v.card ? names.alertStatus(p) : null;
     return h_flex()
       .id("toast")
       .relative()
       .when(p.fitHeight, (el) => el.w_full().min_h(70).flex_none().py(s.pad))
       .when(!p.fitHeight, (el) => el.size_full())
       .when(v.details, (el) => el.tooltip(v.details))
-      .pl(s.pad + 6)
-      .pr(s.pad + 6)
+      .pl(plateWidth(s) + (status === "blocked" ? HAZARD : 0) + s.pad + 2)
+      .pr(s.pad + 18)
       .gap(s.pad)
       .items_center()
       .bg(t.popover)
@@ -133,17 +148,22 @@ export default class Toast extends View {
         }
         closeOverlay(p.overlay);
       })
-      .child(rail(t[DOT[p.level] ?? "accent"]))
+      .when(status === "blocked", (el) => el.child(div().absolute().left(0).top(0).bottom(0).w(HAZARD).child(hazard(t.blocked))))
+      .child(this.plate(t, s, p.level, status))
       .when(!v.card && Boolean(p.icon), (el) => el.child(image(p.icon).w(s.glyph).h(s.glyph).flex_none()))
-      .when(Boolean(v.card), (el) => el.child(this.attachedCard(t, s, v)))
+      .when(Boolean(v.card), (el) => el.child(this.attachedCard(t, s, v, status)))
       .when(!v.card, (el) => el.child(
         v_flex()
           .flex_1()
           .min_w(0)
           .overflow_hidden()
+          .gap(s.compact ? 2 : 3)
           .child(text(v.title).font_semibold().text_size(s.text).text_color(t.foreground))
           .when(!v.login && Boolean(v.body), (el) => el.child(text(v.body).text_size(s.label + 1).text_color(t.muted)))
           .when(Boolean(v.login), (el) => el.child(this.loginRow(t, s, v))),
-      ));
+      ))
+      .child(div().absolute().top(4).right(4)
+        .child(iconButton(t, "toast-dismiss", "mods/workspace-chrome/x.svg", "Dismiss", { size: 18, icon: 11 })
+          .on_click((_e, cx) => { cx.stop_propagation(); closeOverlay(p.overlay); })));
   }
 }

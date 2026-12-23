@@ -3,10 +3,12 @@
 // LICENSE and NOTICE are in this folder): the layout's `terminal_menu`. Its own icon is read from
 // `mods/kumi-pane-menu/`; it has no command or shared key of its own.
 // kumi: for tsc and pi-lens, theme() and the items are typed, and the items are pushed with ifs,
-// not nested ternaries: the same items in the same order.
+// not nested ternaries: the same items in the same order. The Console look (eva.js) is the one of
+// kumi-side's menus, square and in its own frame (mod.json: `frame: "none"`).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, keys, window, terminals, spaces, panes, notify } from "herdr";
+import { monoFont, rail, sizes } from "./eva.js";
 import { formatShortcut } from "./shortcut.js";
 import { equalizePlan } from "./equalize.js";
 import { readLayoutDocument } from "./document.js";
@@ -97,14 +99,17 @@ export default class PaneMenu extends View {
   render() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const list = items(this.menu?.target ?? {});
+    const s = sizes();
     return v_flex()
       .id("pane-menu")
       .track_focus(this.handle)
       .w_full()
       .min_h(0)
-      .p(5)
+      .py(4)
       .bg(t.popover)
-      .text_size(12.8)
+      .border(1)
+      .border_color(t.raised)
+      .text_size(s.text)
       .on_key_down((e, cx) => {
         if (e.key === "escape") closeOverlay(this.menu?.overlay);
         else if (!list.length || this.busy) return;
@@ -117,22 +122,24 @@ export default class PaneMenu extends View {
       .children(list.map((item, i) => {
         const [label, icon, name, args] = item;
         const path = icon ? `mods/workspace-chrome/${icon}.svg` : "mods/kumi-pane-menu/equalize.svg";
+        const on = i === this.at;
         return v_flex()
-          .when(i > 0 && name === "pane.close", el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when(i > 0 && name === "pane.close", el => el.child(div().my(4).h(1).bg(t.border)))
           .child(h_flex()
             .id(`pane-menu-${i}`)
-            .h(31)
-            .px(8)
+            .relative()
+            .h(s.row)
+            .px(s.pad)
             .gap(9)
-            .rounded(7)
             .items_center()
+            .cursor_pointer()
             .text_color(t.foreground)
-            .when(i === this.at, el => el.bg(t.selected))
-            .hover(s => s.bg(t.hover))
+            .when(on, el => el.bg(t.selected).child(rail(t.accent)))
+            .hover(h => h.bg(t.hover))
             .on_click((_e, cx) => this.choose(item, cx))
             .child(svg(path).size(14).flex_none().text_color(t.muted))
             .child(div().flex_1().min_w(0).truncate().child(this.busy && name === "equalize" ? "Equalizing panes…" : label))
-            .child(div().text_color(t.dim).child(shortcut(name, args))));
+            .child(div().flex_none().font_family(monoFont()).text_size(s.mono - 0.5).text_color(on ? t.muted : t.dim).child(shortcut(name, args))));
       }));
   }
 }

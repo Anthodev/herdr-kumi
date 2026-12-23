@@ -5,6 +5,14 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Features
+
+- feat(layout): redesign Kumi's interface
+
+### Notes
+
+- Undo back to 2.2.2 keeps the new theme colors until you pick the theme again in Layout settings.
+
 ### Changed
 
 - chore(release): bump version to 2.2.2

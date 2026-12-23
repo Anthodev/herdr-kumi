@@ -1,10 +1,11 @@
 #!/bin/sh
 # Copies the shared EVA and pane presentation helpers into the mods that import them.
 # Herdr loads each mod from its own folder. --check reports stale copies (exit 1).
+# In order: a helper comes before the ones it imports, so its fresh copy brings theirs along.
 set -eu
 K=$(cd "$(dirname "$0")/.." && pwd)
 stale=0
-for helper in eva.js pane-label.js pane-glyph.js proc-kids.js native-process.js session-kids.js subagent-open.js subagent-transcript.js; do
+for helper in hidden-names.js pane-label.js pane-map.js pane-glyph.js panel-parts.js eva.js draw.js words.js state-history.js theme-variants.js glass-opacity.js color.js proc-kids.js native-process.js session-kids.js subagent-open.js subagent-transcript.js; do
   src=$K/lib/$helper
   for m in "$K"/mods/kumi-*/; do
     grep -Fq "\"./$helper\"" "$m"*.js 2>/dev/null || continue

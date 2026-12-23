@@ -36,9 +36,10 @@ import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, n
 // keys (kumi-preview.*); open-file.js and paths.js must match its copies.
 import { FLOAT, openTab, timerOf, floatSpec, newToken, isOpen, unanswered, placed, floatShows } from "./open-file.js";
 
-// kumi: the EVA look (eva.js): sizes after the `density` option, the head's label and kanji,
+// kumi: the Console look (eva.js): sizes after the `density` option, the head's label and kanji,
 // square shapes, the selection as `selected` with its rail, numbers in the terminal font.
-import { heading, label, monoFont, rail, segment, sizes } from "./eva.js";
+import { field, iconButton, label, meta, mix, monoFont, rail, secHead, segment, segments, sizes, tableHead, th } from "./eva.js";
+import { emptyState, keyHints } from "./panel-parts.js";
 
 // kumi: the clone's name. Colors and shared values are typed below for `tsc`.
 const NAME = "kumi-files";
@@ -65,10 +66,19 @@ const message = (e) => String(e?.message ?? e);
 // level, the padding before a row's chevron.
 const geometry = () => {
   const z = sizes();
-  return { row: z.row, item: z.row, indent: z.indent, pad: z.pad - 4, foot: 0 };
+  return { row: z.row, item: z.row, indent: z.indent, pad: z.pad, foot: 0 };
 };
-// kumi: an ink on `selected` is `muted` at least, never `dim`.
+// kumi: a button's box inside the field.
+const small = () => (sizes().compact ? 14 : 20);
+// kumi: an ink on `selected` is `muted` at least, never `dim`; a state's leans toward the text's.
 const faint = (t, selected) => (selected ? t.muted : t.dim);
+const inkOn = (t, color, selected) => (selected ? mix(color, t.foreground, 0.28) : color);
+// kumi: the columns after the name: the lines changed (or a folder's paths), the status letter.
+const LINES = 62, STATUS = 14;
+/** @type {[string, string][]} */
+const KEYS = [["Space", "look"], ["Enter", "open"], ["/", "search"], ["⇧F10", "menu"]];
+/** @type {[string, string][]} */
+const FILE_KEYS = [["Esc", "back to the files"]];
 
 // The last terminal folder shown per space, with its machine (location.js).
 const lastRoot = new Map();
@@ -386,7 +396,7 @@ export default class Files extends View {
       if (this.query.trim()) return;
       if (this.shut.has(r.rel)) this.shut.delete(r.rel); else this.shut.add(r.rel);
     } else if (this.folders.has(r.rel)) {
-      for (const f of [...this.folders]) if (f === r.rel || f.startsWith(r.rel + "/")) { this.folders.delete(f); this.entries.delete(f); }
+      for (const f of this.folders) if (f === r.rel || f.startsWith(r.rel + "/")) { this.folders.delete(f); this.entries.delete(f); }
     } else this.open([r.rel], cx, null, false); // a row shown: its folders are open already (in Changed, git's)
     cx.notify();
   }
@@ -703,7 +713,7 @@ export default class Files extends View {
   // The keyboard menu's surface.
   keyMenu(t, up) {
     return this.menuList(t, this.kmenu.m, this.kmenu.at, "rf-kmenu", (id, cx) => this.runKeyMenu(id, cx))
-      .w(228).when(up, (el) => el.mb(2)).when(!up, (el) => el.mt(2)).border_1().border_color(t.raised).bg(t.popover ?? t.surface).shadow_lg()
+      .w(228).when(up, (el) => el.mb(2)).when(!up, (el) => el.mt(2)).border_1().border_color(t.raised).bg(t.popover).shadow_lg()
       .on_mouse_down_out((_e, cx) => { if (this.kmenu) { this.closeKeyMenu(); cx.notify(); } });
   }
 
@@ -826,113 +836,117 @@ export default class Files extends View {
   }
 
   // ── drawing ──────────────────────────────────────────────────────────────────────────
+  // kumi: a table's row: the name (a folder's in bold, a changed one in the full ink), then its
+  // lines and its status, in the columns columns() names.
+  // A folder shows its paths' counts instead of a status, or its own when it has none (new to git).
   row(r, t) {
     const z = sizes(), g = this.git, rel = r.rel, mono = monoFont(), icon = z.compact ? 14 : 16;
     const { status, ignored } = rowStatus(g, rel);
-    const color = statusColor(t, status);
     const lines = g.diff.get(rel), counts = r.dir ? g.counts.get(rel) : null, selected = rel === this.cursor;
     const showLines = Boolean(lines?.[0] || lines?.[1]) && (!r.dir || this.width >= 360);
     const chevron = ICON(r.open ? "chevron-down" : "chevron-right"), quiet = faint(t, selected);
-    return h_flex().id(`rf-row-${rel}`).relative().h(z.row).flex_none().pl(z.pad - 4 + r.depth * z.indent).pr(z.pad - 2).gap(z.gap).items_center().cursor_pointer()
+    const color = status ? inkOn(t, statusColor(t, status), selected) : quiet;
+    let ink = r.dir || status || selected ? t.foreground : t.muted;
+    if (ignored || r.broken) ink = quiet;
+    const chevronInk = selected ? t.muted : meta(t);
+    return h_flex().id(`rf-row-${rel}`).relative().h(z.row).flex_none().pl(z.pad + r.depth * z.indent).pr(z.pad).gap(z.gap).items_center().cursor_pointer()
       .when(selected, (el) => el.bg(t.selected).child(rail(t.accent))).when(!selected, (el) => el.hover((s) => s.bg(t.hover)))
-      .child(r.dir ? svg(chevron).size(12).flex_none().text_color(quiet) : div().w(12).flex_none())
+      .child(r.dir ? svg(chevron).size(11).flex_none().text_color(chevronInk) : div().w(11).flex_none())
       .child(image(iconFor(rel, r.dir, r.open)).size(icon).flex_none().when(ignored || r.gone || r.broken, (el) => el.opacity(0.5)))
       // The name takes what it needs and shrinks first; the room left goes after it, so a
       // link's arrow stays right behind the name.
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().flex_shrink_1().min_w(0).truncate().text_color(ignored || r.broken ? quiet : color ?? t.foreground)
+        .child(div().flex_shrink_1().min_w(0).truncate().text_color(ink).when(r.dir, (el) => el.font_semibold())
           .when(r.gone, (el) => el.line_through()).when(r.link != null, (el) => el.italic()).child(r.name))
         // A link: its name in italics and an arrow after it, red when it points nowhere; its
         // target on hover. Herdr ships Geist upright only, and gpui doesn't slant a font that
         // has no italic: fonts/Geist-Italic.ttf is that italic.
         .when(r.link != null, (el) => el.child(div().id(`rf-link-${rel}`).flex_none().tooltip(linkTip(r))
           .child(svg(ICON("link")).size(14).text_color(r.broken ? t.ansi1 : t.accent)))))
-      .when(Boolean(counts), (el) => el.children(this.tally(t, counts)))
-      .when(showLines, (el) => el.children(this.delta(t, lines, z.label)))
-      .child(div().w(12).flex_none().text_right().font_family(mono).text_size(z.label).font_semibold().text_color(color ?? quiet).child(r.dir ? "" : status ?? ""));
+      .child(h_flex().flex_none().min_w(LINES).justify_end().gap(z.gap).items_center()
+        .when(Boolean(counts), (el) => el.children(this.tally(t, counts, selected)))
+        .when(showLines, (el) => el.children(this.delta(t, lines, z.mono - 0.5, selected))))
+      .child(div().w(STATUS).flex_none().text_right().font_family(mono).text_size(z.mono).font_semibold().text_color(color).child(counts ? "" : status ?? ""));
+  }
+
+  // kumi: the names of the rows' columns.
+  columns(t) {
+    const right = (/** @type {number} */ w, /** @type {string} */ text) => div().flex_none().w(w).flex().justify_end().child(th(t, text));
+    return tableHead(t, [div().flex_1().min_w(0).child(th(t, "Name")), right(LINES, "Lines"), right(STATUS, "St")]).gap(sizes().gap);
   }
 
   // kumi: a folder's new, modified and deleted paths, each a square cell and its number.
-  tally(t, counts) {
-    const z = sizes(), colors = changeColors(t);
+  tally(t, counts, selected = false) {
+    const z = sizes(), colors = changeColors(t).map((c) => inkOn(t, c, selected));
     return counts.map((n, i) => (n
-      ? h_flex().flex_none().gap(3).items_center().font_family(monoFont()).text_size(z.label).text_color(colors[i]).child(div().size(5).bg(colors[i])).child(String(n))
+      ? h_flex().flex_none().gap(3).items_center().font_family(monoFont()).text_size(z.mono - 0.5).text_color(colors[i]).child(div().size(5).bg(colors[i])).child(String(n))
       : null)).filter(Boolean);
   }
 
   // kumi: +added −removed lines, in the terminal font.
-  delta(t, lines, size) {
-    const part = (n, sign, color) => (n ? div().flex_none().font_family(monoFont()).text_size(size).text_color(color).child(`${sign}${n}`) : null);
+  delta(t, lines, size, selected = false) {
+    const part = (n, sign, color) => (n ? div().flex_none().font_family(monoFont()).text_size(size).text_color(inkOn(t, color, selected)).child(`${sign}${n}`) : null);
     return [part(lines?.[0], "+", t.ansi2), part(lines?.[1], "−", t.ansi1)].filter(Boolean);
   }
 
-  // The branch, ↑ ahead ↓ behind its upstream, the lines changed, and a bar of new,
-  // modified and deleted paths. Always as high (46px, 36 in Compact), git or not, so nothing
-  // below moves when git answers.
+  // The branch, ↑ ahead ↓ behind its upstream, the paths and the lines changed, over a bar of
+  // modified, new and deleted paths. Always as high, git or not, so nothing below moves when git
+  // answers.
+  // kumi: one row and its bar, as wide as the panel; the paths' numbers sit in the row.
   summary(t) {
-    const z = sizes(), g = this.git, b = g.branch, mono = monoFont();
-    const box = v_flex().h(z.compact ? 36 : 46).flex_none().px(z.pad).gap(z.compact ? 4 : 7).justify_center().border_b(1).border_color(t.border).text_size(z.text - 1.5);
-    const none = div().h(4);
-    if (!g.known) return box.child(div().text_color(t.dim).child(this.root ? "Reading git…" : "")).child(none);
-    if (!g.repo || g.failed) return box.child(h_flex().gap(6).items_center().text_color(t.dim).child(svg(ICON("branch")).size(12).flex_none()).child(g.failed ? GIT_FAILED : noRepo(g))).child(none);
-    const c = g.counts.get("") ?? [0, 0, 0], total = c[0] + c[1] + c[2], lines = g.diff.get("") ?? [0, 0], colors = changeColors(t);
+    const z = sizes(), g = this.git, b = g.branch;
+    const row = h_flex().h(z.row).flex_none().px(z.pad).gap(z.gap).items_center().text_size(z.text - 1.5);
+    const box = (/** @type {import("gpui-kit").NativeElement} */ bar) => v_flex().flex_none().child(row).child(bar.h(4).flex_none().mx(z.pad).mb(z.compact ? 6 : 9));
+    const none = div().bg(t.raised);
+    if (!g.known) { row.text_color(t.dim).child(this.root ? "Reading git…" : ""); return box(none); }
+    const branch = svg(ICON("branch")).size(12).flex_none().text_color(meta(t));
+    if (!g.repo || g.failed) { row.text_color(t.dim).child(branch).child(div().min_w(0).truncate().child(g.failed ? GIT_FAILED : noRepo(g))); return box(none); }
+    const c = g.counts.get("") ?? [0, 0, 0], total = c[0] + c[1] + c[2], colors = changeColors(t);
+    const num = (text) => div().flex_none().font_family(monoFont()).text_size(z.mono).text_color(t.muted).child(text);
+    const head = b?.detached ? "HEAD (detached)" : b?.head ?? "…";
+    row.child(branch)
+      .child(div().id("rf-branch").min_w(0).truncate().font_family(monoFont()).text_size(z.mono).font_medium().tooltip(head).child(head))
+      // kumi: in a jj repo, the change id of `@` after its bookmarks.
+      .when(Boolean(b?.change), (el) => el.child(num(b.change)))
+      .when(Boolean(b?.ahead), (el) => el.child(num(`↑${b.ahead}`)))
+      .when(Boolean(b?.behind), (el) => el.child(num(`↓${b.behind}`)))
+      .when(Boolean(b?.gone), (el) => el.child(label("upstream gone", t.dim, z.label - 1)))
+      .child(div().flex_1())
+      .when(!total, (el) => el.child(label("clean", t.dim, z.label - 1)))
+      .children(this.tally(t, c)).children(this.delta(t, g.diff.get("") ?? [0, 0], z.mono));
+    if (!total) return box(none);
     const parts = [MODIFIED, NEW, DELETED].filter((i) => c[i] > 0);
-    const legend = 26 * parts.length, room = Math.max(40, this.width - 2 * z.pad - legend - parts.length);
-    const num = (text) => div().flex_none().font_family(mono).text_size(z.mono).text_color(t.muted).child(text);
-    const barHeight = z.compact ? 8 : 10;
-    return box
-      .child(h_flex().gap(6).items_center()
-        .child(svg(ICON("branch")).size(12).flex_none().text_color(t.muted))
-        .child(div().min_w(0).truncate().font_family(mono).text_size(z.mono).font_medium().child(b?.detached ? "HEAD (detached)" : b?.head ?? "…"))
-        // kumi: in a jj repo, the change id of `@` after its bookmarks.
-        .when(Boolean(b?.change), (el) => el.child(num(b.change)))
-        .when(Boolean(b?.ahead), (el) => el.child(num(`↑${b.ahead}`)))
-        .when(Boolean(b?.behind), (el) => el.child(num(`↓${b.behind}`)))
-        .when(Boolean(b?.gone), (el) => el.child(label("upstream gone", t.dim, z.label - 1)))
-        .child(div().flex_1())
-        .when(!total, (el) => el.child(label("clean", t.dim, z.label - 1)))
-        .children(this.delta(t, lines, z.mono)))
-      .child(total
-        ? h_flex().h(barHeight).gap(1).items_center()
-          .children(parts.map((i) => div().h(4).w(Math.max(3, (room * c[i]) / total)).bg(colors[i])))
-          .child(div().flex_1())
-          .children(parts.map((i) => div().flex_none().w(24).text_right().font_family(mono).text_size(z.label - 0.5).text_color(colors[i]).child(String(c[i]))))
-        : none);
+    return box(h_flex().gap(2).children(parts.map((i) => div().h(4).flex_basis(0).flex_grow(c[i]).min_w(3).bg(colors[i]))));
   }
 
-  // kumi: EVA head: FILES and its kanji in the accent, the views as square segments, the
-  // folder's name in the terminal font.
+  // kumi: the head: FILES and its kanji in the accent, the folder's name in the terminal font, the
+  // views as a segmented choice.
   header(t) {
-    const z = sizes(), mono = monoFont(), box = Math.max(16, z.row - 6);
-    const bar = h_flex().h(z.sec).flex_none().px(z.pad).gap(8).items_center().border_b(1).border_color(t.border);
-    if (this.file) return bar
-      .child(div().id("rf-back").size(box).flex_none().flex().items_center().justify_center().border_1().border_color(t.raised).cursor_pointer().text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Back to the files (Esc)")
-        .on_click((_e, cx) => { this.closePreview(); this.handle.focus(); cx.notify(); }).child(svg(ICON("chevron-left")).size(z.compact ? 12 : 14)))
+    const z = sizes(), mono = monoFont();
+    if (this.file) return h_flex().h(z.sec).flex_none().pl(z.pad - 4).pr(z.pad).gap(z.gap).items_center()
+      .child(iconButton(t, "rf-back", ICON("chevron-left"), "Back to the files (Esc)")
+        .on_click((_e, cx) => { this.closePreview(); this.handle.focus(); cx.notify(); }))
       .child(image(iconFor(this.file, false, false)).size(z.compact ? 14 : 16).flex_none())
       .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(z.mono).child(this.file));
     const changed = this.git.records;
-    return bar
-      .child(heading(t, "Files", "書類"))
-      .child(h_flex().flex_none().gap(2).items_center().children(VIEWS.map(([id, text]) => {
-        const on = this.view === id;
-        return segment(t, text, on, box).id(`rf-view-${id}`).gap(5)
-          .on_click((_e, cx) => this.setView(id, cx))
-          .when(id === "changed" && changed > 0, (el) => el.child(div().font_family(mono).font_normal().text_color(on ? t.muted : t.dim).child(String(changed))));
-      })))
-      .child(div().flex_1().min_w(0).truncate().text_right().font_family(mono).text_size(z.mono).text_color(t.dim)
-        .child(this.root?.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || this.root || ""));
+    const views = segments(t, VIEWS.map(([id, text]) => {
+      const on = this.view === id;
+      return segment(t, text, on).id(`rf-view-${id}`).gap(5)
+        .on_click((_e, cx) => this.setView(id, cx))
+        .when(id === "changed" && changed > 0, (el) => el.child(div().font_family(mono).font_normal().text_color(on ? t.muted : t.dim).child(String(changed))));
+    }));
+    const folder = this.root?.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || this.root || "";
+    // Under 320 px its first letters only would show.
+    const name = this.width < 320 ? [] : [div().id("rf-folder").min_w(0).truncate().font_family(mono).text_size(z.mono).text_color(t.dim).tooltip(folder).child(folder)];
+    return secHead(t, "Files", [...name, views]);
   }
 
   // In the search field, inside a repo, not in a folder git ignores and where the disk can be
   // read: whether All searches git's files (lit) or the disk.
   sourceToggle(t) {
     const git = this.source === "git";
-    return div().id("rf-source").size(sizes().row - 8).flex_none().flex().items_center().justify_center().border_1().cursor_pointer()
-      .border_color(git ? t.raised : "#00000000").text_color(git ? t.accent : t.dim).hover((s) => s.bg(t.hover).text_color(git ? t.accent : t.foreground))
-      .tooltip(git ? "Searching git's files, without ignored ones. Click to search the disk" : "Searching the disk. Click to search git's files only")
-      .on_click((_e, cx) => this.setSource(git ? "disk" : "git", cx))
-      .child(svg(ICON("branch")).size(12));
+    return iconButton(t, "rf-source", ICON("branch"), git ? "Searching git's files, without ignored ones. Click to search the disk" : "Searching the disk. Click to search git's files only",
+      { on: git, size: small(), icon: sizes().compact ? 10 : 12 }).on_click((_e, cx) => this.setSource(git ? "disk" : "git", cx));
   }
 
   render(cx) {
@@ -950,7 +964,9 @@ export default class Files extends View {
     if (this.file) {
       // The terminal's font and size (Herdr's files 0.1.17), on the Editor: a change shows in an open file.
       const font = /** @type {any} */ (settings());
-      return root.child(this.code ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0) : div().p(z.pad).text_color(t.dim).child(this.fileError || "Loading file…"));
+      return root.child(this.code ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0).bg(t.background)
+        : div().flex_1().p(z.pad).text_color(t.dim).child(this.fileError || "Loading file…"))
+        .child(keyHints(t, FILE_KEYS, this.width));
     }
     const rows = this.shown = this.rows();
     // The keyboard menu goes when its row moves or goes.
@@ -962,8 +978,10 @@ export default class Files extends View {
     return root
       .child(this.summary(t))
       .child(this.searchField(t, pin))
+      .child(this.columns(t))
       .child(this.list(t, rows, note, pin))
-      .when(more.length > 0, (el) => el.child(div().flex_none().px(z.pad).py(4).border_t(1).border_color(t.border).font_family(monoFont()).text_size(z.label).text_color(t.dim).child(more.join(" · "))));
+      .when(more.length > 0, (el) => el.child(div().flex_none().px(z.pad).py(4).border_t(1).border_color(t.border).font_family(monoFont()).text_size(z.label).text_color(t.dim).child(more.join(" · "))))
+      .child(keyHints(t, KEYS, this.width));
   }
 
   // kumi: render() split for the complexity limit: the menu's request, the pending scroll, the
@@ -984,17 +1002,26 @@ export default class Files extends View {
   }
 
   searchField(t, pin) {
-    // kumi: a square field with a 2px foot, in the accent while typing (as kumi-sessions').
+    // kumi: eva.js's square field, its line in the accent while typing.
     const z = sizes();
-    return h_flex().id("rf-search").flex_none().mx(z.pad).mt(6).mb(4).h(z.row + 2).px(8).gap(6).items_center().bg(t.background)
-      .border_1().border_b(2).border_color(this.typing ? t.accent : t.raised).cursor_text()
+    return field(t, this.typing).id("rf-search").mx(8).mb(z.compact ? 5 : 8).pr(3)
       .child(svg(ICON("search")).size(13).flex_none().text_color(t.dim))
       .child(Input.new(this.input).flex_1().h_full().text_size(z.text - 1.5).text_color(t.foreground))
-      .when(Boolean(this.query), (el) => el.child(div().id("rf-clear").flex_none().text_size(13).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.clearSearch(cx)).child("×")))
+      .when(Boolean(this.query), (el) => el.child(iconButton(t, "rf-clear", ICON("x"), "Clear the search (Esc)", { size: small(), icon: z.compact ? 10 : 11 })
+        .on_click((_e, cx) => this.clearSearch(cx))))
       .when(this.view === "all" && this.git.repo && !this.git.rootIgnored && !this.ctx.noDisk, (el) => el.child(this.sourceToggle(t)))
       // Before the list was measured, the keyboard menu hangs below the search field.
-      .when(Boolean(this.kmenu) && !pin, (el) => el.relative().child(this.keyMenuPin(t, { top: z.row + 2, left: 8 })));
+      .when(Boolean(this.kmenu) && !pin, (el) => el.relative().child(this.keyMenuPin(t, { top: z.row, left: 8 })));
+  }
+
+  // kumi: over an empty list: an error or a read under way as a line of text, else what is missing
+  // on its field ("No matches · ignored files left out": the second part is why).
+  noteOver(t, note) {
+    const z = sizes(), failed = Boolean(this.error || (this.hits && this.searchError));
+    const line = failed || note.endsWith("…");
+    if (line) return div().absolute().top(8).left(0).right(0).px(z.pad).text_size(z.text - 1.5).text_color(failed ? t.blocked : t.dim).child(note);
+    const [title, why = ""] = note.split(" · ");
+    return emptyState(t, title, why.charAt(0).toUpperCase() + why.slice(1), this.width, (this.listHeight ?? 0) / this.zoom());
   }
 
   list(t, rows, note, pin) {
@@ -1018,7 +1045,7 @@ export default class Files extends View {
         })
         .on_item_secondary_click((rel, _e, cx) => { const r = this.shown.find((x) => x.rel === rel); if (!r) return; this.cursor = rel; this.openMenu(r); cx.notify(); }))
       .child(Scrollbar.vertical("rf-rows").viewport_from_layout().absolute().inset_0())
-      .when(Boolean(note), (el) => el.child(div().absolute().top(6).left(0).right(0).px(z.pad).text_size(z.text - 1.5).text_color(t.dim).child(note)))
+      .when(Boolean(note), (el) => el.child(this.noteOver(t, note)))
       .when(Boolean(pin), (el) => el.child(this.keyMenuPin(t, pin)));
   }
 }

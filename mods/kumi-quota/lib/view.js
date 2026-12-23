@@ -13,30 +13,22 @@ function tickAt(elapsed, remaining) {
   return remaining ? 1 - elapsed : elapsed;
 }
 
-// text is the full reading; brief is what's left when the bar runs out of room:
-// an amber or red window keeps its time, a calm one gives it up.
+// kumi: one window on the bar. `time` is what's left before its reset, "" when it isn't to be shown:
+// an amber or red window always has it, a calm one with "Always show time to reset". `shown`: the
+// percent, left or used, null once the reading is from before the reset.
 export function segmentView(w, now, showResetTime = false, remaining = false) {
   if (w.resetsAt != null && w.resetsAt <= now) {
-    return { id: w.id, short: w.short, text: "—", brief: "—", compact: "—", level: "ok", fill: 0, tick: null, expired: true };
+    return { id: w.id, short: w.short, shown: null, used: 0, level: "ok", out: false, time: "" };
   }
   const lv = level(w.percent);
-  const left = w.resetsAt == null ? "" : ` · ${leftText(w, now)}`;
-  const shown = remaining ? 100 - w.percent : w.percent;
-  const elapsed = pace(w, now)?.elapsed ?? null;
-  const brief = `${shown}%${lv === "ok" ? "" : left}`;
-  const timed = w.resetsAt == null ? "" : ` ${leftText(w, now)}`;
   return {
     id: w.id,
     short: w.short,
-    text: showResetTime ? `${shown}%${left}` : brief,
-    brief,
-    compact: ["5h", "wk"].includes(w.short)
-      ? `${shown}%${timed}`
-      : `${shown}% ${w.short}`,
+    shown: remaining ? 100 - w.percent : w.percent,
+    used: w.percent,
     level: lv,
-    fill: Math.min(1, Math.max(0, shown / 100)),
-    tick: tickAt(elapsed, remaining),
-    expired: false,
+    out: w.percent >= 100,
+    time: showResetTime || lv !== "ok" ? leftText(w, now) : "",
   };
 }
 
@@ -53,16 +45,15 @@ function tickHint(percent, p, remaining) {
 
 function cardRow(w, now, remaining = false) {
   if (w.resetsAt != null && w.resetsAt <= now) {
-    return { id: w.id, long: w.long, percent: "—", level: "ok", fill: 0, tick: null, hint: null, left: "", detail: "reset, waiting for a new reading" };
+    return { id: w.id, long: w.long, shown: null, level: "ok", out: false, tick: null, hint: null, left: "", detail: "reset, waiting for a new reading" };
   }
   const p = pace(w, now);
-  const shown = remaining ? 100 - w.percent : w.percent;
   return {
     id: w.id,
     long: w.long,
-    percent: remaining ? `${shown}% left` : `${shown}%`,
+    shown: remaining ? 100 - w.percent : w.percent,
     level: level(w.percent),
-    fill: Math.min(1, Math.max(0, shown / 100)),
+    out: w.percent >= 100,
     tick: tickAt(p?.elapsed, remaining),
     hint: tickHint(w.percent, p, remaining),
     left: leftText(w, now),
@@ -100,6 +91,13 @@ export function panelOnEnter(panel, leftAt, nowMs, closeDelay) {
   return leftAt != null && nowMs - leftAt > closeDelay ? "limits" : panel;
 }
 
+// kumi: "Gemini 5h", "Gemini wk" beside their provider's logo are "5h", "wk" while no other family of
+// models shows there. The panel has the whole names.
+function unprefixed(segments) {
+  const families = new Set(segments.map((x) => x.short.split(" ").slice(0, -1).join(" ")));
+  return families.size === 1 ? segments.map((x) => ({ ...x, short: x.short.split(" ").at(-1) })) : segments;
+}
+
 // ProviderState: { report: Report|null, lastGood: Report|null, installed: true|false|null }
 export function barModel(states, prefs, now, providers = PROVIDERS) {
   const groups = [];
@@ -120,25 +118,95 @@ export function barModel(states, prefs, now, providers = PROVIDERS) {
       .filter((w) => isShown(prefs, p.id, w.id))
       .map((w) => segmentView(w, now, prefs.showResetTime, prefs.showRemaining));
     const dim = mark === "!" || (source != null && now - source.observedAt > STALE_AFTER);
-    groups.push({ providerId: p.id, name: p.name, icon: p.icon, tint: p.tint === true, mark, dim, segments });
+    groups.push({ providerId: p.id, name: p.name, icon: p.icon, tint: p.tint === true, mark, dim, segments: unprefixed(segments) });
   }
   return { groups, empty: groups.length === 0 };
 }
 
-// Rough text widths at 11.8px (labels 10.5px): enough to pick a density, not to lay out.
-const GROUP = 20; // icon + gaps
-function segmentWidth(s, density) {
-  const text = 7 * (density === 3 ? s.brief : s.text).length + 12;
-  if (density >= 2) return text;
-  const label = 8 + 6.5 * s.short.length;
-  return density === 1 ? label + text : label + 30 + text;
+// kumi: what the bar shows, the first of these that fits. A figure always says which window it is
+// for, so names go last. First goes the title, then the gauges of the calm windows that aren't their
+// provider's tightest, then these windows (the panel has them), then the rails for small stacks, the
+// times (a spent window's last), the gauges, some of the space between them, and this session's
+// numbers, the last one first (session: how many show).
+// asked: only with "Always show time to reset", where the gauges give way to the times.
+// windows: "all", "two" (the tightest, the next one, and any low one), "main" (without the next one)
+// or "one", the tightest. gauge: "rail", "main" (a rail for the main ones only), "stack" or "".
+const FULL = { title: "word", windows: "all", gauge: "rail", names: true, times: "all", tight: false, asked: false, session: 3 };
+const MAIN = { ...FULL, title: "", windows: "main", gauge: "main" };
+const FITS = [
+  FULL, { ...FULL, title: "kanji" }, { ...FULL, title: "" },
+  { ...MAIN, windows: "all" }, { ...MAIN, windows: "two" }, MAIN, { ...MAIN, gauge: "stack" },
+  { ...MAIN, gauge: "", asked: true }, { ...MAIN, gauge: "", tight: true, asked: true },
+  { ...MAIN, times: "low" }, { ...MAIN, gauge: "stack", times: "low" }, { ...MAIN, gauge: "stack", times: "out" },
+  { ...MAIN, windows: "one", gauge: "stack", times: "out" }, { ...MAIN, gauge: "", times: "out" },
+  ...["out", ""].map((times) => ({ ...MAIN, windows: "one", gauge: "", times })),
+  { ...MAIN, windows: "one", gauge: "", times: "", tight: true },
+  ...[2, 1].map((session) => ({ ...MAIN, windows: "one", gauge: "", times: "", tight: true, session })),
+  { ...MAIN, windows: "one", gauge: "", times: "out", tight: true, session: 0 },
+  { ...MAIN, windows: "one", gauge: "", times: "", tight: true, session: 0 },
+  { ...MAIN, windows: "one", gauge: "", times: "", tight: true, session: 0, names: false },
+];
+const TITLE = { word: 44, kanji: 30 };
+export const GAUGE = { rail: 41, stack: 16 };
+
+const byUse = (g) => g.segments.slice().sort((a, b) => b.used - a.used);
+
+/** Whether a window is one that matters: its provider's tightest, or a low one. */
+export const isMain = (g, x) => x.level !== "ok" || byUse(g)[0] === x;
+
+/** The windows shown, in their own order. */
+export function windowsShown(g, fit) {
+  if (fit.windows === "all") return g.segments;
+  const [first, next] = byUse(g);
+  if (fit.windows === "one") return first ? [first] : [];
+  return g.segments.filter((x) => isMain(g, x) || (fit.windows === "two" && x === next));
 }
 
-// 0 = label + bar + percent, 1 = no bars, 2 = no labels, 3 = no time on calm windows.
-export function chooseDensity(model, widthPx, showBars = true) {
-  for (const d of showBars ? [0, 1, 2, 3] : [1, 2, 3]) {
-    const need = model.groups.reduce((sum, g) => sum + GROUP + g.segments.reduce((a, s) => a + segmentWidth(s, d), 0), 0);
-    if (need <= widthPx) return d;
-  }
-  return 3;
+/** The gauge a window has: "rail", "stack" or "". */
+export function gaugeOf(g, x, fit) {
+  if (fit.gauge !== "main") return fit.gauge;
+  return isMain(g, x) ? "rail" : "";
+}
+
+/** Whether a window's time shows. */
+export function timeShown(x, fit) {
+  if (x.time === "" || fit.times === "") return false;
+  if (fit.times === "out") return x.out;
+  return fit.times === "all" || x.level !== "ok";
+}
+
+// Rough widths, over rather than under: a clipped figure would be a wrong one.
+function segmentWidth(g, x, fit, s) {
+  const name = fit.names || x.out ? x.short.length * 6.8 + 5 : 0;
+  const time = timeShown(x, fit) ? x.time.length * (s.mono - 1) * 0.64 + 5 : 0;
+  if (x.out) return name + 24 + time + 12;
+  const digits = Math.max(2, String(x.shown ?? "").length);
+  const gauge = gaugeOf(g, x, fit);
+  return name + (gauge ? GAUGE[gauge] + 5 : 0) + digits * (s.compact ? 6.6 : 7.9) + time;
+}
+
+// This session's numbers, with the line after them.
+function sessionWidth(numbers, fit, s) {
+  if (!fit.session) return 0;
+  const shown = numbers.slice(0, fit.session);
+  if (!shown.length) return 0;
+  const digit = s.compact ? 6.6 : 7.9, [line, gap] = fit.tight ? [7, 6] : [15, 10];
+  return shown.reduce((w, n) => w + n.name.length * 6.8 + 5 + Math.max(2, n.text.length) * digit + gap, line);
+}
+
+/**
+ * What the bar shows in `width` px. `numbers`: this session's, beside the limits.
+ * `times`: every window's time was asked for.
+ * @param {{ width: number, numbers?: { name: string, text: string }[], bars?: boolean, times?: boolean, kanji?: boolean, s: { compact: boolean, mono: number } }} o
+ */
+export function fitBar(model, o) {
+  const { width, numbers = [], bars = true, times = false, kanji = true, s } = o;
+  /** @param {typeof FULL} fit */
+  const need = (fit) => 38 + sessionWidth(numbers, fit, s) + (fit.title === "word" ? TITLE.word + 14 : 0) + (fit.title && kanji ? TITLE.kanji + 8 : 0)
+    + model.groups.reduce((sum, g) => {
+      const list = windowsShown(g, fit);
+      return sum + 13 + (fit.tight ? 5 : 14) + (g.mark != null ? 34 : 0) + list.reduce((a, x) => a + segmentWidth(g, x, fit, s) + 8, 0);
+    }, 0);
+  const list = FITS.map((f) => ({ ...f, gauge: bars ? f.gauge : "" })).filter((f) => (kanji || f.title !== "kanji") && (times || !f.asked));
+  return list.find((f) => need(f) <= width) ?? list.at(-1);
 }

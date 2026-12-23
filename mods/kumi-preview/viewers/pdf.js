@@ -6,6 +6,8 @@ import { div, image } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, InputState, Input } from "gpui-base";
 import { theme } from "herdr";
 import { zoomControl } from "./zoom.js";
+import { figures, plateRow, wellStep } from "./controls.js";
+import { segments, sizes } from "../eva.js";
 import { keepsKeys } from "./text.js";
 import { renderPages } from "../pdf-render.js";
 import { pruneCache } from "../media.js";
@@ -60,16 +62,12 @@ export default {
 
   toolbar(state, env) {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), page = state.visible + 1, last = state.pages.length;
-    const step = (id, label, n) => div().id(`pdf-${id}`).w(24).h(22).flex().items_center().justify_center().rounded(5)
-      .text_color(n >= 1 && n <= last ? t.muted : t.dim)
-      .when(n >= 1 && n <= last, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { jump(state, n); cx.notify(); }))
-      .child(label);
-    return h_flex().gap(8).items_center().text_size(12)
-      .child(h_flex().gap(2).p(2).rounded(7).bg(t.chrome).items_center()
-        .child(step("prev", "‹", page - 1))
-        .child(div().min_w(64).text_center().text_color(t.foreground).child(`${page} / ${state.count}`))
-        .child(step("next", "›", page + 1)))
-      .child(div().w(64).h(26).px(6).flex().items_center().rounded(6).border_1().border_color(t.border).bg(t.background)
+    const step = (id, label, n) => wellStep(t, `pdf-${id}`, label, n < 1 || n > last, () => jump(state, n));
+    return figures(h_flex()).gap(8).items_center()
+      .child(segments(t, [step("prev", "‹", page - 1),
+        div().min_w(64).text_center().text_color(t.foreground).child(`${page} / ${state.count}`),
+        step("next", "›", page + 1)]))
+      .child(div().w(64).h(sizes().seg + 4).px(6).flex().items_center().border_1().border_color(t.input).bg(t.background)
         .child(keepsKeys(Input.new(state.goto).text_size(12), env).flex_1()))
       .child(zoomControl(state, state.zoom ?? 1));
   },
@@ -81,8 +79,8 @@ export default {
     const page = (i) => {
       const p = state.pages[i];
       return div().h(height(p) + GAP).w_full().flex().justify_center().pt(GAP)
-        .child(p ? image(p.path).w(width).h(height(p)).flex_none().rounded(3).shadow_md()
-          : div().w(width).h(height(p)).flex_none().rounded(3).bg(t.surface).flex().items_center().justify_center().text_color(t.dim).child(`Page ${i + 1}`));
+        .child(p ? image(p.path).w(width).h(height(p)).flex_none().shadow_md()
+          : div().w(width).h(height(p)).flex_none().bg(t.surface).flex().items_center().justify_center().text_color(t.dim).child(`Page ${i + 1}`));
     };
     return v_flex().id(`${state.id}-view`).flex_1().min_h(0).relative().bg(t.canvas)
       // The list tells which page is on top as it lays out; a wheel turn redraws the counter.
@@ -92,8 +90,8 @@ export default {
           .child(v_virtual_list(state.id, state.pages.length, state.pages.map((p) => height(p) + GAP), (i) => `p${i}`,
             (range) => { state.visible = range.start; return Array.from({ length: range.end - range.start }, (_, k) => page(range.start + k)); })
             .track_scroll(state.scroll).flex_1().min_h(0))
-          .when(state.count > MAX, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(`Showing the first ${MAX} of ${state.count} pages`)))
-          .when(Boolean(state.error), (el) => el.child(div().p(8).text_size(12).text_color(t.ansi1).child(state.error)))))
+          .when(state.count > MAX, (el) => el.child(plateRow(t, `${state.id}-cut`).child(`Showing the first ${MAX} of ${state.count} pages`)))
+          .when(Boolean(state.error), (el) => el.child(plateRow(t, `${state.id}-error`).text_color(t.ansi1).child(state.error)))))
       .child(Scrollbar.vertical(state.id).viewport_from_layout().absolute().inset_0());
   },
 

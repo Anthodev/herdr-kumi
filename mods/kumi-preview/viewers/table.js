@@ -6,7 +6,8 @@ import { theme, settings } from "herdr";
 import { extension } from "../kinds.js";
 import { delimiterOf, parseDelimited, columnWidths } from "../delimited.js";
 import { readLongText, codeState, codeView } from "./text.js";
-import { rawToggle } from "./controls.js";
+import { rawToggle, figures } from "./controls.js";
+import { meta } from "../eva.js";
 
 const ROW = 26, NUMBER = 52, LIMIT = 100000;
 let views = 0;
@@ -21,7 +22,7 @@ export default {
       raw, editor: raw ? codeState(text, "text", cut) : null, id: `kumi-preview-table-${++views}` };
   },
 
-  toolbar: (state) => h_flex().gap(8).items_center().text_size(12).text_color(/** @type {import("gpui-kit").Color} */ (theme().dim))
+  toolbar: (state) => figures(h_flex()).gap(8).items_center().text_color(/** @type {import("gpui-kit").Color} */ (theme().dim))
     .child(`${state.body.length.toLocaleString()}${state.truncated ? "+" : ""} rows × ${state.widths.length} columns`)
     .child(rawToggle(state, "Table", "text")),
 
@@ -34,7 +35,7 @@ export default {
     return v_flex().flex_1().min_h(0).relative().font_family(/** @type {any} */ (settings()).font_family ?? "JetBrains Mono").text_size(12.5)
       .child(div().id(`${state.id}-x`).size_full().overflow_x_scrollbar()
         .child(v_flex().min_w(width).h_full()
-          .child(h_flex().h(ROW + 4).w(width).flex_none().items_center().border_b(1).border_color(t.border).bg(t.chrome).font_semibold()
+          .child(h_flex().h(ROW + 4).w_full().min_w(width).flex_none().items_center().border_b(1).border_color(t.raised).bg(t.chrome).text_color(meta(t)).font_semibold()
             .child(div().w(NUMBER).flex_none())
             .children(state.widths.map((w, c) => div().w(w).flex_none().px(8).truncate().child(state.header[c] ?? ""))))
           .child(v_virtual_list(`${state.id}-rows`, state.body.length, ROW, (i) => String(i),

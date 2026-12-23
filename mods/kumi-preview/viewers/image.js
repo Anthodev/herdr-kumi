@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme } from "herdr";
 import { stageImage, pruneCache } from "../media.js";
 import { zoomControl } from "./zoom.js";
+import { figures } from "./controls.js";
 
 const fit = (picture, size) => Math.min(1, (size.width - 48) / picture.width, (size.height - 48) / picture.height);
 
@@ -16,7 +17,7 @@ export default {
     return { picture, zoom: previous?.zoom ?? null };
   },
 
-  toolbar: (state, env) => h_flex().gap(8).items_center().text_size(12).text_color(/** @type {import("gpui-kit").Color} */ (theme().dim))
+  toolbar: (state, env) => figures(h_flex()).gap(8).items_center().text_color(/** @type {import("gpui-kit").Color} */ (theme().dim))
     .child(`${state.picture.width} × ${state.picture.height}`)
     .child(zoomControl(state, state.zoom ?? fit(state.picture, env.size))),
 
