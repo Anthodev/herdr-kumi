@@ -5,13 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
-### Fixed
-
-- fix(update): update a layout whose JSON keys were only reordered
-
 ### Changed
 
-- chore(release): bump version to 3.0.1
+- chore(release): bump version to 3.0.2
+
+## [3.0.2] - 2026-12-23
+
+### Fixed
+
+- fix(update): update a layout whose JSON keys were only reordered ([`969c30d6ec37`](https://github.com/Anthodev/herdr-kumi/commit/969c30d6ec37e1b12c801930302068c72ff5a8167896e0d2ce5bc784a47379d4))
+
+**Full changelog**: [v3.0.1...v3.0.2](https://github.com/Anthodev/herdr-kumi/compare/v3.0.1...v3.0.2)
 
 ## [3.0.1] - 2026-12-23
 
