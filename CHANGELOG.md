@@ -5,23 +5,42 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Changed
+
+- chore(release): bump version to 3.0.0
+
+## [3.0.0] - 2026-12-23
+
+This major release redesigns Kumi's interface. Every screen has been redrawn, from the sidebar to the status bar, so you can see at a glance which agent needs you and where it is.
+
+| Before (2.2.2) | After (3.0.0) |
+| --- | --- |
+| ![Kumi 2.2.2 with split panes](https://raw.githubusercontent.com/Anthodev/herdr-kumi/v3.0.0/docs/screenshots/before-3.0.png) | ![Kumi 3.0.0 with the same split panes](https://raw.githubusercontent.com/Anthodev/herdr-kumi/v3.0.0/preview.png) |
+
+**Follow the cable.** In the sidebar, each space is now wired to its panes, with one node per tab in the color of its agent's state. From the pane in front, a cable leaves the sidebar, runs through the gap around the work area and plugs into that pane. It turns red when the agent there needs you. A pane alone in its tab, or zoomed, also gets lit corners.
+
+**Read states without reading.** `NEED` and `DONE` are filled plates, `RUN` is outlined and `IDLE` stays quiet. Each agent carries a strip of its last hour, and each tab a small map of its splits. The context gauge marks 80%, and a used-up quota is outlined in red with the time left before its reset. In the status bar, click the number of agents that need you to go to the one that has waited longest.
+
+**Keep your colors.** Catppuccin's 14 accents now work with every theme, Glass included. Dark, Catppuccin and Light each remember their own.
+
+**Share your screen.** Hide Names now covers Spaces and Agents too. Real names still show in some places, such as Files, Search, Sessions, the file editor and the terminals: close them before you share.
+
+Your shortcuts, layout options and panels carry over. If you undo the update, 2.2.2 keeps the new theme colors until you pick the theme again in Layout settings.
+
 ### Features
 
-- feat(layout): redesign Kumi's interface
+- feat(layout): redesign Kumi's interface ([`d68242cb4880`](https://github.com/Anthodev/herdr-kumi/commit/d68242cb4880cf8072ed6adff87995c309cfc07c11a22242c1718a54155a8199))
 
 ### Fixes
 
-- fix(release): leave images out of the notes shown in the app
-- fix(sidebar): show the installed version after an update
-
-### Notes
-
-- Undo back to 2.2.2 keeps the new theme colors until you pick the theme again in Layout settings.
+- fix(release): leave images out of the notes shown in the app ([`be8b823857b9`](https://github.com/Anthodev/herdr-kumi/commit/be8b823857b9b70c8eb2497d5526018ed0d61ee158b238fa865d094c6f3c6785))
+- fix(sidebar): show the installed version after an update ([`65f0051427eb`](https://github.com/Anthodev/herdr-kumi/commit/65f0051427eb2652df3d1861b1684dce5f27f546463e7d560337fd5367f3062f))
 
 ### Changed
 
-- docs(readme): refresh screenshots with the new interface
-- chore(release): bump version to 2.2.2
+- docs(readme): refresh screenshots with the new interface ([`e59556ba576b`](https://github.com/Anthodev/herdr-kumi/commit/e59556ba576b3e06e1f59b0645325dd3a832f4cb452e3eb86ceb02f23e36c6eb))
+
+**Full changelog**: [v2.2.2...v3.0.0](https://github.com/Anthodev/herdr-kumi/compare/v2.2.2...v3.0.0)
 
 ## [2.2.2] - 2026-12-22
 
