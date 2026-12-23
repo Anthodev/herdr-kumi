@@ -102,6 +102,8 @@ the window, with quotas and machine stats on the bottom edge.
   and a strip of its last hour. Herdr says since when the current state lasts;
   `kumi-tabs` records the ones before it in shared `kumi.stateHistory`, and only
   what it saw: a stretch with Herdr closed or under another layout stays empty.
+  The strip reads `working` while one of the agent's sub-agents works, as its row
+  does, unless the agent itself needs you; sub-agents have no strip of their own.
   Selecting a listed agent focuses its pane.
 - **Tabs and panels.** Tab and pane titles describe the work in front. A split
   tab's map follows its real arrangement, read from the core's document; when

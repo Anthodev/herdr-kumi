@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(agents): count sub-agents' work in an agent's activity strip
+
 ## [3.1.0] - 2026-12-24
 
 ### Added

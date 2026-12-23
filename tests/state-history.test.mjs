@@ -2,7 +2,7 @@
 // saw, leaves the time nobody watched unknown, and asks for a write only when something changed.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LOOK_EVERY, StateRecorder, WINDOW, everyMinute, hourOf, splitDuration, stateAge } from "../lib/state-history.js";
+import { LOOK_EVERY, StateRecorder, WINDOW, everyMinute, helpedAgents, hourOf, splitDuration, stateAge } from "../lib/state-history.js";
 
 const MIN = 60_000;
 const T0 = 1_800_000_000_000;
@@ -13,14 +13,13 @@ function watch(stored = null) {
   const recorder = new StateRecorder();
   const run = {
     stored, writes: 0, at: null,
-    look(agents, now) {
-      for (let t = (run.at ?? now) + LOOK_EVERY; run.at !== null && t < now; t += LOOK_EVERY) run.once(run.agents, t);
-      run.once(agents, now);
-      run.at = now;
-      run.agents = agents;
+    look(agents, now, helped = new Set()) {
+      for (let t = (run.at ?? now) + LOOK_EVERY; run.at !== null && t < now; t += LOOK_EVERY) run.once(run.agents, t, run.helped);
+      run.once(agents, now, helped);
+      Object.assign(run, { at: now, agents, helped });
     },
-    once(agents, now) {
-      const next = recorder.observe(run.stored, agents, now);
+    once(agents, now, helped) {
+      const next = recorder.observe(run.stored, agents, now, helped);
       if (next) { run.stored = JSON.parse(JSON.stringify(next)); run.writes++; }
     },
     marks: (address = "t1") => run.stored?.agents[address] ?? null,
@@ -167,6 +166,105 @@ test("a stored value of another shape reads as no history and is replaced", () =
     assert.deepEqual(new StateRecorder().observe(junk, [agent("idle", T0)], T0 + MIN).agents.t1, [[T0, "idle"]]);
   }
   assert.deepEqual(hourOf({ v: 1, agents: {} }, "constructor", T0), []);
+});
+
+const HELPED = new Set(["t1"]);
+
+test("a sub-agent at work counts in its agent's strip, over a done agent and never over one that needs you", () => {
+  const w = watch();
+  w.look([agent("working", T0)], T0);
+  w.look([agent("done", T0 + 10 * MIN)], T0 + 10 * MIN, HELPED);
+  w.look([agent("blocked", T0 + 20 * MIN)], T0 + 20 * MIN, HELPED);
+  w.look([agent("idle", T0 + 25 * MIN)], T0 + 25 * MIN, HELPED);
+  w.look([agent("idle", T0 + 25 * MIN)], T0 + 30 * MIN);
+  // Five changes, and the last look stored every two minutes of the 20 with a run open.
+  assert.ok(w.writes >= 5 && w.writes <= 15, String(w.writes));
+  assert.deepEqual(minutes(w.stored, T0 + 40 * MIN),
+    [["working", 20, 40], ["blocked", 40, 45], ["working", 45, 50], ["idle", 50, 60]]);
+  // Its own states stay as Herdr gave them.
+  assert.deepEqual(w.marks().map(m => m[1]), ["working", "done", "blocked", "idle"]);
+});
+
+test("a sub-agent's run nobody saw end is not claimed past the last look, and the agent's own states stay", () => {
+  const w = watch();
+  w.look([agent("idle", T0)], T0);
+  w.look([agent("idle", T0)], T0 + 5 * MIN, HELPED);
+  w.look([agent("idle", T0)], T0 + 10 * MIN, HELPED);
+  // Asleep: known up to the last look.
+  w.at = null;
+  w.look([agent("idle", T0)], T0 + 30 * MIN, HELPED);
+  assert.deepEqual(minutes(w.stored, T0 + 40 * MIN), [["idle", 20, 25], ["working", 25, 30], ["idle", 30, 50], ["working", 50, 60]]);
+  // Herdr closed meanwhile: when the open run ended is unknown.
+  const after = watch(w.stored);
+  after.look([agent("idle", T0)], T0 + 40 * MIN);
+  assert.deepEqual(minutes(after.stored, T0 + 40 * MIN), [["idle", 20, 25], ["working", 25, 30], ["idle", 30, 60]]);
+  // Restarted within a moment: the run goes on.
+  const quick = watch(w.stored);
+  quick.look([agent("idle", T0)], T0 + 30 * MIN + 30_000, HELPED);
+  assert.equal(quick.writes, 0);
+});
+
+test("a gone agent's sub-agents end with it, and runs older than the hour are dropped", () => {
+  const w = watch();
+  w.look([agent("idle", T0), agent("idle", T0, "t2")], T0, HELPED);
+  w.look([agent("idle", T0, "t2")], T0 + 10 * MIN, HELPED);
+  assert.deepEqual(minutes(w.stored, T0 + 20 * MIN), [["working", 40, 50]]);
+  w.look([agent("working", T0 + 2 * WINDOW, "t2")], T0 + 2 * WINDOW);
+  assert.equal(w.stored.helpers, undefined);
+});
+
+test("a restart keeps a sub-agent's run up to the last look stored", () => {
+  const w = watch();
+  w.look([agent("done", T0)], T0, HELPED);
+  w.look([agent("done", T0)], T0 + 40 * MIN, HELPED);
+  assert.ok(w.writes <= 22, `a write every two minutes at most: ${w.writes}`);
+  // Five seconds later the sub-agent is gone: at most two minutes of its run are lost.
+  const after = watch(w.stored);
+  after.look([agent("done", T0)], T0 + 40 * MIN + 5000);
+  const [run, rest] = minutes(after.stored, T0 + 40 * MIN);
+  assert.equal(run[0], "working");
+  assert.ok(run[2] >= 58, String(run));
+  assert.ok(!rest || rest[0] === "done");
+});
+
+test("an agent missing at a start ends its open run at the last look stored", () => {
+  const w = watch();
+  w.look([agent("idle", T0), agent("idle", T0, "t2")], T0, HELPED);
+  w.look([agent("idle", T0), agent("idle", T0, "t2")], T0 + 10 * MIN, HELPED);
+  const after = watch(w.stored);
+  after.look([agent("idle", T0, "t2")], T0 + 20 * MIN);
+  after.look([agent("idle", T0), agent("idle", T0, "t2")], T0 + 30 * MIN);
+  const [run] = minutes(after.stored, T0 + 30 * MIN);
+  assert.equal(run[0], "working");
+  assert.ok(run[2] <= 40, String(run));
+});
+
+test("a sub-agent that stops and starts all the time is one run, whatever its marks", () => {
+  const w = watch();
+  for (let i = 0; i <= 180; i++) w.once([agent("done", T0)], T0 + i * 20_000, i % 2 ? new Set() : HELPED);
+  assert.deepEqual(minutes(w.stored, T0 + 60 * MIN), [["working", 0, 60]]);
+  // Pauses too long to be part of a run: the hour still holds them all.
+  const slow = watch();
+  for (let i = 0; i <= 70; i++) {
+    slow.once([agent("done", T0)], T0 + i * 65_000, HELPED);
+    slow.once([agent("done", T0)], T0 + i * 65_000 + 1000);
+  }
+  const strip = hourOf(slow.stored, "t1", T0 + 70 * 65_000 + 1000);
+  assert.ok(strip[0].from < 0.02);
+  assert.ok(strip.filter(s => s.status === "working").length >= 55);
+});
+
+test("helpedAgents() finds the agents above a sub-agent at work, at any depth", () => {
+  const kid = (address, parent, status, state = "live") => ({ address, parent, status, state });
+  const list = [agent("idle", T0), agent("idle", T0, "t2"), agent("done", T0, "kept"), agent("idle", T0, "t3")];
+  const kids = [
+    { address: "t1", parent: null, status: "idle", state: "live" },
+    kid("a", "t1", "idle"), kid("b", "a", "working"),
+    kid("kept", "t2", "working"), // a pane: its status in agents() is the one that counts
+    kid("dead", "t3", "working", "exited"), kid("failed", "t3", "error"),
+  ];
+  assert.deepEqual([...helpedAgents(list, kids)].sort(), ["a", "t1"]);
+  assert.deepEqual([...helpedAgents(list, [kid("x", "y", "working"), kid("y", "x", "idle")])].sort(), ["x", "y"]);
 });
 
 test("durations are minutes, then hours, then days, never seconds", () => {
