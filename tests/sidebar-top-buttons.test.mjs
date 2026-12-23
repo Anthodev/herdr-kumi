@@ -58,7 +58,7 @@ const gpuiBase = moduleUrl(`
 `);
 const HERDR_NAMES = "agents focused home setAgentOrder terminals watchFolder appHome checking closeOverlay exec hc keys layout layouts machines nextCommand notify openOverlay panes props readTextFile run setShared settings shared spaces theme themes updates window writeTextFile".split(" ");
 const herdr = moduleUrl(`
-  export const io = { options: {}, window: { platform: "linux", fullscreen: false }, shared: {} };
+  export const io = { options: {}, window: { platform: "linux", fullscreen: false }, shared: () => undefined };
   ${HERDR_NAMES.map((n) => `export const ${n} = (...a) => io.${n} ? io.${n}(...a) : undefined;`).join("\n")}
   export const layoutOptions = () => io.options;
   io.settings = () => ({ font_family: "monospace" });
@@ -105,6 +105,25 @@ test("wide bar: the Layout button comes before fold by default, swapped when rev
   assert.deepEqual(top({ options: { sidebar_icon_order: "default" } }), BUTTONS);
   assert.deepEqual(top({ options: { sidebar_icon_order: "reverse" } }), [...BUTTONS].reverse());
   assert.deepEqual(top({ options: { sidebar_icon_order: "anything-else" } }), BUTTONS, "unknown values fall back too");
+});
+
+test("the brand shows the version the updater installed, else the one read at the start", (t0) => {
+  const { shared } = io;
+  t0.after(() => { io.shared = shared; });
+  const shown = () => {
+    const side = new SheetSide(), texts = [];
+    side.version = "3.0.0";
+    const walk = (node) => {
+      if (typeof node === "string") texts.push(node);
+      for (const child of node?.kids ?? []) walk(child);
+    };
+    walk(side.top(t, false, false));
+    return texts.find((text) => /^\d+\.\d+$/.test(text));
+  };
+  io.shared = () => undefined;
+  assert.equal(shown(), "3.0");
+  io.shared = (key) => (key === "kumi.update" ? { installed: "3.1.0" } : undefined);
+  assert.equal(shown(), "3.1", "this mod isn't reloaded by an update that leaves it as it is");
 });
 
 test("folded rail: the same order, so the expand button swaps with Layout", () => {

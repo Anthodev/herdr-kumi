@@ -12,6 +12,7 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 ### Fixes
 
 - fix(release): leave images out of the notes shown in the app
+- fix(sidebar): show the installed version after an update
 
 ### Notes
 

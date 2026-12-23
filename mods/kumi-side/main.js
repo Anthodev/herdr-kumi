@@ -12,6 +12,7 @@ import { PanelsPanel } from "./panels-panel.js";
 import { UpdateDialog } from "./update-dialog.js";
 // kumi: the Edit space dialog, opened as an overlay by the space menu (menus.js).
 import { SpaceEditPanel } from "./space-edit.js";
+import { UPDATE_STATUS_KEY, readUpdate } from "./update-state.js";
 import { brandMark, iconButton, label, meta, monoFont, openLayoutPanel, sizes } from "./eva.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, orderedTopButtons, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
@@ -53,9 +54,11 @@ export default class SheetSide extends View {
 
   // kumi: the mark, the name, and the version's first two numbers.
   brand(t, s, width) {
-    const short = width >= VERSION_WIDTH ? /^\d+\.\d+/.exec(this.version ?? "")?.[0] : null;
+    // An update that leaves this mod as it is doesn't reload it: kumi-tabs says what is installed now.
+    const version = readUpdate(shared(UPDATE_STATUS_KEY)).installed || this.version || "";
+    const short = width >= VERSION_WIDTH ? /^\d+\.\d+/.exec(version)?.[0] : null;
     return h_flex().id("kumi-brand").min_w(0).overflow_hidden().gap(8).items_center()
-      .when(Boolean(this.version), el => el.tooltip(`Kumi ${this.version}`))
+      .when(Boolean(version), el => el.tooltip(`Kumi ${version}`))
       .child(brandMark(t.accent, Math.round(s.top * 0.7)))
       .child(label("Kumi", t.foreground, s.text + 3).font_bold())
       .when(Boolean(short), el => el.child(div().flex_none().font_family(monoFont()).text_size(10).text_color(meta(t)).child(short ?? "")));
