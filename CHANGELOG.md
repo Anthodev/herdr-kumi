@@ -5,13 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
-### Features
-
-- feat(spaces): head each space with a band, tinted on the selected one
-
 ### Changed
 
-- chore(release): bump version to 3.0.0
+- chore(release): bump version to 3.0.1
+
+## [3.0.1] - 2026-12-23
+
+### Features
+
+- feat(spaces): head each space with a band, tinted on the selected one ([`9956a0b4c7ca`](https://github.com/Anthodev/herdr-kumi/commit/9956a0b4c7ca48912992945fbc250701db5494112aa6b8427ab3001eef46d771))
+
+**Full changelog**: [v3.0.0...v3.0.1](https://github.com/Anthodev/herdr-kumi/compare/v3.0.0...v3.0.1)
 
 ## [3.0.0] - 2026-12-23
 
