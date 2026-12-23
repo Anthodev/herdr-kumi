@@ -39,6 +39,7 @@ Your shortcuts, layout options and panels carry over. If you undo the update, 2.
 ### Changed
 
 - docs(readme): refresh screenshots with the new interface ([`e59556ba576b`](https://github.com/Anthodev/herdr-kumi/commit/e59556ba576b3e06e1f59b0645325dd3a832f4cb452e3eb86ceb02f23e36c6eb))
+- test(update): make the checkout fixture reliable
 
 **Full changelog**: [v2.2.2...v3.0.0](https://github.com/Anthodev/herdr-kumi/compare/v2.2.2...v3.0.0)
 

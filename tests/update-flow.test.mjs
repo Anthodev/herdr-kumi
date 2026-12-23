@@ -171,6 +171,8 @@ function buildRepos(oldTree, newTree) {
   const bare = join(W.dir, "srv", "herdr-kumi.git");
   execFileSync("git", ["clone", "-q", "--bare", work, bare], { env });
   emptyExceptGit(work);
+  // Both VERSION files have one size and may have one time: git could take the new one for the old.
+  git("read-tree", "--empty");
   execFileSync("cp", ["-a", `${newTree}/.`, work]);
   git("add", "-A");
   git("commit", "-q", "-m", NEW);
