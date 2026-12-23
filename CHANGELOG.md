@@ -15,6 +15,7 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ### Changed
 
+- docs(readme): refresh screenshots with the new interface
 - chore(release): bump version to 2.2.2
 
 ## [2.2.2] - 2026-12-22
