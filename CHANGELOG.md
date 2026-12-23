@@ -5,13 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
-### Added
-
-- feat(panel): split the side panel in two halves
-
 ### Changed
 
-- chore(release): bump version to 3.0.2
+- chore(release): bump version to 3.1.0
+
+## [3.1.0] - 2026-12-24
+
+### Added
+
+- feat(panel): split the side panel in two halves ([`c9cc9e50a71f`](https://github.com/Anthodev/herdr-kumi/commit/c9cc9e50a71f6b797b4bf2aee2ec680e302689c3e5504c30b9851602ef96a59e))
+
+**Full changelog**: [v3.0.2...v3.1.0](https://github.com/Anthodev/herdr-kumi/compare/v3.0.2...v3.1.0)
 
 ## [3.0.2] - 2026-12-23
 
