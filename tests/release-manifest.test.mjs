@@ -36,6 +36,12 @@ test("a release carries its notes and those of the sections below, ten at most, 
   assert.throws(() => recentNotes("## [1.0.0]\n\n## [0.9.0]\nx\n", "1.0.0"), /empty/);
 });
 
+test("the notes the app shows leave out what holds an image", () => {
+  const table = "| Before | After |\n| --- | --- |\n| ![a](https://x/a.png) | ![b](https://x/b.png) |";
+  const notes = recentNotes(`## [1.0.0]\n\nNew look.\n\n${table}\n\n![c](https://x/c.png)\n\n- a [link](https://x)\n`, "1.0.0");
+  assert.equal(notes["1.0.0"], "New look.\n\n- a [link](https://x)\n");
+});
+
 const archiveOf = tag => ({ name: archiveName(tag), bytes: Buffer.from("archive bytes") });
 
 test("kumi-release.json names the release, its commit and its archive, and refuses what doesn't agree", () => {

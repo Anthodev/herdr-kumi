@@ -278,7 +278,7 @@ A `vX.Y.Z` tag runs [`.github/workflows/release.yml`](.github/workflows/release.
    exactly (`node scripts/release-manifest.mjs --verify-archive`). `release-manifest.mjs`
    then writes `kumi-release.json` from the archive: `schema` 1, `version`, `tag`, `commit`,
    `archive` (`name`, `size`, `sha256`) and `notes`, the CHANGELOG sections of the last 10
-   versions (a stable release skips release candidates). `SHA256SUMS` covers both files.
+   versions, without their images (a stable release skips release candidates). `SHA256SUMS` covers both files.
 3. It publishes the release with the three files, checks that the published notes match the
    tagged section, and fetches `kumi-release.json` back from the release and, for a stable
    tag, from `releases/latest/download/` until it matches (six tries, 10 s apart).

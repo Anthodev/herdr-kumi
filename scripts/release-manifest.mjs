@@ -46,6 +46,9 @@ export function changelogVersions(changelog) {
 
 const prerelease = version => parseTag(`v${version}`).prerelease;
 
+/** The update dialog loads no image: a paragraph or a table that holds one would leave a blank there. */
+const withoutImages = notes => notes.split(/\n{2,}/).filter(block => !/!\[[^\]]*\]\(/.test(block)).join("\n\n");
+
 /** The notes of `version` and of the sections below it, `count` at most; a stable release skips release candidates. */
 export function recentNotes(changelog, version, count = NOTES) {
   const versions = changelogVersions(changelog);
@@ -53,7 +56,7 @@ export function recentNotes(changelog, version, count = NOTES) {
   if (at < 0) throw new ReleaseManifestError(`no '## [${version}]' section in CHANGELOG.md`);
   const stable = !prerelease(version);
   const picked = versions.slice(at).filter(v => v === version || !stable || !prerelease(v)).slice(0, count);
-  return Object.fromEntries(picked.map(v => [v, extractReleaseNotes(changelog, v)]));
+  return Object.fromEntries(picked.map(v => [v, withoutImages(extractReleaseNotes(changelog, v))]));
 }
 
 /** kumi-release.json's content; `archive` is `{ name, bytes }`. */

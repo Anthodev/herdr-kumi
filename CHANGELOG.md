@@ -9,6 +9,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 - feat(layout): redesign Kumi's interface
 
+### Fixes
+
+- fix(release): leave images out of the notes shown in the app
+
 ### Notes
 
 - Undo back to 2.2.2 keeps the new theme colors until you pick the theme again in Layout settings.
