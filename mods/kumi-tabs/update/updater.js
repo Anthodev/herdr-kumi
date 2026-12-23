@@ -7,6 +7,7 @@
 //
 // Status for the UI: shared `kumi.update` (kumi-side's update-state.js reads it). The test-only release
 // source is the KUMI_UPDATE_SOURCE environment variable of Herdr's process (io.env), loopback only.
+import { editedLayouts } from "../panel-layout.js";
 import { MANIFEST_PATH, isModPath, parseManifest, parseTarListing, validateTarListing } from "./blob.js";
 import { SCRIPT_STATES, advance, canReach, createJournal, parseJournal, resumeAction, serializeJournal, transition } from "./journal.js";
 import { foldMerges, mergeOutcome, planUpdate } from "./plan.js";
@@ -151,6 +152,14 @@ function listText(items) {
 
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** What the updated notice says of the layouts left alone. @param {string[]} variants */
+function editedNote(variants) {
+  if (!variants.length) return "";
+  const names = variants.join(" and ");
+  if (variants.length === 1) return ` ${names} has your edits, so it kept its old layout: run Kumi: Repair layouts to update it.`;
+  return ` ${names} have your edits, so they kept their old layouts: run Kumi: Repair layouts to update them.`;
 }
 
 function linesOf(text) {
@@ -827,6 +836,7 @@ export class Updater {
     if (this.#base.version !== journal.to) return;
     const release = await this.#journalRelease(found.dir).catch(() => null);
     const keys = await this.#newKeys(found);
+    const edited = await editedLayouts(this.#io, this.#home);
     await this.#archiveOlder(found);
     await shell.removeAll(this.#io.exec, WORK.map(name => `${found.dir}/${name}`));
     this.#publish({
@@ -836,7 +846,7 @@ export class Updater {
     });
     const added = keys.length ? ` ${plural(keys.length, "new key")} to add to keys.json.` : "";
     this.#io.notify({
-      title: `Kumi updated to ${journal.to}`, body: `Click for the notes and Undo.${added}`, level: "success",
+      title: `Kumi updated to ${journal.to}`, body: `Click for the notes and Undo.${added}${editedNote(edited)}`, level: "success",
       action: { name: NOTES_COMMAND },
     });
     await this.#save(found, transition(journal, "done", { settled: true, newKeys: keys }));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  composePanelLayout, InvalidPanelLayout, LayoutWriteConflict, reconcile,
+  composePanelLayout, editedLayouts, InvalidPanelLayout, LayoutWriteConflict, reconcile,
 } from "../mods/kumi-tabs/panel-layout.js";
 
 const home = "/app";
@@ -291,6 +291,105 @@ test("a missing or edited installed file is foreign, even if the edit matches th
   f.files.delete(layout());
   f.files.set(layout(glass), composePanelLayout(base, enabled, catalog));
   assert.deepEqual(statuses(await pass(f)), { [variant]: "foreign", [glass]: "foreign" });
+  assert.deepEqual(f.writes, []);
+});
+
+/** What a script that parses and rewrites a layout may leave: every object's keys in another order. */
+function reordered(value) {
+  if (Array.isArray(value)) return value.map(reordered);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).reverse().map(([key, child]) => [key, reordered(child)]));
+}
+const rewrite = (text, indent) => JSON.stringify(reordered(JSON.parse(text)), null, indent);
+
+test("a rewrite that keeps the content (key order, whitespace) follows a new base like an untouched layout", async () => {
+  for (const rewritten of [rewrite(base, "\t") + "\n", rewrite(base, 4)]) {
+    const f = fixture(variant);
+    f.files.set(layout(), rewritten);
+    f.files.set(source(), base.replace("0.8", "0.5"));
+    assert.equal(statuses(await pass(f))[variant], "written");
+    const expected = composePanelLayout(f.files.get(source()), enabled, catalog);
+    assert.equal(f.files.get(layout()), expected);
+    assert.equal(f.files.get(last()), expected);
+    // .last goes first, so a stale read of it fails before the layout is touched.
+    assert.deepEqual(f.writes[0], { path: last(), text: rewritten, expected: base });
+    assert.equal(f.writes.find(write => write.path === layout()).expected, rewritten);
+    f.writes.length = 0;
+    assert.equal(statuses(await pass(f))[variant], "unchanged");
+    assert.deepEqual(f.writes, []);
+  }
+});
+
+test("a changed value, key or array order is an edit: foreign, with no write", async () => {
+  const tree = baseTree();
+  body(tree).children.push({ id: "changes", type: "block", content: { mod: "git-panel" } });
+  const managed = JSON.stringify(tree);
+  const cases = [
+    edited => { body(edited).children.reverse(); },
+    edited => { edited.custom.opacity = 0.7; },
+    edited => { edited.title = "mine"; },
+    edited => { delete edited.custom; },
+  ].map(edit => {
+    const edited = JSON.parse(managed);
+    edit(edited);
+    return [managed, JSON.stringify(edited)];
+  });
+  cases.push(["{broken", "{broken too"]);
+  for (const [written, installed] of cases) {
+    const f = fixture(variant);
+    f.files.set(last(), written);
+    f.files.set(layout(), installed);
+    f.files.set(source(), managed.replace("0.8", "0.5"));
+    assert.equal(statuses(await pass(f))[variant], "foreign", installed);
+    assert.equal(f.files.get(layout()), installed);
+    assert.deepEqual(f.writes, []);
+  }
+});
+
+test("an edit made between taking a rewrite in and writing the layout is never overwritten", async () => {
+  const f = fixture(variant);
+  const rewritten = rewrite(base);
+  const manual = base.replace("0.8", "0.1");
+  f.files.set(layout(), rewritten);
+  const write = f.io.writeText;
+  f.io.writeText = async (path, text, expected) => {
+    await write(path, text, expected);
+    if (path === last() && text === rewritten) f.files.set(layout(), manual);
+  };
+  assert.equal(statuses(await pass(f))[variant], "foreign");
+  assert.equal(f.files.get(layout()), manual);
+  assert.equal(f.files.get(last()), rewritten);
+});
+
+test("editedLayouts names the real edits only, without a write or a throw", async () => {
+  const f = fixture(variant, glass);
+  const edited = (readText = f.io.readText) => editedLayouts({ readText }, home);
+  assert.deepEqual(await edited(), []);
+  const manual = base.replace("0.8", "0.1");
+  f.files.set(layout(), rewrite(base));
+  f.files.set(layout(glass), manual);
+  f.files.set(marker(glass), markerV1(glass));
+  assert.deepEqual(await edited(), [glass]);
+  assert.equal(f.files.get(marker(glass)), markerV1(glass), "reconcile() migrates a v1 marker, not this look");
+
+  const pending = `${home}/kumi/managed/${glass}.pending.json`;
+  f.files.set(pending, JSON.stringify([{ before: base, after: manual, writer: "other" }]));
+  assert.deepEqual(await edited(), [], "another writer's change");
+  f.files.delete(pending);
+  assert.deepEqual(await edited(async path => {
+    const text = await f.io.readText(path);
+    if (path === last(glass)) f.files.set(path, manual);
+    return text;
+  }), [], "a writer that ended between the reads");
+  f.files.set(last(glass), base);
+
+  for (const path of [marker(glass), last(glass), layout(glass)]) {
+    assert.deepEqual(await edited(async read => {
+      if (read === path) throw new Error("unreadable");
+      return f.io.readText(read);
+    }), [], path);
+    assert.deepEqual(await edited(async read => (read === path ? null : f.io.readText(read))), [], path);
+  }
   assert.deepEqual(f.writes, []);
 });
 

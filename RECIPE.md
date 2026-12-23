@@ -438,7 +438,9 @@ real `apply.sh` against a temporary Herdr home.
   `sha256sum` through `exec`, in `shell.js`. Keep new network or hashing code there.
 - An update moves only `mods/kumi-*` folders (a checkout: `git checkout` and `link.sh`).
   Managed layouts and the themes Kumi wrote follow the new bases through `kumi-tabs`'
-  reconcile, and an edited layout stays foreign, with its notice.
+  reconcile, and an edited layout stays foreign, with its notice. A rewrite that keeps the
+  content (key order, whitespace) counts as unmodified, and the update's notice names a
+  layout left alone.
 - `KUMI_UPDATE_SOURCE` is for tests: never set it in a real install.
 - The icon grid is a virtual list: its rows take no click handler, so a pick is the list's
   `on_item_click` row plus the column of the press, and the search field gets the keyboard

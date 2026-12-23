@@ -4,7 +4,7 @@
 // it before reconcile(), which then writes the layout from its base.
 import {
   INSTALL_DIR, LayoutWriteConflict, VARIANTS, explainsTransition, markerText, markerVersion, parse,
-  pendingIntents, serializeVariant, themesReady, variantPaths,
+  pendingIntents, sameJson, serializeVariant, themesReady, variantPaths,
 } from "./panel-layout.js";
 
 const THEME_RECORD = "kumi/managed/themes.json";
@@ -51,14 +51,6 @@ function today() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-function sameJson(a, b) {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length &&
-    keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameJson(a[key], b[key]));
-}
 /** The only tolerated structural difference is a unique suffix of mod names. */
 function handlerAdditions(installed, expected) {
   if (!installed || !expected || typeof installed !== "object" || typeof expected !== "object" ||

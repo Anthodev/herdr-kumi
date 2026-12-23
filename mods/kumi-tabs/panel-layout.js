@@ -34,6 +34,16 @@ export function parse(text) {
   }
 }
 
+/** Whether two parsed JSON values hold the same content: key order aside, array order kept. */
+export function sameJson(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameJson(a[key], b[key]));
+}
+
 function validateNode(node, ids) {
   if (!node || typeof node !== "object" || Array.isArray(node)) {
     throw new InvalidPanelLayout("Expected a layout node");
@@ -220,6 +230,42 @@ async function clearIntents(io, path, match) {
   }
 }
 
+/**
+ * Whether the installed layout is a person's edit: other content than Kumi wrote last (a rewrite that only
+ * moves keys or whitespace isn't one), and no pending intent explaining it.
+ * @param {Pick<LayoutIO, "readText">} io @param {VariantPaths} paths
+ */
+async function isEdited(io, paths, last, installed) {
+  if (installed === last) return false;
+  const tree = parse(installed);
+  // parse() gives null for any broken text: two of them don't hold the same content.
+  if (tree !== null && sameJson(tree, parse(last))) return false;
+  const pending = pendingIntents(await io.readText(paths.pending));
+  if (pending.some(intent => explainsTransition(intent, last, installed))) return false;
+  // A writer may have finalized between our reads.
+  if (await io.readText(paths.last) !== last) throw new LayoutWriteConflict();
+  return true;
+}
+
+/**
+ * The managed variants reconcile() leaves alone for a person's edit. Writes nothing; a variant that can't be
+ * read, or is being written, isn't reported.
+ * @param {Pick<LayoutIO, "readText">} io @param {string} appHome
+ */
+export async function editedLayouts(io, appHome) {
+  const edited = [];
+  for (const variant of VARIANTS) {
+    const paths = variantPaths(appHome, variant);
+    try {
+      if (markerVersion(parse(await io.readText(paths.marker)), variant) === 0) continue;
+      const last = await io.readText(paths.last);
+      const installed = await io.readText(paths.layout);
+      if (last !== null && installed !== null && await isEdited(io, paths, last, installed)) edited.push(variant);
+    } catch {}
+  }
+  return edited;
+}
+
 /** @param {ManagedLayout} paths @returns {Promise<LayoutStatus>} */
 async function applyLayout(io, paths, composed, ready) {
   let last = await io.readText(paths.last);
@@ -227,12 +273,7 @@ async function applyLayout(io, paths, composed, ready) {
   if (installed === null || last === null) return "foreign";
 
   if (installed !== last) {
-    const pending = pendingIntents(await io.readText(paths.pending));
-    if (!pending.some(intent => explainsTransition(intent, last, installed))) {
-      // A writer may have finalized between our reads.
-      if (await io.readText(paths.last) !== last) throw new LayoutWriteConflict();
-      return "foreign";
-    }
+    if (await isEdited(io, paths, last, installed)) return "foreign";
     await io.writeText(paths.last, installed, last);
     // Keep other writers' intentions until they finish, including on recovery.
     const before = last;

@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(update): update a layout whose JSON keys were only reordered
+
 ### Changed
 
 - chore(release): bump version to 3.0.1

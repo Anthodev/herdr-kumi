@@ -16,6 +16,7 @@ import { dirname, join, normalize } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { VARIANTS, markerText, variantPaths } from "../mods/kumi-tabs/panel-layout.js";
 import { main as syncInstall } from "../scripts/sync-install.mjs";
 import {
   JOURNAL_ID, archivedBackupName, backupName, decodeBase64, journalId, kumiErrors, manualCommands, newKeys, resumeCommand,
@@ -495,6 +496,49 @@ test("an update replaces, merges, carries and keeps exec bits; Undo puts the exa
   assert.equal(back?.body, `The update to ${NEW} was undone.`, "nothing changed since the update: nothing kept");
   assert.ok(!existsSync(join(backup, "undone")));
   assert.ok(!existsSync(dir), "the journal goes once the Undo is reported");
+});
+
+test("the updated notice names the layouts left alone for their edits, not one only rewritten", async t => {
+  const f = copyHome(t);
+  const written = '{"id":"root","type":"row","children":[]}';
+  const rewritten = '{ "children": [], "type": "row", "id": "root" }\n';
+  const edited = written.replace("row", "column");
+  const layouts = (...texts) => VARIANTS.forEach((variant, index) => {
+    const paths = variantPaths(f.home, variant);
+    put(paths.marker, markerText(variant, null));
+    put(paths.last, written);
+    put(paths.layout, texts[index]);
+  });
+  layouts(written, rewritten);
+  const u = updater(f, "a");
+  await u.check(true);
+  await u.apply();
+  const dir = journalDir(f);
+  await until("the swap", () => scriptState(dir) === "swapped");
+  const told = async () => {
+    const next = updater(f, "b");
+    await settle(next, dir, "done");
+    await next.close();
+    return f.notices.filter(notice => notice.title === `Kumi updated to ${NEW}`).at(-1).body;
+  };
+  const plain = "Click for the notes and Undo. 1 new key to add to keys.json.";
+  assert.equal(await told(), plain);
+
+  // A journal not settled yet, as after a reload cut the report short, is told again.
+  const again = () => {
+    writeFileSync(join(dir, "journal.json"), `${JSON.stringify({ ...journalOf(dir), settled: false }, null, 2)}\n`);
+    return told();
+  };
+  const glassNote = "herdr-kumi-glass has your edits, so it kept its old layout: run Kumi: Repair layouts to update it.";
+  layouts(rewritten, edited);
+  assert.equal(await again(), `${plain} ${glassNote}`);
+  layouts(edited, edited);
+  assert.equal(await again(),
+    `${plain} herdr-kumi and herdr-kumi-glass have your edits, so they kept their old layouts: run Kumi: Repair layouts to update them.`);
+  const unreadable = variantPaths(f.home, "herdr-kumi").layout;
+  rmSync(unreadable);
+  mkdirSync(unreadable);
+  assert.equal(await again(), `${plain} ${glassNote}`, "an unreadable layout isn't reported, and the update still settles");
 });
 
 test("Undo keeps the files changed since the update with its backup, in undone/<version>", async t => {

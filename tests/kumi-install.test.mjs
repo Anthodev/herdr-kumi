@@ -46,14 +46,14 @@ function tree(themePair, opacity = 0.8) {
   };
 }
 
-const text = value => JSON.stringify(value, null, 2) + "\n";
+const text = value => `${JSON.stringify(value, null, 2)}\n`;
 const kumiBase = text(tree(KUMI));
 const glassBase = text(tree(GLASS, 0.5));
 const galleryCopy = text(tree(BUILTIN));
 const themeText = name => text({ name, colors: { accent: "#8c6814" } });
-const markerV2 = (v, source = null) => JSON.stringify({
+const markerV2 = (v, source = null) => `${JSON.stringify({
   v: 2, layout: `layouts/${v}.json`, base: `mods/kumi-tabs/install/layouts/${v}.json`, source,
-}) + "\n";
+})}\n`;
 
 /** A gallery copy: layouts/herdr-kumi.json (built-in themes) and the mods; no themes/, no kumi/. */
 function gallery({ glassLayout = false, mods = MODS } = {}) {
@@ -77,11 +77,11 @@ function gallery({ glassLayout = false, mods = MODS } = {}) {
 function makeFs(files) {
   const dirs = new Set();
   const writes = [];
-  const exists = dir => dirs.has(dir) || [...files.keys()].some(path => path.startsWith(dir + "/"));
+  const exists = dir => dirs.has(dir) || [...files.keys()].some(path => path.startsWith(`${dir}/`));
   const ioFor = (Conflict = LayoutWriteConflict) => ({
     readDir: async dir => {
       if (!exists(dir)) throw new Error(`ENOENT: ${dir}`);
-      const names = [...files.keys(), ...dirs].filter(path => path.startsWith(dir + "/"))
+      const names = [...files.keys(), ...dirs].filter(path => path.startsWith(`${dir}/`))
         .map(path => path.slice(dir.length + 1).split("/")[0]);
       return [...new Set(names)];
     },
@@ -218,6 +218,21 @@ test("a managed layout a gallery update replaced with the new base is taken back
   assert.equal(f.files.get(marker(kumi)), markerV2(kumi));
   assert.equal(statuses(await sync(f))[kumi], "written");
   assert.equal(f.files.get(layout(kumi)), text(tree(KUMI, 0.7)));
+});
+
+test("a managed layout rewritten with other key order and whitespace still follows a new base", async () => {
+  for (const source of [null, "/repo/mods/kumi-tabs/install/layouts/herdr-kumi.json"]) {
+    const f = gallery();
+    await boot(f);
+    await sync(f);
+    f.files.set(marker(kumi), markerV2(kumi, source));
+    f.files.set(layout(kumi), JSON.stringify(Object.fromEntries(Object.entries(tree(KUMI)).reverse())));
+    f.files.set(source ?? ownBase(kumi), text(tree(KUMI, 0.7)));
+    assert.equal(byVariant(await boot(f))[kumi], "managed");
+    assert.equal(statuses(await sync(f))[kumi], "written");
+    assert.equal(f.files.get(layout(kumi)), text(tree(KUMI, 0.7)));
+    assert.equal(f.files.get(last(kumi)), text(tree(KUMI, 0.7)));
+  }
 });
 
 test("a managed layout with an edit stays foreign until the repair backs it up and rewrites it", async () => {

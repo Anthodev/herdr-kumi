@@ -10,6 +10,10 @@ const POLL_MS = 30_000;
 const RETRY_MS = 1000;
 const WRITE_CONFLICT = /The file changed (?:outside Herdr|while saving)/;
 const REPAIR_COMMAND = "kumi-tabs.repair-layouts";
+// A run ends well within a second: a repair not over after this is stuck, or waits behind a stuck run.
+const REPAIR_WAIT_MS = 10_000;
+// Every shown copy of kumi-tabs gets the command.
+const REPAIR_DEDUPE_MS = 1500;
 
 // kumi: the latest catalog reconcile discovered, for the tab bar's external panel buttons
 // (titles/icons); empty until the first run settles, and when no layout is managed.
@@ -43,7 +47,7 @@ function relevantChange(folder, files, path) {
   if (path === folder) return true; // An overflow is reported as the folder itself.
   if (files !== null) return files.has(path);
   const relative = path.slice(folder.length + 1);
-  return /^[\w][\w.-]*(?:\/(?:main\.js|mod\.json))?$/.test(relative) && path.startsWith(folder + "/");
+  return /^[\w][\w.-]*(?:\/(?:main\.js|mod\.json))?$/.test(relative) && path.startsWith(`${folder}/`);
 }
 
 function watchTargets(mods, results) {
@@ -62,10 +66,19 @@ function watchTargets(mods, results) {
 /** @type {Set<PanelSync>} */
 const syncs = new Set();
 
-/** The palette's "Kumi: Repair layouts" (kumi-tabs.repair-layouts): one copy runs it. */
+function notifyNotRepaired() {
+  notify({
+    title: "Kumi: layouts not repaired",
+    body: "Kumi's layout sync doesn't answer. Restart Herdr, then run Kumi: Repair layouts again.",
+    level: "error",
+  });
+}
+
+/** The palette's "Kumi: Repair layouts" (kumi-tabs.repair-layouts): one copy runs it, once. */
 export function requestLayoutRepair() {
   const [sync] = syncs;
-  sync?.requestRepair();
+  if (sync) sync.requestRepair();
+  else notifyNotRepaired();
 }
 
 class PanelSync {
@@ -78,6 +91,11 @@ class PanelSync {
   #retryAt = 0;
   #retryDelay = 0;
   #repair = false;
+  #repairAskedAt = -Infinity;
+  /** @type {import("gpui-kit").Task | null} notifies when no run ends the repair */
+  #overdue = null;
+  /** @type {AsyncContext | null} this copy's own: another copy may get the command, then close */
+  #cx = null;
   #missing = "";
   /** @type {Map<string, WatchedFolder>} */
   #watches = new Map();
@@ -85,13 +103,22 @@ class PanelSync {
   /** @type {Map<string, string>} */
   #errors = new Map();
 
+  /** Runs at once, or at the first tick after the run in progress. */
   requestRepair() {
+    const now = Date.now();
+    if (now - this.#repairAskedAt < REPAIR_DEDUPE_MS) return;
+    this.#repairAskedAt = now;
     this.#repair = true;
     this.#dirty = true;
+    if (!this.#cx) return;
+    this.#overdue?.cancel();
+    this.#overdue = this.#cx.timer.after(REPAIR_WAIT_MS, notifyNotRepaired);
+    this.tick(this.#cx);
   }
 
-  /** @param {AsyncContext} cx */
+  /** @param {AsyncContext} cx a task's or a timer's: init's belongs to whichever copy runs */
   tick(cx) {
+    this.#cx = cx;
     const settingsRaw = shared(PANEL_SETTINGS_KEY);
     const serialized = JSON.stringify(settingsRaw);
     const now = Date.now();
@@ -119,6 +146,7 @@ class PanelSync {
   /** @param {AsyncContext} cx @param {{ settingsRaw: unknown, themeNames: string[], repair: boolean }} input */
   async #run(cx, { settingsRaw, themeNames, repair }) {
     const appHome = this.#home;
+    const askedAt = this.#repairAskedAt;
     try {
       // A failed install must not stop the panels of an already managed layout.
       const install = await this.#attempt("install", () => bootstrap(io, { appHome, themeNames, repair }));
@@ -133,6 +161,8 @@ class PanelSync {
       if (results) this.#notifyForeign(results);
     } finally {
       this.#busy = false;
+      // Not the timer of a repair asked again during this one.
+      if (repair && this.#repairAskedAt === askedAt) this.#overdue?.cancel();
     }
   }
 
@@ -250,6 +280,7 @@ class PanelSync {
 
   close() {
     this.#closed = true;
+    this.#overdue?.cancel();
     for (const state of this.#watches.values()) state.pending?.cancel();
     this.#watches.clear();
   }
@@ -260,7 +291,7 @@ export function startPanelSync(cx) {
   const sync = new PanelSync();
   syncs.add(sync);
   const timer = cx.timer.every(TICK_MS, task => sync.tick(task));
-  sync.tick(cx);
+  cx.spawn(async task => sync.tick(task));
   return () => {
     timer.cancel();
     syncs.delete(sync);
