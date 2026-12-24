@@ -5,13 +5,31 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-24
+
+### Highlight: a shorter menu, and a window for the settings
+
+The menu at the top of the sidebar had grown long. It now keeps what you reach for often: the panels shown in the tab bar, where you can hide one or choose the half it opens in, and Kumi's updates.
+
+**All settings** opens the rest in a window of its own, with three tabs: Appearance, Sidebar and Mods. You can drag it aside, and each choice applies at once to the layout behind it. Most layout options now come with a small drawing of what they change.
+
+The **Mods** tab is new. It turns off, one by one, the parts of Kumi you don't use. Turning off a mod that others need first tells you which ones go with it, and they come back with it.
+
+Your settings and panels carry over.
+
 ### Added
 
-- feat(settings): add a settings window with per-mod switches
+- feat(settings): add a settings window with per-mod switches ([`275c9e98e10e`](https://github.com/Anthodev/herdr-kumi/commit/275c9e98e10eb7c974e75583318b97ec03e7ac419d78ebf02fb2f510234e1de4))
 
 ### Fixed
 
-- fix(stats): keep machine figures when the sidebar is hidden
+- fix(stats): keep machine figures when the sidebar is hidden ([`f333964bded5`](https://github.com/Anthodev/herdr-kumi/commit/f333964bded581cb063eacc188844eb90cf04699a74d7f17185b7246d1bd7690))
+
+### Changed
+
+- chore(release): bump version to 3.2.0
+
+**Full changelog**: [v3.1.1...v3.2.0](https://github.com/Anthodev/herdr-kumi/compare/v3.1.1...v3.2.0)
 
 ## [3.1.1] - 2026-12-24
 
