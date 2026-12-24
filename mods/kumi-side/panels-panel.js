@@ -1,21 +1,23 @@
-// kumi: the Panels dialog, opened from the Layout panel's Panels line ("Manage…"). It lists, in
-// the settings' order within each section. Choices go to shared `kumi.panelSettings`.
-import { readdir } from "fs/promises";
-import { div, svg } from "gpui-kit";
+// kumi: the Panels dialog, opened from the menu's Panels line ("Manage…"). It lists, in
+// the settings' order within each section. Choices go to shared `kumi.panelSettings`. A panel kept
+// away by Layout settings › Mods says so, and the way there.
+import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { appHome, closeOverlay, props, readTextFile, setShared, settings, shared } from "herdr";
-import { field, glyph, iconButton, label, meta, monoFont, popHead, rail, sizes, veil } from "./eva.js";
+import { field, iconButton, label, meta, monoFont, openSettingsWindow, popHead, rail, sizes, veil } from "./eva.js";
 import { columnAt, fileChoice, filterGroups, gridColumns, gridLines, lucideChoices, resetChoice } from "./icon-search.js";
 import { icon, iconPath } from "./menus.js";
-import { halfMark } from "./half-mark.js";
+import { MOD_SWITCHES_KEY, modSwitches } from "./mod-switches.js";
+import { readPanelMods } from "./panel-catalog.js";
+import { halfControl, panelMark } from "./panel-controls.js";
+import { panelBlocked } from "./panel-lines.js";
 import { arrangePanelSections, movePanelItem, targetAtGap } from "./panel-order.js";
-import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, discoverPanelMods, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves } from "./panel-settings.js";
+import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves } from "./panel-settings.js";
 
 // A press on a grip only arms a drag; it starts once the pointer has moved this far (px at zoom
 // 1), so a plain click draws nothing new. A dragged row dims, as if lifted out of the list.
 const DRAG_FROM = 4;
 const DRAG_DIM = 0.4;
-const ICON = 14;
 // The icon grid: cells `row - 2` square, CELL_GAP apart, about GRID_ROWS rows high; it scrolls
 // inside the dialog (Lucide alone has ~2,200 icons), its scrollbar over GRID_GUTTER.
 const CELL_GAP = 2;
@@ -45,12 +47,6 @@ function pickable(entry) {
   return entry.enabled && entry.installed && entry.eligible;
 }
 
-/** What kumi-tabs draws for a panel without an icon: its title's first letter. */
-function initialOf(title) {
-  const first = [...String(title ?? "").trim()][0];
-  return first ? first.toUpperCase() : "?";
-}
-
 export class PanelsPanel {
   constructor(cx) {
     this.focus = cx.focus_handle();
@@ -76,7 +72,7 @@ export class PanelsPanel {
     this.search.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     cx.spawn(async cx => {
       try {
-        this.catalog = await discoverPanelMods({ modsDir: `${appHome()}/mods`, readDir: readdir, readText: readTextFile });
+        this.catalog = await readPanelMods();
       } catch { this.catalogFailed = true; }
       cx.notify();
     });
@@ -240,14 +236,22 @@ export class PanelsPanel {
       .font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim).child(text);
   }
 
-  checkbox(v, entry) {
+  // Blocked by Mods, it shows what the tab bar does, and a click leads to what blocks it.
+  checkbox(v, entry, blocked) {
     const { t, s } = v;
-    const box = checkSize(s);
+    const box = checkSize(s), on = entry.enabled && blocked === "";
+    let tip = blocked;
+    if (!blocked) tip = on ? "Hide panel" : "Show panel";
     return h_flex().id(`panel-toggle-${entry.id}`).size(box).flex_none().items_center().justify_center()
-      .border(1).border_color(entry.enabled ? t.accent : t.raised).when(entry.enabled, el => el.bg(veil(t.accent, "2e")))
-      .text_color(t.accent).cursor_pointer().tooltip(entry.enabled ? "Hide panel" : "Show panel")
-      .on_click((_e, cx) => { if (this.drag?.moving) return; this.toggleEntry(entry); cx.notify(); })
-      .when(entry.enabled, el => el.child(icon("check", box - 5)));
+      .border(1).border_color(on ? t.accent : t.raised).when(on, el => el.bg(veil(t.accent, "2e")))
+      .text_color(t.accent).cursor_pointer().tooltip(tip)
+      .on_click((_e, cx) => {
+        if (this.drag?.moving) return;
+        if (blocked) { this.openMods(entry.id); return; }
+        this.toggleEntry(entry);
+        cx.notify();
+      })
+      .when(on, el => el.child(icon("check", box - 5)));
   }
 
   // Kept beside the grip, discreet and borderless: a drag is pointer-only, and the arrows stay
@@ -270,18 +274,26 @@ export class PanelsPanel {
       .child(div().font_family(monoFont()).text_size(s.mono + 1).child(dir < 0 ? "↑" : "↓"));
   }
 
-  // Where the panel opens: the side panel's column, with its upper or lower half filled.
   halfControl(v, entry) {
-    const { t, s } = v;
-    const segment = half => {
-      const on = entry.half === half;
-      return h_flex().id(`panel-${half}-${entry.id}`).w(s.row - 6).h_full().flex_none().items_center().justify_center()
-        .cursor_pointer().when(on, el => el.bg(t.selected)).when(!on, el => el.hover(st => st.bg(t.raised)))
-        .tooltip(`Opens in the ${half} half`).accessibility_label(`${entry.title} opens in the ${half} half`)
-        .on_click((_e, cx) => { if (this.drag?.moving) return; this.chooseHalf(entry, half); cx.notify(); })
-        .child(halfMark(on ? t.accent : t.dim, half));
-    };
-    return h_flex().flex_none().h(s.row - 4).border(1).border_color(t.raised).child(segment("upper")).child(segment("lower"));
+    return halfControl(v, entry, { width: v.s.row - 6, height: v.s.row - 4, choose: (half, cx) => {
+      if (this.drag?.moving) return;
+      this.chooseHalf(entry, half);
+      cx.notify();
+    } });
+  }
+
+  // The settings window at that mod's row, with its question. The menu under this dialog goes too: it would cover it.
+  openMods(id) {
+    const { menu } = props();
+    this.close();
+    if (menu) closeOverlay(menu);
+    openSettingsWindow({ tab: "mods", ask: id });
+  }
+
+  // In place of the half: what keeps the panel away, and the way to it.
+  whyButton({ t, s }, entry, blocked) {
+    return div().id(`panel-why-${entry.id}`).flex_none().text_size(s.mono).text_color(t.dim).cursor_pointer().hover(st => st.text_color(t.foreground))
+      .tooltip("Open Layout settings › Mods").on_click(() => { if (!this.drag?.moving) this.openMods(entry.id); }).child(`${blocked} ›`);
   }
 
   grip(v, entry) {
@@ -298,12 +310,6 @@ export class PanelsPanel {
       .child(div().flex_none().font_family(monoFont()).text_size(s.mono + 2).child("⋮⋮"));
   }
 
-  // An svg tinted by the text color, else the title's initial in a glyph box, as kumi-tabs draws it.
-  mark(v, path, title, ink) {
-    if (path) return svg(path).size(ICON).flex_none();
-    return glyph(v.t, initialOf(title), Math.round(v.s.label * 1.2), { ink });
-  }
-
   // The row's icon. A panel the tab bar shows opens its icon picker from here.
   iconCell(v, entry) {
     const { t, s } = v;
@@ -311,7 +317,7 @@ export class PanelsPanel {
     const ink = open ? t.foreground : t.muted;
     const cell = h_flex().id(`panel-icon-${entry.id}`).size(s.row - 4).flex_none().items_center().justify_center()
       .border(1).border_color(open ? t.raised : veil(t.raised, "00")).text_color(ink)
-      .child(this.mark(v, entry.icon, entry.title, ink));
+      .child(panelMark(v, entry.icon, entry.title, ink));
     if (!pickable(entry)) return cell;
     return cell.cursor_pointer().when(open, el => el.bg(t.hover)).hover(st => st.bg(t.hover).text_color(t.foreground))
       .tooltip("Choose icon").accessibility_label(`Choose icon for ${entry.title}`)
@@ -334,7 +340,7 @@ export class PanelsPanel {
       .tooltip(cell.name).accessibility_label(`${cell.name} icon for ${entry.title}`)
       .when(selected, el => el.bg(t.selected).child(rail(t.accent)))
       .when(!selected, el => el.hover(st => st.bg(t.hover).text_color(t.foreground)))
-      .child(this.mark(v, cell.shown, entry.title, ink));
+      .child(panelMark(v, cell.shown, entry.title, ink));
   }
 
   // The groups, searched and cut into rows, kept until the entry, the query, the width or the
@@ -442,12 +448,12 @@ export class PanelsPanel {
 
   row(v, entry, i) {
     const { t, s } = v;
-    const count = v.section.length;
+    const count = v.section.length, blocked = panelBlocked(entry.id, v.switches);
     let opacity = 1;
     if (v.moving && v.dragged === entry.id) opacity = DRAG_DIM;
     else if (!entry.installed) opacity = 0.45;
     const titles = v_flex().flex_1().min_w(0).justify_center().gap(1)
-      .child(div().truncate().text_size(s.text).font_medium().text_color(entry.enabled ? t.foreground : t.muted).child(entry.title))
+      .child(div().truncate().text_size(s.text).font_medium().text_color(entry.enabled && !blocked ? t.foreground : t.muted).child(entry.title))
       .when(entry.name !== entry.title, el => el.child(div().truncate().font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim).child(entry.name)));
     const badges = h_flex().flex_none().gap(4).items_center()
       .when(entry.overlay, el => el.child(this.badge(v, "may not fit")))
@@ -461,11 +467,11 @@ export class PanelsPanel {
       .on_mouse_up("left", (_e, cx) => this.release(entry, v.section, cx))
       .when(v.landing === i, el => el.child(line("before")))
       .when(v.landing === count && i === count - 1, el => el.child(line("after")))
-      .child(this.checkbox(v, entry))
+      .child(this.checkbox(v, entry, blocked))
       .child(this.iconCell(v, entry))
       .child(titles)
       .child(badges)
-      .child(this.halfControl(v, entry))
+      .child(blocked ? this.whyButton(v, entry, blocked) : this.halfControl(v, entry))
       .child(h_flex().flex_none().gap(2).items_center()
         .child(this.moveButton(v, entry, i, -1))
         .child(this.moveButton(v, entry, i, 1)))
@@ -527,7 +533,7 @@ export class PanelsPanel {
     const s = sizes();
     const panels = this.catalog ? panelEntries(shared(PANEL_SETTINGS_KEY), this.catalog) : null;
     const moving = Boolean(this.drag?.moving);
-    const v = { t, s, panels,
+    const v = { t, s, panels, switches: modSwitches(shared(MOD_SWITCHES_KEY), shared(PANEL_SETTINGS_KEY)),
       moving, dragged: moving ? this.drag.id : null, landing: moving ? this.drag.gap : null };
     return v_flex().id("kumi-panels").track_focus(this.focus).size_full().bg(t.popover).border(1).border_color(t.raised)
       .text_size(s.text).text_color(t.foreground).overflow_y_scrollbar()

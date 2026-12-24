@@ -13,6 +13,8 @@ import * as alias from "./alias.js";
 import { agentVariant, glyph, hazard, minimap, mix, monoFont, openLayoutPanel, plate, sizes, triangle, veil } from "./eva.js";
 import { BUILTIN_PANELS, PANEL_SETTINGS_KEY, panelButtonKey, panelEntries, resolvePanelButtonIcon } from "./panel-settings.js";
 import { Keeper } from "./keeper.js";
+import { modLive, offNotice } from "./mod-switches.js";
+import { resumeSettings } from "./settings-resume.js";
 import { panelCatalog, requestLayoutRepair, startPanelSync } from "./panel-sync.js";
 import { CELL_GAP, morePanelWidth, moreTabsWidth, panelHasButton, panelToolbar, shownTabWidth, TOOL_ICON_WIDTH } from "./panel-toolbar.js";
 import { TabMaps } from "./tab-map.js";
@@ -119,6 +121,8 @@ export default class Tabs extends View {
       const stopSync = startPanelSync(cx, followSettings);
       const stopUpdater = startUpdater(cx);
       this.keeper = new Keeper(cx);
+      // kumi: what the settings window left to do when Glass switched the layout; a hidden sidebar starts no mod for it.
+      resumeSettings(cx);
       this.close = () => {
         stopSync();
         stopUpdater();
@@ -188,14 +192,16 @@ export default class Tabs extends View {
       return run("pane.close", { pane: editor.pane });
     }
     const beside = here.find(p => p.focused) ?? here[0];
-    if (beside) run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR_MOD, props: { tab } });
+    if (!beside) return;
+    if (!modLive(shared, "editor")) return notify(offNotice(shared, "editor"));
+    run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR_MOD, props: { tab } });
   }
 
   // names: the toolbar and the Git shortcut use the same panel switch. Search opens
   // through `kumi-project-search`, which takes the keyboard; Git is the Changes slot's `git-panel`.
   // kumi: a panel with no button (unchecked in Layout settings, or absent from the layout) does
   // not open here; Search is the exception — its shortcut and command stay live, only its button
-  // goes. Closing the shown panel always works.
+  // goes, unless Search itself is off. Closing the shown panel always works.
   // kumi: in the half the panel lives in; the other half stays as it is.
   togglePanel(id, cx) {
     const nodes = panelNodes(layout()), { body } = nodes;
@@ -208,6 +214,7 @@ export default class Tabs extends View {
     const space = spaces().find(p => p.active);
     const homes = panelHomes(nodes), now = shownNow(nodes), next = togglePair(now, homes, id);
     const closing = now[homes.get(id)] === id;
+    if (!closing && !modLive(shared, id)) return;
     if (!closing && id === "search") { run(`${builtinMod("search")}.open`); return; }
     if (!closing && !this.panelDescriptors(body, homes, enabled, this.panelFlags(body)).some(p => p.id === id)) return;
     this.split.choose(space, next, cx);
@@ -503,8 +510,9 @@ export default class Tabs extends View {
   }
 
   descriptorOf(entry, body, workspace, flags) {
-    // kumi: chosen and installed: a builtin whose mod folder is missing gets no button.
-    if (!panelHasButton(entry)) return null;
+    // kumi: chosen, installed and on: a builtin whose mod folder is missing gets no button, nor does
+    // Files or Search without the Editor (mod-switches.js).
+    if (!panelHasButton(entry) || !modLive(shared, entry.id)) return null;
     if (entry.kind === "external") {
       return findNode(body, entry.id) ? { id: entry.id, kind: "external", mod: entry.name, label: entry.title, icon: entry.icon, iconSource: entry.iconSource } : null;
     }
@@ -536,8 +544,10 @@ export default class Tabs extends View {
     const flags = this.panelFlags(body);
     const changes = enabled.includes("changes") && flags.changes;
     const panels = this.panelDescriptors(body, panelHomes(nodes), enabled, flags);
-    const editor = Boolean(this.hasEditor && selected);
-    const editorOpen = editor && allPanes.some(p => p.tab === selected && p.mod === EDITOR_MOD);
+    const editorThere = allPanes.some(p => p.tab === selected && p.mod === EDITOR_MOD);
+    // kumi: with the Editor off, the button stays while the tab has one, to close it.
+    const editor = Boolean(this.hasEditor && selected && (editorThere || modLive(shared, "editor")));
+    const editorOpen = editor && editorThere;
     const tools = [editor && "editor", ...panels.map(p => p.id === "changes" && flags.git ? "git" : p.id)].filter(Boolean);
     return { enabled, nodes, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.map(p => p.id),
       pair: shownPair(nodes), spread: panels.some(p => p.half === "lower") };
@@ -797,7 +807,7 @@ export default class Tabs extends View {
           .bg(t.chrome).text_color(t.muted).hover(h => h.bg(t.hover).text_color(t.foreground)).focus(h => h.bg(t.selected))
           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
           .on_click(toggleSidebar).child(svg("mods/kumi-side/fold.svg").size(14)))
-        .child(this.cell(v, "tabs-layout", svg("mods/kumi-side/sliders.svg").size(14), "Layout", openLayoutPanel)))
+        .child(this.cell(v, "tabs-layout", svg("mods/kumi-side/sliders.svg").size(14), "Panels, updates and settings", openLayoutPanel)))
       .when(hiddenLeft.length > 0, el => el.child(this.moreTabs(v, "left", hiddenLeft)))
       .child(div().relative().flex_initial().min_w(0).h_full()
         .child(h_flex().id("tab-scroll").h_full().gap(CELL_GAP).items_start().overflow_x_scroll().track_scroll(this.scroll)

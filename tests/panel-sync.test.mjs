@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
+import { MOD_SWITCHES_KEY } from "../mods/kumi-tabs/mod-switches.js";
 import { VARIANTS, markerText, variantPaths } from "../mods/kumi-tabs/panel-layout.js";
 
 const NAMES = "appHome mkdir notify readTextFile readdir shared themes watchFolder writeTextFile".split(" ");
@@ -171,4 +172,61 @@ test("a repair waiting for its theme is not reported: it runs again once the the
   await f.settled();
   assert.equal(f.installed(), base);
   assert.deepEqual(f.titles(), [EDIT, "Kumi: layouts repaired"]);
+});
+
+test("an edited layout can't follow a switch: its notice shows again, once per change of what is left out", async t => {
+  const f = fixture(t);
+  let switches = null;
+  io.shared = key => (key === MOD_SWITCHES_KEY ? switches : null);
+  const notices = async off => {
+    switches = { v: 1, off };
+    for (let i = 0; i < 3; i++) {
+      f.pass(250);
+      await f.settled();
+    }
+    return f.titles().filter(title => title === EDIT).length;
+  };
+  f.start();
+  await f.settled();
+  assert.equal(await notices([]), 1, "the same as no choice");
+  assert.equal(await notices(["agents"]), 2);
+  assert.equal(await notices(["agents", "goto"]), 2, "Go to isn't in the layout");
+  assert.equal(await notices(["goto"]), 3);
+  assert.equal(f.installed(), edited);
+});
+
+test("a switch rewrites a layout nobody edited at the next tick", async t => {
+  const f = fixture(t);
+  const paths = variantPaths(home, "herdr-kumi-glass");
+  const block = { id: "agents", type: "block", content: { mod: "kumi-agents" } };
+  const root = { id: "root", type: "column", children: [JSON.parse(base), block] };
+  for (const path of [paths.base, paths.last, paths.layout]) await io.writeTextFile(path, JSON.stringify(root), base);
+  let switches = null;
+  io.shared = key => (key === MOD_SWITCHES_KEY ? switches : null);
+  f.start();
+  await f.settled();
+  assert.deepEqual(JSON.parse(await io.readTextFile(paths.layout)), root);
+  switches = { v: 1, off: ["agents"] };
+  f.pass(250);
+  await f.settled();
+  assert.deepEqual(JSON.parse(await io.readTextFile(paths.layout)).children.map(({ id }) => id), ["panel-body"]);
+});
+
+test("an edited layout Kumi never took over is told about once a switch can't reach it", async t => {
+  const f = fixture(t);
+  const paths = variantPaths(home, "herdr-kumi");
+  const read = io.readTextFile;
+  io.readTextFile = async path => (path === paths.marker || path === paths.last ? null : read(path));
+  let switches = null, shown = "herdr-kumi-glass";
+  io.shared = key => ({ [MOD_SWITCHES_KEY]: switches, layout: shown })[key] ?? null;
+  const pass = async () => { f.pass(30_000); await f.settled(); return f.titles(); };
+  f.start();
+  await f.settled();
+  assert.deepEqual(await pass(), [], "quiet with nothing off");
+  switches = { v: 1, off: ["quota"] };
+  assert.deepEqual(await pass(), [], "not the layout shown");
+  shown = "herdr-kumi";
+  assert.deepEqual(await pass(), [EDIT]);
+  assert.deepEqual(await pass(), [EDIT], "once");
+  assert.equal(f.installed(), edited);
 });

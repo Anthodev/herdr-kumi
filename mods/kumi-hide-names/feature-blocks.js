@@ -64,7 +64,10 @@ export async function syncBlocks() {
 export function followBlocks(owner, cx) {
   const prefs = shared(KEY);
   if (!prefs) return;
-  const signature = JSON.stringify(blocks.map(([key]) => prefs[key] !== false));
+  // kumi: and whether the layout has each block: one that comes back (Machine stats switched on again,
+  // kumi-tabs' panel-layout.js) starts hidden, its last Show click gone with it.
+  const tree = layout();
+  const signature = JSON.stringify(blocks.map(([key, id, mod]) => [prefs[key] !== false, find(tree, id)?.content?.mod === mod]));
   if (signature === owner.featureSignature) return;
   owner.featureSignature = signature;
   const request = owner.featureRequest = {};

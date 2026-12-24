@@ -1,3 +1,4 @@
+import { FEATURES, modSwitches } from "./mod-switches.js";
 import { discoverPanelMods, HALF_ROOMS, HALF_STACKS, panelEntries } from "./panel-settings.js";
 
 export const VARIANTS = Object.freeze(["herdr-kumi", "herdr-kumi-glass"]);
@@ -5,6 +6,8 @@ export const VARIANTS = Object.freeze(["herdr-kumi", "herdr-kumi-glass"]);
  *  a gallery install copies only layouts/ and mods/, so kumi-tabs installs from here. */
 export const INSTALL_DIR = "mods/kumi-tabs/install";
 const MAX_ATTEMPTS = 3;
+/** The root fields that name one mod: without them Herdr uses its own. */
+const ROOT_FIELDS = ["terminal_menu", "toast"];
 const CONTAINERS = new Set(["row", "column", "stack"]);
 const variantsInFlight = new Map();
 
@@ -66,7 +69,7 @@ function inspectTree(tree) {
   const ids = new Set();
   const nodes = [tree];
   let upper = null, lower = null, room = null;
-  const blocks = [];
+  const blocks = [], parents = [];
   while (nodes.length) {
     const node = nodes.pop();
     validateNode(node, ids);
@@ -75,13 +78,14 @@ function inspectTree(tree) {
     if (node.id === HALF_ROOMS.upper) room = node;
     if (node.type === "block") blocks.push(node);
     if (node.children) {
+      parents.push(node);
       for (const child of node.children) nodes.push(child);
     }
   }
   if (upper?.type !== "stack") throw new InvalidPanelLayout("Base has no panel-body stack");
   // A base from before the split has no lower half: every panel stays in the upper one.
   if (lower && lower.type !== "stack") throw new InvalidPanelLayout("Base's panel-body-2 is not a stack");
-  return { upper, lower, room: room ?? upper, blocks, ids };
+  return { upper, lower, room: room ?? upper, blocks, parents, ids };
 }
 
 const holds = (stack, id) => stack.children.some(child => child.id === id);
@@ -119,16 +123,52 @@ function moveToLower(upper, lower, entries) {
   return true;
 }
 
-/** Compose from the raw base; layout state (including saved clicks) is not part of this input. */
-export function composePanelLayout(baseText, settings, catalog) {
+/** The features the layouts hold by a block or a root field. The other mods are opened by one that asks modLive();
+ *  Files' and Sessions' block stays, as unchecking a panel only takes its button. */
+const IN_LAYOUT = new Set(["search", "agents", "quota", "stats", "quick", "panemenu", "toast"]);
+
+/**
+ * The mods the layouts do without: those of the features that are off. @param {unknown} modsRaw `kumi.mods` @param {unknown} settings
+ * @returns {Set<string>}
+ */
+export function modsLeftOut(modsRaw, settings) {
+  const { live } = modSwitches(modsRaw, settings);
+  return new Set(FEATURES.filter(({ id }) => IN_LAYOUT.has(id) && !live(id)).flatMap(({ mods }) => mods));
+}
+
+/** Takes these mods' blocks and root fields out: a hidden block would keep running, and Herdr keep the click.
+ *  @returns {boolean} whether the base had one */
+function leaveOut(tree, parents, mods) {
+  let found = false;
+  for (const parent of parents) {
+    const kept = parent.children.filter(child => !mods.has(child.content?.mod));
+    if (kept.length === parent.children.length) continue;
+    parent.children = kept;
+    found = true;
+  }
+  for (const field of ROOT_FIELDS) {
+    if (!mods.has(tree[field])) continue;
+    delete tree[field];
+    found = true;
+  }
+  return found;
+}
+
+/**
+ * Compose from the raw base; layout state (including saved clicks) is not part of this input.
+ * @param {string} baseText @param {unknown} settings `kumi.panelSettings` @param {unknown} catalog
+ * @param {unknown} [modsRaw] `kumi.mods`
+ */
+export function composePanelLayout(baseText, settings, catalog, modsRaw) {
   const tree = parse(baseText);
-  const { upper, lower, room, blocks, ids } = inspectTree(tree);
+  const { upper, lower, room, blocks, parents, ids } = inspectTree(tree);
 
   const entries = panelEntries(settings, catalog);
   const external = entries.filter(entry =>
     entry.kind === "external" && entry.enabled && entry.installed && entry.eligible);
+  const less = leaveOut(tree, parents, modsLeftOut(modsRaw, settings));
   const moved = lower !== null && moveToLower(upper, lower, entries);
-  if (!external.length && !moved) return baseText;
+  if (!external.length && !moved && !less) return baseText;
 
   const lostActive = typeof upper.active === "string" && !holds(upper, upper.active);
   for (const { id, name, half } of external) {
@@ -136,7 +176,7 @@ export function composePanelLayout(baseText, settings, catalog) {
     const stack = lower !== null && half === "lower" ? lower : upper;
     stack.children.push({ id, type: "block", hidden: true, content: { mod: name } });
   }
-  const missing = new Set(entries.filter(entry => moved && entry.kind === "builtin" && !entry.installed).map(entry => entry.id));
+  const missing = new Set(entries.filter(entry => (moved || less) && entry.kind === "builtin" && !entry.installed).map(entry => entry.id));
   if (lostActive) resetActive(upper, missing);
   if (upper.children.every(child => missing.has(child.id))) {
     // Nothing left above but a panel whose mod is missing (GitLab): an outside mod showing the column must not show it.
@@ -367,10 +407,10 @@ export async function serializeVariant(path, task) {
 }
 
 /** @returns {Promise<LayoutStatus>} */
-async function reconcileLayout(io, paths, settingsRaw, catalog, themeNames) {
+async function reconcileLayout(io, paths, { settingsRaw, modsRaw, catalog, themeNames }) {
   let composed;
   try {
-    composed = composePanelLayout(await readBase(io, paths), settingsRaw, catalog);
+    composed = composePanelLayout(await readBase(io, paths), settingsRaw, catalog, modsRaw);
   } catch (error) {
     if (error instanceof InvalidPanelLayout) return "invalid-base";
     throw error;
@@ -390,10 +430,10 @@ async function reconcileLayout(io, paths, settingsRaw, catalog, themeNames) {
  * with LayoutWriteConflict; other I/O errors propagate after the variants settle.
  * `themeNames`: what `themes()` lists; a layout naming another theme is not written ("waiting").
  * @param {LayoutIO} io
- * @param {{ appHome: string, settingsRaw: unknown, themeNames?: string[] | null, onCatalog?: (catalog: import("./panel-settings.js").DiscoveredPanelMod[]) => void }} options
+ * @param {{ appHome: string, settingsRaw: unknown, modsRaw?: unknown, themeNames?: string[] | null, onCatalog?: (catalog: import("./panel-settings.js").DiscoveredPanelMod[]) => void }} options
  * @returns {Promise<LayoutResult[]>}
  */
-export async function reconcile(io, { appHome, settingsRaw, themeNames = null, onCatalog }) {
+export async function reconcile(io, { appHome, settingsRaw, modsRaw, themeNames = null, onCatalog }) {
   const markers = await Promise.all(VARIANTS.map(variant => readMarker(io, appHome, variant)));
   const catalog = markers.some(Boolean)
     ? await discoverPanelMods({ modsDir: `${appHome}/mods`, readDir: io.readDir, readText: io.readText })
@@ -405,7 +445,7 @@ export async function reconcile(io, { appHome, settingsRaw, themeNames = null, o
     const variant = VARIANTS[index];
     if (paths === null) return { variant, status: /** @type {const} */ ("unmanaged") };
     const status = await serializeVariant(paths.layout,
-      () => reconcileLayout(io, paths, settingsRaw, catalog, themeNames));
+      () => reconcileLayout(io, paths, { settingsRaw, modsRaw, catalog, themeNames }));
     return { variant, status, basePath: paths.source ?? paths.base };
   }));
   return results.map(result => {

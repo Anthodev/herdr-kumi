@@ -44,6 +44,7 @@ import * as external from "./external-apps.js";
 import * as fieldKeys from "./fieldkeys.js";
 import { button, field, iconButton, meta, monoFont, popHead, rail, secHead, sizes, tableHead, th, toggle, veil } from "./eva.js";
 import { emptyState, keyHints } from "./panel-parts.js";
+import { modLive, offNotice } from "./mod-switches.js";
 import { closeCommands, holdsChild, isShown, openCommands } from "./halves.js";
 
 const MOD = "kumi-project-search";
@@ -532,6 +533,8 @@ export default class ProjectSearch extends View {
     const here = panes().filter((p) => p.tab === tab), editor = here.find((p) => p.mod === EDITOR);
     const beside = here.find((p) => p.pane === focus.pane) ?? here[0];
     if (!editor && !beside) return;
+    // kumi: a copy still shown once Search or the Editor is off.
+    if (!editor && !modLive(shared, "search")) return notify(offNotice(shared, "search"));
     this.cursor = m ? m.id : fileKey(f.path);
     this.remember();
     const select = m ? { line: m.line, start: Math.max(0, m.start), end: Math.max(0, m.end) } : null;

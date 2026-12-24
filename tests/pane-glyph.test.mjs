@@ -23,7 +23,7 @@ const modules = {
   "gpui-base": stub(`import { node } from "gpui-kit"; export const h_flex = () => node("div"), v_flex = h_flex;`),
   herdr: stub(`
     export const state = { density: "normal" };
-    export const layoutOptions = () => state, settings = () => ({ font_family: "mono" }), openOverlay = () => {}, window = () => null;
+    export const layoutOptions = () => state, settings = () => ({ font_family: "mono" }), openOverlay = () => {}, shared = () => undefined, window = () => null;
   `),
 };
 const hooks = registerHooks({ resolve: (id, context, next) => (modules[id] ? { url: modules[id], shortCircuit: true } : next(id, context)) });

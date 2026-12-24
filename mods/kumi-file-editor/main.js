@@ -47,6 +47,7 @@ import * as previews from "./preview.js";
 import * as mediaZoom from "./media-zoom.mjs";
 import { formatShortcut } from "./shortcut.js";
 import { scanMarkdownImages } from "./markdown-images.mjs";
+import { modLive, offNotice } from "./mod-switches.js";
 import { closeMedia, mediaFor, prepareMedia, retryMedia } from "./markdown-media.js";
 import { button, heading, hexField, label as caps, meta, monoFont, rail as edgeBar, sizes, triangle } from "./eva.js";
 
@@ -1487,6 +1488,8 @@ export default class FileEditor extends View {
     if (name === "next-change") return this.change(1, null, cx);
     if (name === "prev-change") return this.change(-1, null, cx);
     if (name === "search-project") {
+      // kumi: off, its blocks aren't in the layout: its command would reach nothing.
+      if (!modLive(shared, "search")) return void notify(offNotice(shared, "search"));
       // What is selected, on one line, is what is looked for: as in the find bar.
       const sel = d?.state && !d.preview ? d.state.selected_range() : null;
       const picked = sel && sel.end > sel.start ? d.text.slice(sel.start, sel.end) : "";

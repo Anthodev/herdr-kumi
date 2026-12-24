@@ -1,7 +1,8 @@
 import { mkdir, readdir } from "fs/promises";
 import { appHome, notify, readTextFile, shared, themes, watchFolder, writeTextFile } from "herdr";
 import { bootstrap, missingModsNotice } from "./install.js";
-import { INSTALL_DIR, LayoutWriteConflict, reconcile } from "./panel-layout.js";
+import { MOD_SWITCHES_KEY } from "./mod-switches.js";
+import { INSTALL_DIR, LayoutWriteConflict, modsLeftOut, reconcile } from "./panel-layout.js";
 import { PANEL_SETTINGS_KEY } from "./panel-settings.js";
 
 const TICK_MS = 250;
@@ -109,6 +110,8 @@ class PanelSync {
   /** @type {Map<string, WatchedFolder>} */
   #watches = new Map();
   #foreign = new Set();
+  /** The mods the layouts do without. */
+  #leftOut = "";
   /** @type {Map<string, string>} */
   #errors = new Map();
 
@@ -134,12 +137,13 @@ class PanelSync {
   /** @param {AsyncContext} cx a task's or a timer's: init's belongs to whichever copy runs */
   tick(cx) {
     this.#cx = cx;
-    const settingsRaw = shared(PANEL_SETTINGS_KEY);
-    const serialized = JSON.stringify(settingsRaw);
+    const settingsRaw = shared(PANEL_SETTINGS_KEY), modsRaw = shared(MOD_SWITCHES_KEY);
+    const serialized = JSON.stringify([settingsRaw, modsRaw]);
     const now = Date.now();
     if (serialized !== this.#settings) {
       this.#settings = serialized;
       this.#dirty = true;
+      this.#followSwitches([...modsLeftOut(modsRaw, settingsRaw)].join());
     }
     if (now >= this.#pollAt) {
       this.#pollAt = now + POLL_MS;
@@ -155,18 +159,25 @@ class PanelSync {
     const repair = this.#repair;
     this.#repair = false;
     const themeNames = themes().map(({ name }) => name);
-    cx.spawn(task => this.#run(task, { settingsRaw, themeNames, repair }));
+    cx.spawn(task => this.#run(task, { settingsRaw, modsRaw, themeNames, repair }));
   }
 
-  /** @param {AsyncContext} cx @param {{ settingsRaw: unknown, themeNames: string[], repair: boolean }} input */
-  async #run(cx, { settingsRaw, themeNames, repair }) {
+  /** An edited layout doesn't follow a switch: its notice shows again, once per change. @param {string} leftOut */
+  #followSwitches(leftOut) {
+    if (leftOut === this.#leftOut) return;
+    this.#leftOut = leftOut;
+    this.#foreign.clear();
+  }
+
+  /** @param {AsyncContext} cx @param {{ settingsRaw: unknown, modsRaw: unknown, themeNames: string[], repair: boolean }} input */
+  async #run(cx, { settingsRaw, modsRaw, themeNames, repair }) {
     const appHome = this.#home;
     const askedAt = this.#repairAskedAt;
     try {
       // A failed install must not stop the panels of an already managed layout.
       const install = await this.#attempt("install", () => bootstrap(io, { appHome, themeNames, repair }));
       const results = await this.#attempt("panel layout", () => reconcile(io, {
-        appHome, settingsRaw, themeNames, onCatalog: found => { catalog = found; },
+        appHome, settingsRaw, modsRaw, themeNames, onCatalog: found => { catalog = found; },
       }));
       if (this.#closed) return;
       if (results) this.#syncWatches(cx, watchTargets(`${appHome}/mods`, results));
@@ -174,6 +185,7 @@ class PanelSync {
       this.#schedule(Boolean(install?.retry || waiting));
       this.#notifyInstall(install, repair);
       if (results) this.#notifyForeign(results);
+      if (install) this.#notifyUnmanaged(install);
     } finally {
       this.#busy = false;
       // Not the timer of a repair asked again during this one.
@@ -245,17 +257,29 @@ class PanelSync {
 
   /** @param {import("./panel-layout.js").LayoutResult[]} results */
   #notifyForeign(results) {
-    for (const { variant, status } of results) {
-      if (status !== "foreign" || this.#foreign.has(variant)) continue;
-      this.#foreign.add(variant);
-      notify({
-        title: `Kumi: ${variant} has an unmanaged edit`,
-        body: "The installed layout was left untouched. Click to regenerate it from Kumi's base " +
-          "(the edited file goes to kumi/backups/), or run Kumi: Repair layouts from the palette.",
-        level: "warning",
-        action: { name: REPAIR_COMMAND },
-      });
+    for (const { variant, status } of results) if (status === "foreign") this.#notifyEdited(variant);
+  }
+
+  /** A layout Kumi never took over is the person's own, and quiet, until a switch can't reach it.
+   *  @param {import("./install.js").InstallReport} install */
+  #notifyUnmanaged(install) {
+    if (!this.#leftOut) return;
+    for (const { variant, status } of install.variants) {
+      if (status === "unmanaged" && variant === shared("layout")) this.#notifyEdited(variant);
     }
+  }
+
+  /** Once per layout and change of what is left out. @param {string} variant */
+  #notifyEdited(variant) {
+    if (this.#foreign.has(variant)) return;
+    this.#foreign.add(variant);
+    notify({
+      title: `Kumi: ${variant} has an unmanaged edit`,
+      body: "The installed layout was left untouched. Click to regenerate it from Kumi's base " +
+        "(the edited file goes to kumi/backups/), or run Kumi: Repair layouts from the palette.",
+      level: "warning",
+      action: { name: REPAIR_COMMAND },
+    });
   }
 
   /** @param {AsyncContext} cx @param {Map<string, Set<string> | null>} targets */

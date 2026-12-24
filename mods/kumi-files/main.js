@@ -40,6 +40,7 @@ import { FLOAT, openTab, timerOf, floatSpec, newToken, isOpen, unanswered, place
 // square shapes, the selection as `selected` with its rail, numbers in the terminal font.
 import { field, iconButton, label, meta, mix, monoFont, rail, secHead, segment, segments, sizes, tableHead, th } from "./eva.js";
 import { emptyState, keyHints } from "./panel-parts.js";
+import { modLive, offNotice } from "./mod-switches.js";
 
 // kumi: the clone's name. Colors and shared values are typed below for `tsc`.
 const NAME = "kumi-files";
@@ -154,7 +155,7 @@ export default class Files extends View {
     if (!this.root || rel === null) return;
     this.cursor = rel;
     if (tab) this.openPreview(rel, cx);
-    else this.openFloat(rel);
+    else this.openLook(rel, cx);
   }
 
   setView(view, cx) {
@@ -571,6 +572,12 @@ export default class Files extends View {
     for (const step of clickAction(r, n, tab, (rel) => this.floats(rel))) if (Object.hasOwn(steps, step)) steps[step]();
   }
 
+  // kumi: a quick look: the floating window, or the tab's editor while Preview is off.
+  openLook(rel, cx) {
+    if (modLive(shared, "preview")) this.openFloat(rel);
+    else cx.spawn(async () => this.openEditor(rel));
+  }
+
   // ── floating preview ─────────────────────────────────────────────────────────────────
   // One window for the whole app (one key): opening it again replaces it where it was. FLOAT
   // names it; the window's own copy clears FLOAT when it closes (× , Esc, Open in tab).
@@ -612,8 +619,10 @@ export default class Files extends View {
   // the keyboard (`wait` ms) only where the cursor stops: holding ↓ would open the window on
   // every row, and a PDF renders each time. The timer checks the cursor and FLOAT again when it
   // fires; opening or closing the window, or a click, cancels it.
+  // kumi: a window left open once Preview is off stays on its file.
   follow(cx, wait = 0) {
     this.stopFollow();
+    if (!modLive(shared, "preview")) return;
     const now = () => {
       const r = this.shown.find((x) => x.rel === this.cursor);
       if (isOpen(shared(FLOAT)) && r && !r.dir && !r.gone && !this.floats(r.rel)) this.openFloat(r.rel);
@@ -639,19 +648,25 @@ export default class Files extends View {
 
   // A file in kumi-preview: the pane already showing it comes to the front, else a new tab,
   // recorded (shared OPEN) so the next click on the file finds it (open-file.js's openTab).
+  // kumi: the tab's editor while Preview is off.
   openPreview(rel, cx) {
+    if (!modLive(shared, "preview")) { cx.spawn(async () => this.openEditor(rel)); return; }
     openTab({ panes, run, shared, setShared }, join(this.root, rel), this.on ?? null, timerOf(cx));
   }
 
   // kumi: a file in the shown tab's editor, as go-to-file and editor-links open it: the request
   // in shared state, then the tab's editor pane focused, or one split in beside the focused
-  // pane. Without the kumi-file-editor mod, the floating window as upstream.
+  // pane. Without the kumi-file-editor mod, or with it off, the floating window as upstream.
   async openEditor(rel) {
     const path = join(this.root, rel), on = this.on ?? null, tab = focused()?.tab;
     this.hasEditor ??= await readTextFile(`${appHome()}/mods/${EDITOR}/mod.json`).then((text) => text != null, () => false);
     const here = panes().filter((p) => p.tab === tab), editor = here.find((p) => p.mod === EDITOR);
     const beside = here.find((p) => p.focused) ?? here[0];
-    if (!this.hasEditor || (!editor && !beside)) { this.openFloat(rel); return; }
+    if (!this.hasEditor || !modLive(shared, "editor") || (!editor && !beside)) {
+      if (modLive(shared, "preview")) this.openFloat(rel);
+      else notify(offNotice(shared, "preview"));
+      return;
+    }
     setShared("file-editor.open", { tab, path, on, at: Date.now(), select: null });
     if (editor) run("pane.focus", { pane: editor.pane });
     else run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR, props: { tab } });
@@ -662,7 +677,8 @@ export default class Files extends View {
   items(m) { return menuItems(m, window()?.platform === "macos"); }
 
   menuOf(r) {
-    return { from: this.uid, root: this.root, on: this.on, rel: r.rel, abs: join(this.root, r.rel), dir: r.dir, gone: r.gone, local: !this.on };
+    return { from: this.uid, root: this.root, on: this.on, rel: r.rel, abs: join(this.root, r.rel), dir: r.dir, gone: r.gone, local: !this.on,
+      editor: modLive(shared, "editor"), preview: modLive(shared, "preview") };
   }
 
   // A right-click: the menu as a popup of this mod, at the pointer.
@@ -736,7 +752,7 @@ export default class Files extends View {
     const abs = join(this.root, req.rel);
     if (req.action === "preview") { this.cursor = req.rel; this.showInRender(req.rel, cx); return; }
     if (req.action === "edit") { this.cursor = req.rel; cx.spawn(async () => this.openEditor(req.rel)); return; }
-    if (req.action === "float") { this.cursor = req.rel; cx.spawn(async () => this.openFloat(req.rel)); return; }
+    if (req.action === "float") { this.cursor = req.rel; cx.spawn(async (cx) => this.openLook(req.rel, cx)); return; }
     if (req.action === "tab") { this.cursor = req.rel; cx.spawn(async (cx) => this.openPreview(req.rel, cx)); return; }
     cx.spawn(async (cx) => {
       try {
@@ -822,7 +838,7 @@ export default class Files extends View {
   rowKey(k, e, cur, cx) {
     if (k === "right") { if (cur.dir && !cur.open) this.toggle(cur, cx); else if (cur.dir) this.move(this.shown, 1, cx); return true; }
     if (k === "left") { this.leftKey(cur, cx); return true; }
-    if (k === "space" && !cur.dir && !cur.gone) { if (this.floats(cur.rel)) this.closeFloat(); else this.openFloat(cur.rel); return true; }
+    if (k === "space" && !cur.dir && !cur.gone) { if (this.floats(cur.rel)) this.closeFloat(); else this.openLook(cur.rel, cx); return true; }
     if (k === "enter" || k === "space") { this.activate(cur, cx); return true; }
     if (k === "menu" || (k === "f10" && e.modifiers?.shift)) { this.openKeyMenu(cur); return true; }
     return false;

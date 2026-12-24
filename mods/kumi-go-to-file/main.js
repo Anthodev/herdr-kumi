@@ -30,11 +30,12 @@
 // list keeps its height, so that the popup doesn't jump while typing.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, theme, props, closeOverlay, run, shared, setShared, nextCommand, checking } from "herdr";
+import { spaces, panes, focused, theme, props, closeOverlay, run, notify, shared, setShared, nextCommand, checking } from "herdr";
 import * as match from "./match.js";
 import * as ops from "./ops.js";
 import * as fieldKeys from "./fieldkeys.js";
 import { hints, kanji, keyCap, label, monoFont, popHead, sizes, triangle } from "./eva.js";
+import { modLive, offNotice } from "./mod-switches.js";
 
 // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
 const MOD = "kumi-go-to-file";
@@ -71,6 +72,13 @@ export default class GoToFile extends View {
     // Kept: after an `await`, props() may answer for another copy.
     const p = props() ?? {};
     this.overlay = p.overlay;
+    // kumi: switched off, or without the Editor, its key still opens it: it says so and closes, with
+    // nothing read or drawn.
+    this.off = !checking() && !modLive(shared, "gotofile");
+    if (this.off) {
+      cx.timer.after(0, () => this.refuse());
+      return;
+    }
     this.pin = typeof p.root === "string" && p.root ? { cwd: p.root, on: p.on ?? null } : null;
     this.rows = []; this.total = 0; this.at = 0; this.turn = 0;
     // `ix`: the project's list. `pool`: what is looked in, the list or the machine's last answer.
@@ -252,6 +260,11 @@ export default class GoToFile extends View {
     closeOverlay(this.overlay);
   }
 
+  refuse() {
+    notify(offNotice(shared, "gotofile"));
+    this.close();
+  }
+
   // Opens the file in the tab's editor, which takes it from shared state (and the line to go
   // to: the editor selects what a search found, here nothing, at the line's start or column).
   pick(r) {
@@ -260,6 +273,8 @@ export default class GoToFile extends View {
     const here = panes().filter((p) => p.tab === tab), editor = here.find((p) => p.mod === EDITOR);
     const beside = here.find((p) => p.pane === this.from.pane) ?? here.find((p) => p.focused) ?? here[0];
     if (!editor && !beside) return;
+    // kumi: switched off while it was open.
+    if (!editor && !modLive(shared, "gotofile")) return this.refuse();
     const q = match.parse(this.input.value()), column = Math.max(0, (q.column ?? 1) - 1);
     // Enter may come twice, as the field's `submit` and as a key.
     this.gone = true;
@@ -325,6 +340,7 @@ export default class GoToFile extends View {
   }
 
   render(cx) {
+    if (this.off) return div();
     fieldKeys.watch(MOD, cx);
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), rows = this.rows, q = match.parse(this.input.value());
     this.at = Math.max(0, Math.min(this.at, rows.length - 1));

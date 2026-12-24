@@ -118,13 +118,19 @@ the window, with quotas and machine stats on the bottom edge.
   `gitlab-reviews` publishes the colored icon for a GitLab repository.
 - **Details and controls.** Hover over quota or machine stats for details. A click
   on the status bar's red plate goes to the agent that has waited longest.
-  Open **Layout** in the sidebar or choose **Layout settings** in the
-  palette to change theme, accent, density, kanji, pane gaps, the sidebar
-  button, the sidebar icon order, space marks, sub-agents, the git line, what goes beside a name or the update mode. See [Shortcuts](README.md#usage) and
+  The sliders at the top of the sidebar open a menu: the panels shown, the updates and
+  **All settings**. That one, or **Layout settings** in the palette, opens a window with
+  three tabs: Appearance (theme, accent, Glass, density, pane gaps, kanji), Sidebar (space
+  marks, sub-agents, the git line, what goes beside a name, the sidebar button and its
+  order) and Mods. See [Shortcuts](README.md#usage) and
   [`keys.json`](keys.json) for the bindings; the layout keys live under
   `layout:herdr-kumi`.
+- **Mods on and off.** The Mods tab switches off the mods the layout can do without. Search,
+  Editor links and Go to file need the Editor; Files needs the Editor or Preview. Turning
+  off a mod others need asks first and names them; their own choices are kept. The README's
+  [Mods on and off](README.md#mods-on-and-off) says what each switch does.
 - **Updates.** `kumi-tabs` reads `kumi-release.json` from the latest GitHub release 60 s
-  after Herdr starts, then every 6 h, except in mode Off. Layout settings' Updates section
+  after Herdr starts, then every 6 h, except in mode Off. The menu's Updates section
   shows the status, **Update**, **Notes**, **Undo** and **Check now**, and the mode: Notify
   (the default, Off while Herdr's own updates are off), Auto (installs at the next start) or
   Off. A copy, or a checkout on a release tag, is updated in place; a checkout on a branch,
@@ -238,7 +244,7 @@ their `LICENSE` beside them) by `node scripts/vendor-lucide.mjs` from a pinned
 `icons/`; a panel's chosen icon is stored as `mods/kumi-side/icons/lucide/<name>.svg`, and
 a choice saved at the old `kumi/icons/lucide/<name>.svg` place is moved there automatically.
 
-The Layout panel writes settings and generates the themes that carry a choice.
+The settings window writes settings and generates the themes that carry a choice.
 Both rows list Dark, Catppuccin and Light in that order. With **Follow system**,
 Glass Light pairs with Glass Dark by default or with Glass Catppuccin if selected.
 Five theme files ship, in `themes/`. What a person makes of them is a file of its
@@ -386,8 +392,8 @@ real `apply.sh` against a temporary Herdr home.
 - An agent block must resize after paint, only when the height changes and
   outside `checking()`; otherwise the layout can redraw in a loop.
 - Theme and Glass changes use theme files and the generated Glass layout,
-  not layout-option patches for colors or window blur. On Linux, the Layout panel
-  keeps the chosen Glass opacity in shared state and generates custom variants
+  not layout-option patches for colors or window blur. On Linux, the settings
+  window keeps the chosen Glass opacity in shared state and generates custom variants
   for all three palettes without changing the shipped themes (the files are listed
   in [Built from](#built-from)). On Glass, `canvas` is fully transparent: never fill
   with it, nothing would show. The generated Glass layout also
@@ -407,7 +413,7 @@ real `apply.sh` against a temporary Herdr home.
   Kumi's floating windows, menus, dialogs and popups are 94% opaque. This
   includes Quick Terminal and the sub-agent transcript. No extra setting is
   needed.
-- The Layout panel reads `VERSION` from `mods/kumi-tabs/install/VERSION` (the copy
+- The menu reads `VERSION` from `mods/kumi-tabs/install/VERSION` (the copy
   `kumi-tabs` installs for a gallery copy); there is no `kumi-version` link any more.
   Rerun the linker — or reinstall the mod copy — after updating an existing checkout.
 - Themes are embedded: they arrive inside `kumi-tabs` (with an update too), never on their
@@ -442,6 +448,16 @@ real `apply.sh` against a temporary Herdr home.
 - `back-and-forward` knows `panel-body` only: closed, the side panel is left with its upper
   half alone, so that what it selects there shows. It doesn't bring back a panel of the
   lower half, and a panel it selects while only the lower half is open stays hidden.
+- Glass is a layout of its own: switching it runs `layout.switch`, which closes the settings
+  window and stops its tasks before the themes are applied. What is left goes to shared
+  `kumi.settingsResume` first, and `resumeSettings()` (`lib/settings-resume.js`) finishes it
+  in the new layout, from `kumi-side` or `kumi-tabs`, whichever starts first.
+- Herdr has no switch for a mod. The choices are in shared `kumi.mods` (`lib/mod-switches.js`,
+  which also holds the dependencies); Files and Sessions use their item in
+  `kumi.panelSettings`. `panel-layout.js` leaves the blocks and root fields of what is off
+  out of the generated layout. `layout.hide` would not do: the mod would go on running, and
+  stay out of sight after an Undo. A mod opened by another one is refused by its caller,
+  which asks `modLive()`. A new mod goes in `FEATURES`, or among the core ones in `tests/mod-switches.test.mjs`.
 - Panel choices live in shared `kumi.panelSettings` (shared by both variants); the tab bar
   turns them into buttons only for blocks present in the layout, and kumi-tabs regenerates
   managed installed layouts from the bases to add checked externals. With unmanaged layouts
@@ -499,7 +515,7 @@ real `apply.sh` against a temporary Herdr home.
   the other families alone. The first swatch brings the theme's own back, and the
   shipped theme files have not changed. With Kanji off, no Japanese word is left
   and the titles are larger, in the accent.
-- From Layout settings' Panels line, **Manage…** opens the Panels dialog (Escape or a click
+- From the menu's Panels section, **Manage…** opens the Panels dialog (Escape or a click
   beside it closes it); toggling and reordering there are reflected in the tab bar's
   buttons and order; a checked external mod gets its button once the generated layout
   carries its block, an unchecked shown panel closes without its per-space choice being
@@ -509,6 +525,12 @@ real `apply.sh` against a temporary Herdr home.
   Lucide's; typing filters every group by
   name and Lucide tags (“git”), Escape clears the search, then closes the grid, then the
   dialog, and a picked icon shows on its tab-bar button.
+- In Layout settings › Mods, turn the Editor off: the question names Search, Editor links
+  and Go to file, Escape cancels it and leaves the window open. Confirm: they lose their
+  buttons, the installed layouts lose Search's blocks, and Alt+Shift+O says why it doesn't
+  open. **Turn all on** brings the installed layouts back to their bases, byte for byte.
+- Switch **Translucent window** on and off, with the sidebar shown, then hidden: the theme
+  follows and the window comes back on its tab.
 - With every panel in the upper half, the side panel looks as it did with one stack, at each
   **Pane gaps** value. Shift-click a panel: it opens in the lower half and both show. At Off,
   4, 8 and 12, in the normal and the Glass layout, measure the canvas between the halves: 2,
@@ -587,7 +609,7 @@ Check each mod with `herdr-app check`, then activate the layout with
 reports `herdr-kumi` with no errors. `./link.sh` downloads nothing. Then tell the user
 that `kumi-tabs` checks GitHub for new Kumi releases (60 s after Herdr starts, then every
 6 h; Notify by default, Off while Herdr's own updates are off) and installs one only when
-they click **Update**, or at the next start in Auto; that Layout settings' Updates section
+they click **Update**, or at the next start in Auto; that the menu's Updates section
 sets the mode; and what the updater contacts and runs (the README's
 [Network and programs](README.md#network-and-programs)). An update never edits `keys.json`:
 when the update dialog lists new keys, merge them as above.

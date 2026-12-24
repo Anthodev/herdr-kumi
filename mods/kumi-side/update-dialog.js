@@ -1,4 +1,4 @@
-// kumi: the update dialog, opened by eva.js's openUpdateDialog() from the Layout panel's Updates
+// kumi: the update dialog, opened by eva.js's openUpdateDialog() from the menu's Updates
 // section (Notes, Details) and by kumi-tabs (`kumi-tabs.update-notes`, a notification's action).
 // It shows what kumi-tabs' updater left in shared `kumi.update`: the conflicts with your edits and
 // their three ways out, the commands a dev checkout runs by hand, the new keys for keys.json and

@@ -8,12 +8,15 @@ import { appHome, checking, layout, nextCommand, openOverlay, props, readTextFil
 import * as alias from "./alias.js";
 import { SidebarMenu, icon, iconPath } from "./menus.js";
 import { LayoutPanel } from "./layout-panel.js";
+import { SettingsWindow } from "./settings-window.js";
+import { resumeSettings } from "./settings-resume.js";
+import { readPanelMods } from "./panel-catalog.js";
 import { PanelsPanel } from "./panels-panel.js";
 import { UpdateDialog } from "./update-dialog.js";
 // kumi: the Edit space dialog, opened as an overlay by the space menu (menus.js).
 import { SpaceEditPanel } from "./space-edit.js";
 import { UPDATE_STATUS_KEY, readUpdate } from "./update-state.js";
-import { brandMark, iconButton, label, meta, monoFont, openLayoutPanel, sizes } from "./eva.js";
+import { brandMark, iconButton, label, meta, monoFont, openLayoutPanel, openSettingsWindow, sizes } from "./eva.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, orderedTopButtons, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 // kumi: this mod's own icons (square), else Herdr's workspace-chrome ones.
@@ -26,7 +29,9 @@ export default class SheetSide extends View {
   init(_props, cx) {
     const options = props();
     if (options?.menu === "layout") { this.panel = new LayoutPanel(cx); return; }
-    // kumi: the Panels dialog, opened as an overlay from the Layout panel's Panels line.
+    // kumi: the settings window, opened by eva.js's openSettingsWindow().
+    if (options?.settings) { this.settings = new SettingsWindow(options, cx); return; }
+    // kumi: the Panels dialog, opened as an overlay from the menu's Panels line.
     if (options?.panels) { this.panels = new PanelsPanel(cx); return; }
     // kumi: the update dialog, opened as an overlay by eva.js's openUpdateDialog().
     if (options?.update) { this.updateDialog = new UpdateDialog(); return; }
@@ -36,6 +41,10 @@ export default class SheetSide extends View {
     // kumi: `top` or `foot`; any other part draws nothing.
     this.part = options?.part ?? "top";
     if (this.part !== "top" || checking()) return;
+    // kumi: what the settings window left to do when Glass switched the layout.
+    resumeSettings(cx);
+    // For the menu's first opening; it reads the folder again itself.
+    cx.spawn(async () => { await readPanelMods().catch(() => {}); });
     cx.spawn(async cx => {
       // kumi: no version without kumi-tabs' install copy.
       const text = await readTextFile(`${appHome()}/mods/kumi-tabs/install/VERSION`).catch(() => null);
@@ -43,7 +52,7 @@ export default class SheetSide extends View {
       if (this.version) cx.notify();
     });
     cx.spawn(async () => {
-      for (;;) if (await nextCommand() === "layout") openLayoutPanel();
+      for (;;) if (await nextCommand() === "layout") openSettingsWindow();
     });
   }
 
@@ -70,7 +79,7 @@ export default class SheetSide extends View {
     if (narrow) tip = "Expand sidebar";
     const small = narrow ? 20 : undefined;
     const toggle = this.button(t, "sheet-sidebar-toggle", "fold", tip, toggleSidebar, small);
-    const config = this.button(t, "kumi-layout", "sliders", "Layout settings", openLayoutPanel, small);
+    const config = this.button(t, "kumi-layout", "sliders", "Panels, updates and settings", openLayoutPanel, small);
     const hasLights = mac && !window()?.fullscreen;
     if (narrow) {
       // The bottom expand button stays clear of the native title bar at any zoom.
@@ -114,6 +123,7 @@ export default class SheetSide extends View {
   render() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     if (this.panel) return this.panel.render(t);
+    if (this.settings) return this.settings.render(t);
     if (this.panels) return this.panels.render(t);
     if (this.updateDialog) return this.updateDialog.render(t);
     if (this.spaceEdit) return this.spaceEdit.render(t);

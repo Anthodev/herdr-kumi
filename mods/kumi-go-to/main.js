@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { Input, InputState, ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, hc, layoutOptions, nextCommand, panes, props, run, shared, spaces, terminals, theme, window } from "herdr";
+import { agents, checking, closeOverlay, hc, layoutOptions, nextCommand, notify, panes, props, run, shared, spaces, terminals, theme, window } from "herdr";
 import * as fieldKeys from "./fieldkeys.js";
 import * as alias from "./alias.js";
 import { rows, selectedIndex } from "./rows.js";
@@ -9,6 +9,7 @@ import { EMOJI, markOf, SPACE_MARKS_KEY } from "./space-mark.js";
 import { agentVariant, duration, glyph, heading, hints, kanji, keyCap, label, meta, monoFont, plate, popHead, sizes, spaceBadge, triangle } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
 import { stateAge } from "./state-history.js";
+import { modLive, offNotice } from "./mod-switches.js";
 
 // kumi: Kumi's clone of Herdr Power Tools' `go-to` (4201bca). Its name gives its commands
 // (`kumi-go-to.up`, `kumi-go-to.down`) and its keys.json section, `mod:kumi-go-to > Input`; the
@@ -46,6 +47,12 @@ export default class GoTo extends View {
   init(_props, cx) {
     const p = props() ?? {};
     this.overlay = p.overlay;
+    // kumi: switched off, its key still opens it: it says so and closes, with nothing read or drawn.
+    this.off = !checking() && !modLive(shared, "goto");
+    if (this.off) {
+      cx.timer.after(0, () => { notify(offNotice(shared, "goto")); closeOverlay(this.overlay); });
+      return;
+    }
     this.list = [];
     this.expanded = false;
     this.preview = new Preview();
@@ -171,6 +178,7 @@ export default class GoTo extends View {
   }
 
   render(cx) {
+    if (this.off) return div();
     fieldKeys.watch(MOD, cx);
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), now = Date.now(), hidden = Boolean(shared("names.hidden"));
     const list = this.list = rows({

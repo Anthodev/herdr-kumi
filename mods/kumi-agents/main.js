@@ -9,10 +9,11 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 import { agentVariant, code, duration, hazard, heading, historyAxis, historyStrip, iconButton, kanji, label, meta, mix, monoFont, plate, popHead, rail, sizes, stateColor, veil, withSidebarBackdrop } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
 import { HISTORY_KEY, everyMinute, hourOf, stateAge } from "./state-history.js";
-import { openSubagent } from "./subagent-open.js";
+import { openSubagent, subagentHint } from "./subagent-open.js";
 import { RANK, kidStatus, effectiveStatus, rankStatus } from "./agent-state.js";
 // names: what is drawn is made up while shared `names.hidden` is on; the rest keeps the real names.
 import { namesFor } from "./hidden-names.js";
+import { ManualHeight } from "./manual-height.js";
 
 // names: set at each draw.
 let names = namesFor(false);
@@ -107,6 +108,7 @@ function title(tab, l) {
 }
 const zoomOf = () => Number(settings()?.zoom) || 1;
 const manualKey = () => `kumi.agentsManual.${shared("layout")}`;
+const heightKey = () => `kumi.agentsHeight.${shared("layout")}`;
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
@@ -133,6 +135,8 @@ const machineOf = (a) => (a.address.includes("/") ? a.address.split("/")[0] : nu
 const isGlass = (t) => t.canvas?.length === 9 && t.canvas.endsWith("00");
 
 export default class Agents extends View {
+  manualHeight = new ManualHeight();
+
   /** @param {any} _props @param {any} cx */
   init(_props, cx) {
     if (props()?.sortMenu) return;
@@ -202,6 +206,17 @@ export default class Agents extends View {
     return !dragged;
   }
 
+  /** @param {string} id @param {string} key @param {number} now @param {any} cx */
+  holdHeight(id, key, now, cx) {
+    const step = this.manualHeight.look(key, { manual: Boolean(shared(key)), now, kept: shared(heightKey()) });
+    if (!step) return;
+    if ("keep" in step) setShared(heightKey(), step.keep);
+    else cx.spawn(async (/** @type {any} */ cx) => {
+      await cx.sleep(0);
+      if (manualKey() === key && shared(key)) run("layout.resize", { id, px: step.restore });
+    });
+  }
+
   /** @param {number} want @param {any} cx */
   fit(want, cx) {
     if (checking()) return;
@@ -209,7 +224,10 @@ export default class Agents extends View {
     const key = manualKey();
     const now = find(layout(), id)?.size?.px;
     this.pendingFit = null;
-    if (now === undefined || !this.canFit(key, now)) return;
+    if (now === undefined) return;
+    const fits = this.canFit(key, now);
+    this.holdHeight(id, key, now, cx);
+    if (!fits) return;
 
     const spaces = Number(shared("kumi.spacesHeight"));
     const zoom = zoomOf();
@@ -302,7 +320,7 @@ export default class Agents extends View {
     });
     return h_flex().id(`sub-${k.address}`).relative().h(s.sub).flex_none().pl(start).pr(s.pad - 2).items_center()
       .text_size(s.text - 1).cursor_pointer()
-      .tooltip(k.proc ? `${drawn} · click to view conversation` : drawn)
+      .tooltip(k.proc ? `${drawn} · ${subagentHint()}` : drawn)
       .when(on, (el) => el.bg(t.selected).child(rail(t.accent)))
       .when(!on, (el) => el.hover((h) => h.bg(t.hover)))
       .on_click(() => {

@@ -32,7 +32,7 @@ const pathStub = `
 `;
 const gpuiKit = moduleUrl(`
   export class View {}
-  export const Background = { linear_gradient: (...args) => args, pattern_slash: (...args) => args };
+  export const Background = { stop: (...args) => args, linear_gradient: (...args) => args, pattern_slash: (...args) => args };
   export const PathBuilder = { fill: () => path };
   export const div = () => makeNode("div");
   globalThis.window = { paint_path: div };
@@ -50,7 +50,7 @@ const gpuiBase = moduleUrl(`
   export class Scrollbar {}
   export class TextView {}
   export class VirtualListScrollHandle {}
-  export const ScrollHandle = { new: () => ({}) };
+  export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };
   export const h_flex = () => makeNode("h_flex");
   export const v_flex = () => makeNode("v_flex");
   export const v_virtual_list = () => makeNode("v_virtual_list");
@@ -151,19 +151,6 @@ test("the option is declared in the root layout, default and reverse", () => {
   assert.deepEqual(declared.choices.map((c) => c.label), ["Default", "Reverse"]);
 });
 
-test("the Layout panel offers the option, and its popup height counts its row", () => {
-  const panel = readFileSync(new URL("../mods/kumi-side/layout-panel.js", import.meta.url), "utf8");
-  assert.match(panel, /key: "sidebar_icon_order", label: "Sidebar icon order"/);
-  const optionsBlock = panel.match(/const OPTIONS = \[([\s\S]*?)\n\];/)[1];
-  const rows = optionsBlock.match(/\{ key:/g).length;
-  // openLayoutPanel() in lib/eva.js hand-sums the popup height, one term per
-  // section; the options term must carry one line per row above.
-  const eva = readFileSync(new URL("../lib/eva.js", import.meta.url), "utf8");
-  const term = eva.match(/const options = section\((\d+)\);/);
-  assert.ok(term, "options height term found in lib/eva.js");
-  assert.equal(Number(term[1]), rows, "one line per OPTIONS row");
-});
-
 test("Glass Light adds list backing only with gaps; the brand bar and the footer are one chrome plate, no line", async () => {
   const { default: Spaces } = await import("../mods/kumi-spaces/main.js");
   const { default: Agents } = await import("../mods/kumi-agents/main.js");
@@ -219,7 +206,7 @@ test("Glass Light adds list backing only with gaps; the brand bar and the footer
   }
 });
 
-const { LayoutPanel } = await import("../mods/kumi-side/layout-panel.js");
+const { SettingsWindow } = await import("../mods/kumi-side/settings-window.js");
 const { MOCHA } = await import("../mods/kumi-side/theme-variants.js");
 const mocha = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/themes/catppuccin-mocha.json", import.meta.url)));
 const nodes = node => [node, ...(node.kids ?? []).flatMap(nodes)];
@@ -339,7 +326,7 @@ test("both sidebar layouts allow dragging while keeping the Agents header access
 });
 const GLASS_CAT = "kumi-glass-catppuccin";
 
-async function layoutPanel({ platform = "linux", appearance = "light", opacity = null } = {}) {
+async function settingsWindow({ platform = "linux", appearance = "light", opacity = null } = {}) {
   const values = { layout: "herdr-kumi", "kumi.glassOpacity": opacity };
   const layouts = {
     "herdr-kumi": { dark: "kumi-dark", light: "kumi-light" },
@@ -355,7 +342,7 @@ async function layoutPanel({ platform = "linux", appearance = "light", opacity =
   const palette = name => JSON.parse(files[`/app/themes/${name}.json`] ?? files[`/app/mods/kumi-tabs/install/themes/${name}.json`]);
   Object.assign(io, {
     options: {}, appHome: () => "/app", window: () => ({ platform }), updates: () => ({ app: {} }),
-    layout: () => ({}), layouts: () => Object.keys(layouts),
+    layout: () => ({ options: { density: {}, kanji: {}, pane_gaps: {} } }), layouts: () => Object.keys(layouts),
     shared: key => values[key], setShared: (key, value) => { values[key] = value; },
     readTextFile: async path => files[path] ?? null,
     writeTextFile: async (path, text, old) => {
@@ -374,10 +361,14 @@ async function layoutPanel({ platform = "linux", appearance = "light", opacity =
       if (command === "app.theme") layouts[values.layout][name.includes("light") ? "light" : "dark"] = name;
     },
   });
-  let task;
-  const cx = { spawn: fn => { task = fn(cx); }, notify() {}, sleep: async () => {} };
-  const panel = new LayoutPanel(cx);
-  await task;
+  const tasks = [];
+  const cx = {
+    spawn: fn => { tasks.push(fn(cx)); }, timer: { after: (_ms, fn) => { tasks.push(fn(cx)); } }, notify() {}, sleep: async () => {},
+    focus_handle: () => ({ focus() {} }),
+  };
+  const settled = async () => { while (tasks.length) await tasks.shift(); };
+  const panel = new SettingsWindow({ settings: "appearance" }, cx);
+  await settled();
   const render = () => nodes(panel.render(t));
   const get = id => render().find(node => node.props?.id === id);
   const click = async id => {
@@ -385,14 +376,14 @@ async function layoutPanel({ platform = "linux", appearance = "light", opacity =
     const node = get(id);
     assert.ok(node, id);
     node.props.on_click({}, cx);
-    await task;
+    await settled();
     return [...commands];
   };
   return { render, get, click, palette, values, files, layouts, palettes };
 }
 
 test("a click on an edited theme keeps a copy of it; when it can't, the theme stays and the click says why", async () => {
-  const { click, palette, files } = await layoutPanel();
+  const { click, palette, files } = await settingsWindow();
   await click("accent-teal");
   const mine = files["/app/themes/kumi-light-accent.json"] = '{"mine": true}', written = io.writeTextFile, told = [];
   io.notify = notice => told.push(notice);
@@ -411,67 +402,72 @@ test("a click on an edited theme keeps a copy of it; when it can't, the theme st
 
 const accentsOf = tree => tree.map(n => n.props?.id ?? "").filter(id => id.startsWith("accent-"));
 
-test("both palette rows have three equal cards and preview each family's accent before generation", async () => {
-  const { render, get, values, files, palettes } = await layoutPanel();
-  const rows = render().filter(n => n.kids?.some(k => k.props?.id?.startsWith("theme-")));
-  const ids = ["dark", "catppuccin", "light"];
-  assert.deepEqual(rows.map(row => row.kids.map(k => k.props.id)), [
-    ids.map(id => "theme-kumi-" + id), ids.map(id => "theme-kumi-glass-" + id),
-  ]);
-  assert.ok(rows.every(row => row.kids.every(card => card.calls.includes("flex_1") && card.props.min_w === 0)));
+/** Whether a card, or an accent, is the chosen one. */
+const chosen = node => (node.props.id.startsWith("accent-") ? node.props.border_color === t.foreground : nodes(node).some(n => n.props?.border === 2));
+const chosenCards = tree => tree.filter(n => n.props?.id?.startsWith("theme-") && chosen(n)).map(n => n.props.id);
+
+test("three equal cards show the shown layout's variant, and preview each family's accent before generation", async () => {
+  const { render, get, click, values, files, palettes } = await settingsWindow();
+  const cards = () => render().filter(n => n.kids?.some(k => k.props?.id?.startsWith("theme-")));
+  assert.deepEqual(cards().map(row => row.kids.map(k => k.props.id)), [["theme-dark", "theme-catppuccin", "theme-light"]]);
+  assert.ok(cards()[0].kids.every(card => card.calls.includes("flex_1") && card.props.min_w === 0));
   const backgrounds = id => nodes(get("theme-" + id)).map(n => n.props?.bg);
-  assert.ok(backgrounds(GLASS_CAT).includes("#1e1e2ed1"));
-  assert.ok(backgrounds(GLASS_CAT).includes("#181825c7"));
-  assert.ok(backgrounds(GLASS_CAT).includes(mocha.colors.accent));
-  assert.ok(render().some(n => n.props?.tooltip === "Blur depends on your compositor"));
   for (const name of ["kumi-catppuccin", GLASS_CAT]) {
     files[`/app/themes/${name}.json`] = JSON.stringify({ colors: { accent: "#000000" } });
     palettes.push(name);
   }
   values["kumi.accent"] = "peach";
   values["kumi.accent.dark"] = "teal";
-  for (const name of ["kumi-catppuccin", GLASS_CAT]) {
-    assert.ok(backgrounds(name).includes("#fab387"));
-    assert.ok(!backgrounds(name).includes("#000000"));
-  }
-  for (const name of ["kumi-dark", "kumi-glass-dark"]) assert.ok(backgrounds(name).includes("#94e2d5"), name);
-  assert.ok(!backgrounds("kumi-light").includes("#94e2d5"));
+  const accents = () => {
+    assert.ok(backgrounds("catppuccin").includes("#fab387"));
+    assert.ok(!backgrounds("catppuccin").includes("#000000"));
+    assert.ok(backgrounds("dark").includes("#94e2d5"));
+    assert.ok(!backgrounds("light").includes("#94e2d5"));
+  };
+  accents();
+  assert.ok(!backgrounds("catppuccin").includes("#1e1e2ed1"));
+  await click("layout-glass");
+  accents();
+  assert.ok(backgrounds("catppuccin").includes("#1e1e2ed1"));
+  assert.ok(backgrounds("catppuccin").includes("#181825c7"));
 });
 
 test("one accent row, for the shown theme's family: Dark and Light also offer their own accent, first", async () => {
-  const { click, render, get } = await layoutPanel();
+  const { click, render, get } = await settingsWindow();
   const mochaNames = Object.keys(MOCHA).map(name => "accent-" + name);
-  for (const [card, own] of [["kumi-light", true], ["kumi-dark", true], ["kumi-catppuccin", false],
-    ["kumi-glass-dark", true], [GLASS_CAT, false], ["kumi-glass-light", true]]) {
-    await click("theme-" + card);
-    const tree = render();
-    assert.equal(tree.filter(n => n === "ACCENT").length, 1, card);
-    assert.deepEqual(accentsOf(tree), own ? ["accent-theme", ...mochaNames] : mochaNames, card);
-    // It never moves: under both rows of cards, whichever is picked.
-    const order = tree.map(n => n.props?.id ?? "");
-    assert.ok(order.indexOf("accent-lavender") > order.indexOf("theme-kumi-glass-light"), card);
-    assert.equal(get(own ? "accent-theme" : "accent-lavender").props.border_color, t.foreground, `${card}: nobody's look changes`);
+  for (const glass of [false, true]) {
+    if (glass) await click("layout-glass");
+    for (const [card, own, said] of [["light", true, "Light's own"], ["dark", true, "Dark's own"], ["catppuccin", false, "Lavender"]]) {
+      await click("theme-" + card);
+      const tree = render();
+      assert.equal(tree.filter(n => n === "ACCENT").length, 1, card);
+      assert.ok(tree.includes(said), said);
+      assert.deepEqual(accentsOf(tree), own ? ["accent-theme", ...mochaNames] : mochaNames, card);
+      assert.ok(chosen(get(own ? "accent-theme" : "accent-lavender")), `${card}: nobody's look changes`);
+    }
   }
 });
 
 test("the accent row says what is on screen, even when Herdr's theme menu picked the plain theme", async () => {
-  const { click, get, layouts } = await layoutPanel();
+  const { click, get, layouts } = await settingsWindow();
   await click("accent-teal");
-  assert.equal(get("accent-teal").props.border_color, t.foreground);
+  assert.ok(chosen(get("accent-teal")));
   layouts["herdr-kumi"].light = "kumi-light";
-  assert.equal(get("accent-theme").props.border_color, t.foreground);
-  assert.notEqual(get("accent-teal").props.border_color, t.foreground);
-  assert.deepEqual(await click("theme-kumi-light"), ["kumi-light-accent"], "its card brings the remembered one back");
+  assert.ok(chosen(get("accent-theme")));
+  assert.ok(!chosen(get("accent-teal")));
+  assert.deepEqual(await click("theme-light"), ["kumi-light-accent"], "its card brings the remembered one back");
 });
 
-test("a theme that isn't Kumi's has no accent row", async () => {
-  const { render, layouts } = await layoutPanel();
+test("a theme that isn't Kumi's has no accent row; Glass keeps its brightness", async () => {
+  const { render, click, layouts } = await settingsWindow();
   layouts["herdr-kumi"].light = "noctalia-light";
   assert.deepEqual(accentsOf(render()), []);
+  assert.deepEqual(chosenCards(render()), []);
+  assert.deepEqual(await click("layout-glass"), ["herdr-kumi-glass", "kumi-glass-dark", "kumi-glass-light"]);
 });
 
 test("Dark and Light remember an accent each, shared by their Glass twin, under names of their own", async () => {
-  const { click, palette, values, files, get } = await layoutPanel();
+  const { click, palette, values, files, render } = await settingsWindow();
   const shipped = Object.fromEntries(Object.entries(files).filter(([path]) => path.includes("/install/")));
   assert.deepEqual(await click("accent-teal"), ["kumi-light-accent"]);
   assert.deepEqual([values["kumi.accent.light"], values["kumi.accent.dark"], values["kumi.accent"]], ["teal", undefined, undefined]);
@@ -479,12 +475,12 @@ test("Dark and Light remember an accent each, shared by their Glass twin, under 
   const worn = palette("kumi-light-accent").colors;
   assert.deepEqual({ ...worn, accent: 0, accent_foreground: 0 }, { ...light.colors, accent: 0, accent_foreground: 0 }, "states included");
   assert.notEqual(worn.accent, light.colors.accent);
-  assert.equal(get("theme-kumi-light").props.border_color, t.accent, "its card stays the chosen one");
-  assert.deepEqual(await click("theme-kumi-glass-light"), ["herdr-kumi-glass", "kumi-glass-dark", "kumi-glass-light-accent"]);
-  assert.deepEqual(await click("theme-kumi-glass-dark"), ["kumi-glass-dark", "kumi-glass-light-accent"]);
+  assert.deepEqual(chosenCards(render()), ["theme-light"], "its card stays the chosen one");
+  assert.deepEqual(await click("layout-glass"), ["herdr-kumi-glass", "kumi-glass-dark", "kumi-glass-light-accent"]);
+  assert.deepEqual(await click("theme-dark"), ["kumi-glass-dark", "kumi-glass-light-accent"]);
   assert.deepEqual(await click("accent-mauve"), ["kumi-glass-dark-accent", "kumi-glass-light-accent"]);
   assert.equal(palette("kumi-glass-dark-accent").colors.accent, MOCHA.mauve);
-  assert.deepEqual(await click("theme-kumi-dark"), ["herdr-kumi", "kumi-dark-accent"]);
+  assert.deepEqual(await click("layout-glass"), ["herdr-kumi", "kumi-dark-accent"]);
   assert.equal(palette("kumi-dark-accent").colors.accent, MOCHA.mauve);
   // Back to the theme's own: the shipped theme itself, never written through.
   assert.deepEqual(await click("accent-theme"), ["kumi-dark"]);
@@ -495,25 +491,28 @@ test("Dark and Light remember an accent each, shared by their Glass twin, under 
   }
 });
 
-test("an accent, a Glass opacity and Follow system combine", async () => {
-  const { click, get, palette, values } = await layoutPanel({ opacity: 57 });
+test("an accent, a Glass opacity and Follow system combine: day and night are both marked", async () => {
+  const { click, get, render, palette, values } = await settingsWindow({ appearance: "dark", opacity: 57 });
   values["kumi.accent.dark"] = "red";
-  assert.deepEqual(await click("theme-kumi-glass-dark"), ["herdr-kumi-glass", "kumi-glass-dark-accent-57", "kumi-glass-light-57"]);
+  assert.deepEqual(await click("layout-glass"), ["herdr-kumi-glass", "kumi-glass-dark-accent-57", "kumi-glass-light-57"]);
   assert.equal(io.settings().theme, "kumi-glass-dark-accent-57");
   assert.ok(get("glass-opacity-custom"));
   assert.ok(palette("kumi-glass-dark-accent-57").colors.chrome.endsWith("91"));
   assert.equal(palette("kumi-glass-dark-accent-57").colors.accent, MOCHA.red);
   await click("layout-follow");
-  assert.ok(nodes(get("theme-kumi-glass-dark")).includes("NIGHT"));
-  assert.ok(nodes(get("theme-kumi-glass-light")).includes("DAY"));
+  assert.ok(nodes(get("theme-dark")).includes("Night"));
+  assert.ok(nodes(get("theme-light")).includes("Day"));
+  assert.deepEqual(chosenCards(render()), ["theme-dark", "theme-light"]);
   assert.deepEqual(await click("glass-opacity-default"), ["kumi-glass-dark-accent", "kumi-glass-light"]);
   assert.deepEqual(await click("accent-theme"), ["kumi-glass-dark", "kumi-glass-light"]);
 });
 
-test("Catppuccin clicks share one accent but apply it only to the selected layout", async () => {
-  const { click, get, palette, values } = await layoutPanel();
-  assert.deepEqual(await click("theme-" + GLASS_CAT), ["herdr-kumi-glass", GLASS_CAT, "kumi-glass-light"]);
-  assert.equal(get("theme-" + GLASS_CAT).props.border_color, t.accent);
+test("Catppuccin clicks share one accent but apply it only to the shown layout", async () => {
+  const { click, get, render, palette, values } = await settingsWindow();
+  assert.deepEqual(await click("theme-catppuccin"), ["kumi-catppuccin"]);
+  assert.equal(get("glass-opacity-custom"), undefined);
+  assert.deepEqual(await click("layout-glass"), ["herdr-kumi-glass", GLASS_CAT, "kumi-glass-light"]);
+  assert.deepEqual(chosenCards(render()), ["theme-catppuccin"]);
   assert.ok(get("glass-opacity-custom"));
   assert.equal(palette(GLASS_CAT).colors.accent, "#b4befe");
   assert.deepEqual(palette(GLASS_CAT).ansi, mocha.ansi);
@@ -521,43 +520,40 @@ test("Catppuccin clicks share one accent but apply it only to the selected layou
   assert.deepEqual(await click("accent-green"), [GLASS_CAT, "kumi-glass-light"]);
   assert.equal(values["kumi.accent"], "green");
   assert.equal(palette(GLASS_CAT).colors.accent, "#a6e3a1");
-  assert.deepEqual(await click("theme-kumi-catppuccin"), ["herdr-kumi", "kumi-catppuccin"]);
+  assert.deepEqual(await click("layout-glass"), ["herdr-kumi", "kumi-catppuccin"]);
   assert.equal(palette("kumi-catppuccin").colors.accent, "#a6e3a1");
-  assert.equal(get("glass-opacity-custom"), undefined);
   assert.deepEqual(await click("accent-rosewater"), ["kumi-catppuccin"]);
   assert.deepEqual(palette("kumi-catppuccin"), { ...mocha, colors: { ...mocha.colors, accent: "#f5e0dc" } });
-  await click("theme-" + GLASS_CAT);
+  await click("layout-glass");
   assert.equal(palette(GLASS_CAT).colors.accent, "#f5e0dc");
 });
 
 test("Light, opacity and Follow system preserve exactly one Glass night, even with a suffix", async () => {
-  const { click, render, get, palette, values } = await layoutPanel({ opacity: 57 });
-  for (const night of [GLASS_CAT, "kumi-glass-dark"]) {
+  const { click, render, get, palette, values } = await settingsWindow({ opacity: 57 });
+  await click("layout-glass");
+  for (const [card, night] of [["catppuccin", GLASS_CAT], ["dark", "kumi-glass-dark"]]) {
     const pair = suffix => [night + suffix, "kumi-glass-light" + suffix];
     values["kumi.glassOpacity"] = 57;
-    const switching = values.layout !== "herdr-kumi-glass";
-    const expected = switching ? ["herdr-kumi-glass", ...pair("-57")] : pair("-57");
-    assert.deepEqual(await click("theme-" + night), expected);
+    assert.deepEqual(await click("theme-" + card), pair("-57"));
     assert.equal(io.settings().theme, night + "-57");
     if (night === GLASS_CAT) {
       assert.deepEqual(await click("accent-red"), pair("-57"));
       assert.equal(palette(night + "-57").colors.accent, "#f38ba8");
     }
-    assert.deepEqual(await click("theme-kumi-glass-light"), pair("-57"));
+    assert.deepEqual(await click("theme-light"), pair("-57"));
     assert.equal(io.settings().theme, "kumi-glass-light-57");
-    assert.equal(get("accent-theme").props.border_color, t.foreground, "Light keeps its own accent");
+    assert.ok(chosen(get("accent-theme")), "Light keeps its own accent");
     values["kumi.glassOpacity"] = null;
-    assert.equal(get("theme-kumi-glass-light").props.border_color, t.accent);
+    assert.deepEqual(chosenCards(render()), ["theme-light"]);
     render().find(n => n.kind === "input").arg.set_value("0");
     assert.deepEqual(await click("glass-opacity-custom"), pair("-0"));
     assert.equal(values["kumi.glassOpacity"], 0);
     for (const name of pair("-0")) assert.ok(palette(name).colors.chrome.endsWith("00"));
     await click("layout-follow");
     assert.equal(io.settings().theme, night + "-0");
-    assert.ok(nodes(get("theme-" + night)).includes("NIGHT"));
-    assert.ok(nodes(get("theme-kumi-glass-light")).includes("DAY"));
     const cards = render().filter(n => n.props?.id?.startsWith("theme-"));
-    assert.deepEqual(cards.filter(card => nodes(card).includes("NIGHT")).map(card => card.props.id), ["theme-" + night]);
+    assert.deepEqual(cards.filter(node => nodes(node).includes("Night")).map(node => node.props.id), ["theme-" + card]);
+    assert.ok(nodes(get("theme-light")).includes("Day"));
     assert.deepEqual(await click("glass-opacity-default"), pair(""));
     await click("layout-follow");
   }
@@ -565,14 +561,13 @@ test("Light, opacity and Follow system preserve exactly one Glass night, even wi
 
 test("macOS and Windows generate Glass Catppuccin at default opacity and respect Follow system", async () => {
   for (const platform of ["macos", "windows"]) {
-    const { click, get, palette, files, render } = await layoutPanel({ platform, appearance: null, opacity: 0 });
-    assert.deepEqual(await click("theme-" + GLASS_CAT), ["herdr-kumi-glass", GLASS_CAT, "kumi-glass-light"]);
+    const { click, get, palette, files } = await settingsWindow({ platform, appearance: null, opacity: 0 });
+    await click("theme-catppuccin");
+    assert.deepEqual(await click("layout-glass"), ["herdr-kumi-glass", GLASS_CAT, "kumi-glass-light"]);
     assert.equal(palette(GLASS_CAT).colors.background, "#1e1e2ed1");
     assert.equal(get("glass-opacity-custom"), undefined);
     assert.ok(get("accent-lavender"));
-    assert.ok(nodes(get("theme-" + GLASS_CAT)).includes("NIGHT"));
-    const note = platform === "macos" ? "Desktop shows through, blurred" : "Blur depends on your compositor";
-    assert.ok(render().some(n => n.props?.tooltip === note));
+    assert.ok(nodes(get("theme-catppuccin")).includes("Night"));
     assert.deepEqual(await click("accent-sky"), [GLASS_CAT, "kumi-glass-light"]);
     assert.equal(palette(GLASS_CAT).colors.accent, "#89dceb");
     assert.equal(JSON.parse(files["/app/settings.json"]).appearance, null);
@@ -580,7 +575,7 @@ test("macOS and Windows generate Glass Catppuccin at default opacity and respect
 });
 
 test("a density change moves the widths still at their default, and leaves a person's own", async () => {
-  const { click } = await layoutPanel();
+  const { click } = await settingsWindow();
   const run = io.run, resized = [];
   io.run = (command, args) => (command === "layout.resize" ? resized.push([args.id, args.px]) : run(command, args));
   const tree = (side, panel) => ({ id: "root", options: { density: {} }, children: [
@@ -606,7 +601,7 @@ test("a density change moves the widths still at their default, and leaves a per
   io.options = { density: "compact" };
   io.layout = () => tree(268, 368);
   resized.length = 0;
-  await click(`theme-kumi-glass-dark`);
+  await click("layout-glass");
   assert.deepEqual(resized, [["sidebar", 236], ["panel", 300]], "the layout switched to follows the density");
   io.run = run;
 });

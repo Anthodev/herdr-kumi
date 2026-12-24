@@ -23,7 +23,7 @@ import { SPACE_MARKS_KEY, markOf } from "./space-mark.js";
 import { agentPid, lookProcKids, processLook, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
-import { openSubagent } from "./subagent-open.js";
+import { openSubagent, subagentHint } from "./subagent-open.js";
 import { agentVariant, button, code, floatingBackground, iconButton, label, meta, mix, monoFont, paint, plate, secHead, sizes, spaceBadge, spaceMark, stateNode, tabGap, unzoom, veil, wash, wire, wireHead, wireSub, withSidebarBackdrop } from "./eva.js";
 import { CABLE } from "./cable.js";
 // kumi: the cable, from the front pane's row to that pane.
@@ -128,7 +128,7 @@ function sessionKids(sessionMemo, memo) {
 /** @param {any} k @param {any} name @param {any} pane */
 function subTip(k, name, pane) {
   if (pane) return name;
-  return `${name} · ${k.proc ? "sub-agent: click to view conversation" : "sub-agent without a pane: click to peek"}`;
+  return `${name} · ${k.proc ? `sub-agent: ${subagentHint()}` : "sub-agent without a pane: click to peek"}`;
 }
 // kumi: the line under an agent's name: the branch it works on, then its workspace or worktree when
 // that isn't the main one (agent-where.js). `end`: its sub-agents' fold.

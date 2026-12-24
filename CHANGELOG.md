@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(settings): add a settings window with per-mod switches
+
 ## [3.1.1] - 2026-12-24
 
 ### Added

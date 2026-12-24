@@ -8,14 +8,16 @@
 /** @type {Readonly<Record<string, number>>} */
 export const ROUNDUP = Object.freeze({ row: 26, item: 28, indent: 14, pad: 12, foot: 4 });
 
-// The context menu's entries for one path, in groups. `local`: on this computer.
+// The context menu's entries for one path, in groups. `local`: on this computer. kumi: `editor`,
+// `preview`: whether these mods are on (absent: yes); an entry goes with the mod it opens.
 export function menuItems(m, mac) {
+  const file = !m.dir && !m.gone, editor = file && m.editor !== false, preview = file && m.preview !== false;
   return [
-    [!m.dir && !m.gone && ["edit", "Open in editor"],
-      !m.dir && !m.gone && ["float", "Quick look"],
-      !m.dir && !m.gone && ["tab", "Open in tab"],
-      !m.dir && !m.gone && ["preview", "Preview in panel"],
-      m.local && !m.dir && !m.gone && ["open", "Open with default app"],
+    [editor && ["edit", "Open in editor"],
+      preview && ["float", "Quick look"],
+      preview && ["tab", "Open in tab"],
+      file && ["preview", "Preview in panel"],
+      m.local && file && ["open", "Open with default app"],
       m.local && !m.gone && ["reveal", mac ? "Reveal in Finder" : "Show in folder"]],
     [["copy-rel", "Copy relative path"], ["copy-abs", "Copy absolute path"]],
     [["send", "Send @path to agent"]],

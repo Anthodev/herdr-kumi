@@ -10,7 +10,7 @@ const modules = {
   "gpui-base": stub("export const h_flex = () => ({});"),
   herdr: stub(`
     export const host = { document: null, reads: 0, platform: "linux" };
-    export const settings = () => ({}), layoutOptions = () => ({}), openOverlay = null;
+    export const settings = () => ({}), layoutOptions = () => ({}), openOverlay = null, shared = () => undefined;
     export const window = () => ({ platform: host.platform });
     export const exec = async () => {
       host.reads++;

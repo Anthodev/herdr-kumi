@@ -15,7 +15,8 @@
 // kumi: Kumi's clone of Herdr Power Tools' `editor-links` (4201bca), listed as `kumi-editor-links`
 // in the layout's `link_handlers`. It opens files in the `kumi-file-editor` clone; the request
 // keeps its shared key, `file-editor.open`, which every mod that opens a file there writes.
-import { panes, setShared, run, exec } from "herdr";
+import { panes, shared, setShared, run, exec } from "herdr";
+import { modLive } from "./mod-switches.js";
 
 const EDITOR = "kumi-file-editor", OPEN = "file-editor.open";
 const BINARY = /\.(psd|sketch|fig|zip|gz|tgz|bz2|xz|zst|7z|rar|dmg|pkg|iso|exe|dll|so|dylib|a|o|class|jar|wasm|pyc|woff2?|ttf|otf|eot|mp3|mp4|m4a|mov|avi|mkv|webm|wav|flac|ogg|sqlite3?|db)$/i;
@@ -58,6 +59,8 @@ function where(link, source, rest) {
 
 export async function handleLink({ link, source }) {
   if (link.kind !== "file" || !source?.tab) return "pass";
+  // kumi: off, or without the Editor: the next handler's, then Herdr's own opener.
+  if (!modLive(shared, "links")) return "pass";
   // Herdr's line and column when it found one (never for a `file:` URI), else the mod's own.
   const own = place(link.raw);
   const line = link.line ?? own.line, col = link.line ? link.column ?? null : own.col;

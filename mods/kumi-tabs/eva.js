@@ -3,7 +3,7 @@
 // below, the shapes of draw.js, and the color helpers.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { layoutOptions, openOverlay, settings, window } from "herdr";
+import { layoutOptions, openOverlay, settings, shared } from "herdr";
 import { flat, luminance, mix, veil } from "./color.js";
 import { busMark, lead, seg7 } from "./draw.js";
 import { splitDuration } from "./state-history.js";
@@ -77,44 +77,86 @@ export const sizesOf = density => (density === "compact" ? COMPACT : NORMAL);
 /** The sizes for the layout's density. */
 export const sizes = () => sizesOf(layoutOptions().density);
 
-/** The Layout panel's own measures, shared by the panel and its popup's height. @param {ReturnType<typeof sizes>} s */
+/** The menu's own measures, shared by the menu and its popup's height. @param {ReturnType<typeof sizes>} s */
 export function panelMetrics(s) {
-  return s.compact ? { line: 18, gap: 3, pad: 5, swatch: 30, card: 48, foot: 24 } : { line: 23, gap: 4, pad: 7, swatch: 36, card: 56, foot: 30 };
+  return s.compact ? { line: 18, gap: 3, pad: 5, panel: 22, mode: 24, foot: 28 } : { line: 23, gap: 4, pad: 8, panel: 30, mode: 32, foot: 38 };
 }
 
 /**
- * Opens the Layout panel (kumi-side's popup) under the top bar, sized for the density so its
- * rows fit without scrolling. Here so any kumi mod can open it: the sidebar's button, and the tab
- * bar's when the sidebar is hidden (a `kumi-side.*` command reaches shown copies only).
+ * The menu's height for `panels` lines. One term per section of LayoutPanel.render(): a new section or
+ * row adds one here. Updates keeps the room of its buttons and of its mode's note, which come and go.
+ * @param {ReturnType<typeof sizes>} s @param {number} panels
+ */
+export function menuHeight(s, panels) {
+  const m = panelMetrics(s), frame = 2, line = 1;
+  const list = s.popup + Math.max(1, panels) * m.panel + m.pad;
+  const updates = line + s.popup + m.line + m.gap + m.line + m.mode + s.row2 + m.pad;
+  return frame + list + updates + line + m.foot;
+}
+
+/** The side panels that come with Kumi's layout, in panel-settings.js's BUILTIN_PANELS. */
+const BUILTIN_PANELS = Object.freeze(["files", "search", "sessions", "gitlab"]);
+
+/**
+ * How many panels are checked in `kumi.panelSettings`: the lines the menu can need. One whose mod is
+ * missing or off counts too, which only a read of mods/ tells: the menu draws its plate as high as
+ * what it lists, and what is left under it is clear.
+ * @param {unknown} raw
+ */
+export function checkedPanels(raw) {
+  const value = /** @type {any} */ (raw);
+  /** @type {Map<string, boolean>} */
+  const on = new Map(BUILTIN_PANELS.map(id => [id, true]));
+  const seen = new Set();
+  for (const item of value?.v === 1 && Array.isArray(value.items) ? value.items : []) {
+    if (typeof item?.id !== "string" || seen.has(item.id)) continue;
+    if (!on.has(item.id) && !item.id.startsWith("ext-")) continue;
+    seen.add(item.id);
+    on.set(item.id, item.enabled !== false);
+  }
+  return [...on.values()].filter(Boolean).length;
+}
+
+/**
+ * Opens the menu (kumi-side's popup: panels, updates, the way to the settings) under the top bar.
+ * Here so any kumi mod can open it: the sidebar's button, and the tab bar's when the sidebar is
+ * hidden (a `kumi-side.*` command reaches shown copies only).
  */
 export function openLayoutPanel() {
-  const s = sizes(), m = panelMetrics(s);
-  /** A section's height: its padding and line, `lines` rows, other parts, a gap between all. */
-  const section = (/** @type {number} */ lines, /** @type {number[]} */ ...parts) =>
-    1 + 2 * m.pad + lines * m.line + parts.reduce((sum, h) => sum + h, 0) + (lines + parts.length - 1) * m.gap;
-  // Theme, Glass, Accent and Follow system, two rows of cards and the accents; the Glass opacity
-  // shows only with Glass, its room is kept: a theme can be picked while the panel is open.
-  const glassOpacity = window()?.platform === "linux" ? 2 : 0;
-  const theme = section(4 + glassOpacity, m.card, m.card, 14);
-  const density = section(2);
-  const options = section(5); // the layout's five other options
-  // Its two options; Beside name hides while the git line is below, its room kept should it come
-  // back while the panel is open.
-  const git = section(2);
-  const panels = section(1);
-  // Its title, status, buttons and mode rows, then the mode's default note; the buttons and the
-  // note keep their room, kumi-tabs' status and the choice can change while the panel is open.
-  const updates = section(4, s.row2);
-  // One term per section of LayoutPanel.render(), head, foot and frame included: a new section adds one here.
-  const height = s.popup + theme + density + options + git + panels + updates + m.foot + 2;
-  openOverlay({ mod: "kumi-side", kind: "popup", frame: "none", width: s.compact ? 308 : 340, height,
-    at: { x: 6, y: s.top + 4 }, props: { menu: "layout" } });
+  const s = sizes();
+  openOverlay({ mod: "kumi-side", kind: "popup", frame: "none", width: s.compact ? 308 : 340,
+    height: menuHeight(s, checkedPanels(shared("kumi.panelSettings"))), at: { x: 6, y: s.top + 4 }, props: { menu: "layout" } });
+}
+
+/**
+ * The settings window's size: the density's, or what Herdr's window leaves (its page scrolls).
+ * @param {ReturnType<typeof sizes>} s @param {{ width: number, height: number } | undefined} view Herdr's window, in the mods' pixels
+ */
+export function settingsSize(s, view) {
+  const margin = 16, { width, height } = s.compact ? { width: 500, height: 568 } : { width: 572, height: 742 };
+  /** @param {number} want @param {number | undefined} room */
+  const within = (want, room) => (room !== undefined && room > margin ? Math.min(want, Math.floor(room - margin)) : want);
+  return { width: within(width, view?.width), height: within(height, view?.height) };
+}
+
+/**
+ * Opens the settings window (kumi-side's), or brings the open one to a tab: the key keeps its place.
+ * Here so any kumi mod can open it. `ask`: a feature of the Mods tab (mod-switches.js) to show, with
+ * its question. `density`: the one being switched to, before the layout says it.
+ * @param {{ tab?: string, ask?: string | null, density?: unknown }} [o]
+ */
+export function openSettingsWindow(o = {}) {
+  const s = o.density === undefined ? sizes() : sizesOf(o.density);
+  const room = globalThis.window?.viewport_size?.();
+  const view = room && { width: Number(unzoom(room.width)), height: Number(unzoom(room.height)) };
+  return openOverlay({ mod: "kumi-side", kind: "window", key: "kumi-settings", frame: "none", ...settingsSize(s, view),
+    props: { settings: o.tab ?? "appearance", ask: o.ask ?? null } });
 }
 
 /**
  * Opens the update dialog (kumi-side's): what kumi-tabs' updater found, from shared `kumi.update`
  * (release notes, conflicts with your edits, new keys, commands for a dev checkout). Here so any
- * kumi mod can open it: the Layout panel's Updates section, and kumi-tabs' `update-notes`.
+ * kumi mod can open it: the menu's Updates section, and kumi-tabs' `update-notes`.
  * Returns the overlay's id.
  */
 export function openUpdateDialog() {
@@ -303,12 +345,14 @@ export function duration(ms, height, color) {
 }
 
 /**
- * A square switch, lit in the accent when on.
- * @param {Record<string, Color>} t
+ * A square switch, lit in the accent when on. `dashed`: it doesn't rest on its own choice alone
+ * (what it needs is off, or about to be).
+ * @param {Record<string, Color>} t @param {unknown} on @param {{ dashed?: boolean }} [o]
  */
-export function toggle(t, on) {
-  return div().flex_none().relative().w(30).h(15).border(1)
-    .border_color(on ? t.accent : t.dim).when(Boolean(on), el => el.bg(veil(t.accent, "38")))
+export function toggle(t, on, o = {}) {
+  const dashed = Boolean(o.dashed);
+  return div().flex_none().relative().w(30).h(15).border(1).when(dashed, el => el.border_dashed())
+    .border_color(on ? t.accent : t.dim).when(Boolean(on) && !dashed, el => el.bg(veil(t.accent, "38")))
     .child(div().absolute().top(2).left(on ? 16 : 2).w(10).h(9).bg(on ? t.accent : t.dim));
 }
 

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
+import { MOD_SWITCHES_KEY } from "../mods/kumi-tabs/mod-switches.js";
 import { composePanelLayout } from "../mods/kumi-tabs/panel-layout.js";
 import { panelNodes, shownPair } from "../mods/kumi-tabs/panel-halves.js";
 import { PANEL_SETTINGS_KEY } from "../mods/kumi-tabs/panel-settings.js";
@@ -76,7 +77,7 @@ async function herdr(t, { lower = [], saved = {}, unmanaged = false } = {}) {
     draw(times = 3) { for (let i = 0; i < times; i++) bar.sync({ id: space }, panelNodes(layout()), available, cx); },
     /** The layout file, composed from settings as they are now, or as they were (`from`). */
     land(from = store.get(PANEL_SETTINGS_KEY)) {
-      const next = JSON.parse(composePanelLayout(base, from, []));
+      const next = JSON.parse(composePanelLayout(base, from, [], store.get(MOD_SWITCHES_KEY)));
       // Herdr forgets the click on a stack whose active child left it.
       for (const id of ["panel-body", "panel-body-2"]) {
         if (clicks.get(id)?.active && !find(next, id).children.some(child => child.id === clicks.get(id).active)) click(id, { active: undefined });
@@ -87,6 +88,12 @@ async function herdr(t, { lower = [], saved = {}, unmanaged = false } = {}) {
     settings: () => structuredClone(store.get(PANEL_SETTINGS_KEY)),
     dialog(homes) { store.set(PANEL_SETTINGS_KEY, settings(homes)); w.draw(); },
     go(to) { space = to; w.draw(); },
+    /** Search switched off or on: its button follows at once, the layout at land(). */
+    search(on) {
+      store.set(MOD_SWITCHES_KEY, { v: 1, off: on ? [] : ["search"] });
+      available = on ? PANELS : PANELS.filter(id => id !== "search");
+      w.draw();
+    },
     uncheck(id) { available = available.filter(other => other !== id); w.draw(); },
     pass(ms) { t.mock.timers.tick(ms); w.draw(); t.mock.timers.tick(1); w.draw(); },
     shiftClick(id) { bar.openInOther({ id: space }, id, cx); w.draw(); },
@@ -338,4 +345,36 @@ test("a space switch between the writes of two quick moves shows that space at o
   w.pass(1500);
   assert.deepEqual(w.shown(), pair(null, null));
   assert.deepEqual(w.saved(), { A: pair("files", "search"), B: null });
+});
+
+test("Search switched off closes its half, before and after the layout follows, and comes back with it", async t => {
+  const w = await herdr(t, { lower: ["search"] });
+  w.click(pair("files", "search"));
+  w.pass(1500);
+  w.search(false);
+  assert.deepEqual(w.shown(), pair("files", null));
+  w.land();
+  w.pass(1500);
+  assert.deepEqual(w.shown(), pair("files", null));
+  assert.equal(w.clicks.get("panel-body-2").hidden, true, "no empty half");
+  assert.deepEqual(w.saved(), { A: pair("files", "search") }, "the space's choice waits for its button");
+  w.search(true);
+  w.land();
+  w.pass(1500);
+  assert.deepEqual(w.shown(), pair("files", null), "nothing opens by itself");
+  assert.deepEqual(w.notices, []);
+});
+
+test("Search open by its key, without a button, closes when it leaves the layout", async t => {
+  const w = await herdr(t);
+  w.uncheck("search");
+  io.run("layout.select", { stack: "panel-body", child: "search" });
+  w.draw();
+  w.pass(1500);
+  assert.deepEqual(w.shown(), pair("search", null));
+  w.search(false);
+  w.land();
+  w.pass(1500);
+  assert.deepEqual(w.shown(), pair(null, null));
+  assert.equal(w.clicks.get("panel").hidden, true);
 });

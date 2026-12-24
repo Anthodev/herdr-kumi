@@ -494,7 +494,7 @@ test("a lost registry write leaves an ambiguous first copy unowned, but not prev
 test("two runtimes bootstrapping at once adopt the copy once and never leave it foreign", async () => {
   const folder = mkdtempSync(join(tmpdir(), "kumi-install-runtime-"));
   try {
-    for (const file of ["install.js", "panel-layout.js", "panel-settings.js"]) {
+    for (const file of ["install.js", "mod-switches.js", "panel-layout.js", "panel-settings.js"]) {
       copyFileSync(join(repo, "mods/kumi-tabs", file), join(folder, file));
     }
     const other = await import(pathToFileURL(join(folder, "install.js")).href);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { FEATURES } from "../mods/kumi-tabs/mod-switches.js";
 import {
   composePanelLayout, editedLayouts, InvalidPanelLayout, LayoutWriteConflict, reconcile,
 } from "../mods/kumi-tabs/panel-layout.js";
@@ -98,7 +99,7 @@ function fixture(...variants) {
   return { files, writes, reads, io };
 }
 
-const pass = (f, settingsRaw = enabled) => reconcile(f.io, { appHome: home, settingsRaw });
+const pass = (f, settingsRaw = enabled, modsRaw = undefined) => reconcile(f.io, { appHome: home, settingsRaw, modsRaw });
 const statuses = results => Object.fromEntries(results.map(({ variant, status }) => [variant, status]));
 
 test("regenerates both managed variants, then does not write again for the same input", async () => {
@@ -479,8 +480,8 @@ test("an edit before recovery is foreign and a removed mod drops its generated b
 });
 
 /** The shipped base, or one from before the split. */
-function shipped({ split = true } = {}) {
-  const tree = JSON.parse(readFileSync(new URL("../mods/kumi-tabs/install/layouts/herdr-kumi.json", import.meta.url), "utf8"));
+function shipped({ split = true, of = variant } = {}) {
+  const tree = JSON.parse(readFileSync(new URL(`../mods/kumi-tabs/install/layouts/${of}.json`, import.meta.url), "utf8"));
   if (!split) nodeOf(tree, "panel-frame").children.length = 1;
   return JSON.stringify(tree, null, 2) + "\n";
 }
@@ -551,4 +552,116 @@ test("a panel-body-2 that is no stack, or a generated ID used twice, is a typed 
   const taken = JSON.parse(shipped());
   nodeOf(taken, "panel-body-2").children.push({ id: "ext-one", type: "block" });
   assert.throws(() => composePanelLayout(JSON.stringify(taken), lowered("ext-one"), mods), InvalidPanelLayout);
+});
+
+const off = (...ids) => ({ v: 1, off: ids });
+const composed = (ids, { settingsRaw = undefined, of = variant, text = shipped({ of }), catalog: list = mods } = {}) =>
+  composePanelLayout(text, settingsRaw, list, off(...ids));
+/** The base without these blocks and root fields, everything else as it is. */
+function without(text, blocks, fields = []) {
+  const tree = JSON.parse(text);
+  const visit = node => {
+    if (!node.children) return;
+    node.children = node.children.filter(child => !blocks.includes(child.id));
+    node.children.forEach(visit);
+  };
+  visit(tree);
+  for (const field of fields) delete tree[field];
+  return tree;
+}
+const LEFT_OUT = {
+  agents: [["agents"]], quota: [["usage-limits"]], stats: [["machine-stats", "status-stats"]], quick: [["quick-terminal"]],
+  search: [["search", "search-keys"]], editor: [["search", "search-keys"]], panemenu: [[], ["terminal_menu"]], toast: [[], ["toast"]],
+};
+
+for (const of of [variant, glass]) {
+  test(`${of}: with nothing off, or only what the layout doesn't hold, the base keeps its bytes`, () => {
+    const text = shipped({ of });
+    for (const raw of [undefined, null, {}, off(), off("nope"), off("preview", "links", "goto", "gotofile", "subagent")]) {
+      assert.equal(composePanelLayout(text, undefined, mods, raw), text, JSON.stringify(raw));
+    }
+    const settingsRaw = lowered("sessions", "ext-one");
+    assert.equal(composePanelLayout(text, settingsRaw, mods, off()), composePanelLayout(text, settingsRaw, mods));
+  });
+
+  test(`${of}: a feature that is off leaves out its blocks and root fields, nothing else`, () => {
+    const text = shipped({ of });
+    for (const [id, [blocks, fields]] of Object.entries(LEFT_OUT)) {
+      for (const block of blocks) assert.ok(nodeOf(JSON.parse(text), block), `${block} is in the base`);
+      for (const field of fields ?? []) assert.ok(JSON.parse(text)[field], `${field} is in the base`);
+      assert.deepEqual(JSON.parse(composed([id], { of })), without(text, blocks, fields), id);
+    }
+    const all = Object.values(LEFT_OUT);
+    assert.deepEqual(JSON.parse(composed(Object.keys(LEFT_OUT), { of })),
+      without(text, all.flatMap(([blocks]) => blocks), all.flatMap(([, fields = []]) => fields)));
+  });
+
+  test(`${of}: no feature that is off keeps its mod in the layout, but side panels and the link handler`, () => {
+    for (const { id, mods: names, panel } of FEATURES) {
+      if (panel || id === "links") continue;
+      const text = composed([id], { of });
+      for (const name of names) assert.ok(!text.includes(`"${name}"`), name);
+    }
+  });
+
+  test(`${of}: no option of the layout sets a block that can be left out`, () => {
+    const set = Object.values(JSON.parse(shipped({ of })).options).flatMap(option => Object.values(option.set ?? {}).flatMap(Object.keys));
+    assert.ok(set.length > 0);
+    for (const [blocks] of Object.values(LEFT_OUT)) for (const block of blocks) assert.ok(!set.includes(block), block);
+  });
+}
+
+test("Files and Sessions keep their block, unchecked or without what they need", () => {
+  const settingsRaw = { v: 1, items: [{ id: "files", enabled: false }, { id: "sessions", enabled: false }] };
+  assert.deepEqual(childIds(JSON.parse(composed(["editor", "preview"], { settingsRaw })), "panel-body"), ["files", "sessions", "gitlab"]);
+});
+
+test("Search alone below: once it is off the lower half is empty and names no active", () => {
+  const settingsRaw = lowered("search");
+  const tree = JSON.parse(composed(["search"], { settingsRaw })), lower = nodeOf(tree, "panel-body-2");
+  assert.deepEqual([lower.children, lower.hidden, "active" in lower], [[], true, false]);
+  assert.equal(nodeOf(tree, "panel-body").active, "files");
+  assert.equal(composed(["search"], { settingsRaw }), composed(["search"]));
+});
+
+test("Search off beside another panel below: that one is the active one", () => {
+  const tree = JSON.parse(composed(["search"], { settingsRaw: lowered("search", "sessions") }));
+  assert.deepEqual([childIds(tree, "panel-body-2"), nodeOf(tree, "panel-body-2").active], [["sessions"], "sessions"]);
+});
+
+test("an active that names the panel left out goes to the next one, never one whose mod is missing", () => {
+  const base = JSON.parse(shipped()), body = nodeOf(base, "panel-body");
+  body.active = "search";
+  assert.equal(nodeOf(JSON.parse(composed(["search"], { text: JSON.stringify(base) })), "panel-body").active, "files");
+  const gitlab = body.children.find(({ id }) => id === "gitlab");
+  body.children = [gitlab, ...body.children.filter(child => child !== gitlab)];
+  assert.equal(nodeOf(JSON.parse(composed(["search"], { text: JSON.stringify(base) })), "panel-body").active, "files");
+});
+
+test("Search off with only GitLab left above, without its mod: the upper half is hidden", () => {
+  const tree = JSON.parse(composed(["search"], { settingsRaw: lowered("files", "sessions") })), upper = nodeOf(tree, "panel-body");
+  assert.deepEqual([nodeOf(tree, "panel-upper").hidden, "active" in upper, upper.children.map(({ id, hidden }) => [id, hidden])], [true, false, [["gitlab", true]]]);
+});
+
+test("a base without a block, or with another mod in its place, stays as it is", () => {
+  const old = JSON.stringify(without(shipped({ split: false }), ["quick-terminal", "search-keys", "status-stats"], ["toast"]));
+  assert.equal(composed(["quick", "toast"], { text: old }), old);
+  assert.deepEqual(JSON.parse(composed(["editor", "stats"], { text: old })), without(old, ["search", "machine-stats"]));
+  const other = JSON.parse(shipped());
+  nodeOf(other, "agents").content.mod = "agents";
+  other.toast = "my-toast";
+  assert.equal(composed(["agents", "toast"], { text: JSON.stringify(other) }), JSON.stringify(other));
+});
+
+test("switching a mod off and on again writes both layouts, back to the base's bytes; an edited one is left alone", async () => {
+  const f = fixture(variant, glass);
+  for (const v of [variant, glass]) for (const path of [source(v), layout(v), last(v)]) f.files.set(path, shipped({ of: v }));
+  assert.deepEqual(statuses(await pass(f, null, off("agents"))), { [variant]: "written", [glass]: "written" });
+  assert.equal(nodeOf(JSON.parse(f.files.get(layout(glass))), "agents"), undefined);
+  assert.deepEqual(statuses(await pass(f, null, off("agents"))), { [variant]: "unchanged", [glass]: "unchanged" });
+  const edited = f.files.get(layout(glass)).replace('"kumi Glass"', '"mine"');
+  f.files.set(layout(glass), edited);
+  assert.deepEqual(statuses(await pass(f, null, off())), { [variant]: "written", [glass]: "foreign" });
+  assert.equal(f.files.get(layout()), shipped());
+  assert.equal(f.files.get(layout(glass)), edited);
 });
