@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-24
+
 ### Added
 
-- feat(agents): count sub-agents' work in an agent's activity strip
+- feat(agents): count sub-agents' work in an agent's activity strip ([`3cc7312b0699`](https://github.com/Anthodev/herdr-kumi/commit/3cc7312b06997fa4382968e42038a7976333e1d095b41491c9e50b8509f63faa))
+
+### Changed
+
+- chore(release): bump version to 3.1.1
+
+**Full changelog**: [v3.1.0...v3.1.1](https://github.com/Anthodev/herdr-kumi/compare/v3.1.0...v3.1.1)
 
 ## [3.1.0] - 2026-12-24
 

@@ -2,7 +2,7 @@
 <p align="center"><b>A compact Herdr App layout for shells and agents.</b><br>
 Spaces and panes on the left, quotas and machine stats at the bottom.</p>
 <p align="center">
-  <a href="VERSION"><img alt="Version 3.0.2" src="https://img.shields.io/badge/version-3.0.2-555"></a>
+  <a href="VERSION"><img alt="Version 3.1.1" src="https://img.shields.io/badge/version-3.1.1-555"></a>
   <a href="https://herdr.dev/"><img alt="Herdr App" src="https://img.shields.io/badge/Herdr%20app-layout-555"></a>
 </p>
 <p align="center">
