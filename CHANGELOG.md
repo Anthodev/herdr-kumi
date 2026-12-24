@@ -5,10 +5,30 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-24
+
+### Highlight: your tasks, beside your spaces
+
+Kumi has a new panel, **Notes**: a todo list you open from the tab bar. Each space has its own tasks, and a Global list holds the rest. The two names at the top of the panel switch between them.
+
+**Tick it from the list.** A click left of a title ticks the task, a click on the title edits it in place, and the right end unfolds it. There you add steps, a note in Markdown or a due date. The date's color says how near it is: green within six days, amber today, red once it's late.
+
+**Get reminded.** A task with a time sends a notification when it comes, and an earlier one too if you ask for it in the settings. Herdr has to be running; what came due while it was closed is told at the next start.
+
+**Your tasks stay yours.** They live in a file of their own, which Kumi's updates and Undo never touch. Close a space and its tasks wait in Global until it returns. Done tasks are deleted for good after a week, or up to a month if you prefer; a task you haven't ticked never is.
+
+The Notes button appears after the update. If you don't need it, turn Notes off in **All settings**, under Mods.
+
 ### Added
 
-- feat(notes): add a notes panel with tasks, due times and reminders
-- feat(subagent): show when each tool call was made in the transcript
+- feat(notes): add a notes panel with tasks, due times and reminders ([`cef542e700c1`](https://github.com/Anthodev/herdr-kumi/commit/cef542e700c1cbf463d96e06afca9ec5024690b5c4e10a7d9b543aff4095a204))
+- feat(subagent): show when each tool call was made in the transcript ([`b19c3c7ac989`](https://github.com/Anthodev/herdr-kumi/commit/b19c3c7ac989700bbdc15910f87404e198f9be602558c4df8c76ca7fbec8edd5))
+
+### Changed
+
+- chore(release): bump version to 3.3.0
+
+**Full changelog**: [v3.2.0...v3.3.0](https://github.com/Anthodev/herdr-kumi/compare/v3.2.0...v3.3.0)
 
 ## [3.2.0] - 2026-12-24
 
