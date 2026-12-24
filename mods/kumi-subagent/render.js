@@ -4,6 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { agentVariant, code, heading, iconButton, label, monoFont, plate, rail, sizes, veil } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
 import { tildePath } from "./resolve.js";
+import { clockTime } from "./subagent-transcript.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
 /** @typedef {Record<string, Color>} Theme */
@@ -135,7 +136,8 @@ function renderTool(entry, t, open, toggle) {
     .child(h_flex().id(`sub-t-${entry.index}`).h(s.compact ? s.row : s.row - 2).px(s.pad + 2).gap(s.gap + 1).items_center()
       .when(hasDetail, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => toggle(cx)))
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(10).flex_none().text_color(hasDetail ? t.muted : veil(t.dim, "00")))
-      .child(heading(t, "Tool", { small: true, height: s.compact ? 11 : 13, color: t.muted }))
+      .child(div().flex_none().font_family(monoFont()).text_size(s.mono - 0.5).text_color(t.muted).child(clockTime(entry.timestamp)))
+      .child(label("Tool", t.muted, s.label))
       .child(div().flex_none().font_family(monoFont()).text_size(s.mono).font_semibold().text_color(t.foreground).child(entry.name))
       .child(div().flex_1().min_w(0).truncate().font_family(monoFont()).text_size(s.mono - 0.5).text_color(t.muted).child(entry.hint ?? ""))
       .child(toolTag(entry, t)))

@@ -8,6 +8,7 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 ### Added
 
 - feat(notes): add a notes panel with tasks, due times and reminders
+- feat(subagent): show when each tool call was made in the transcript
 
 ## [3.2.0] - 2026-12-24
 

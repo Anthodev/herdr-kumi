@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clipText, matchPiJarFile, parseTranscript, toolHint } from "../lib/subagent-transcript.js";
+import { clipText, clockTime, matchPiJarFile, parseTranscript, toolHint } from "../lib/subagent-transcript.js";
 
 const jsonl = (...records) => records.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
@@ -108,6 +108,22 @@ test("parses Claude Code sub-agent transcripts (tool_use + tool_result in user c
   assert.equal(parsed.entries[1].hint, "router\\.");
   assert.equal(parsed.entries[1].done, true);
   assert.equal(parsed.entries[1].output, "src/app.ts:12");
+});
+
+test("times a tool call when it was made, not when its turn was written", () => {
+  const start = Date.parse("2026-04-01T11:00:00Z"), written = "2026-04-01T11:09:00.000Z";
+  const call = { role: "assistant", timestamp: start, durationMs: 2000, content: [{ type: "toolCall", id: "c1", name: "bash", arguments: {} }] };
+  const result = { role: "toolResult", toolCallId: "c1", toolName: "bash", timestamp: start + 65_000, durationMs: 60_000, content: "ok" };
+  const timeOf = (...messages) => parseTranscript(jsonl(...messages.map(message => ({ type: message.role, timestamp: written, message })))).entries[0].timestamp;
+  assert.equal(timeOf(call, result), "2026-04-01T11:00:02.000Z");
+  assert.equal(timeOf(result), "2026-04-01T11:00:05.000Z", "a call cut from the tail is timed from its result");
+  assert.equal(timeOf({ ...call, timestamp: undefined }), written);
+  assert.equal(timeOf({ ...call, timestamp: 1e20 }), written);
+});
+
+test("shows a time of day in the local time zone, dashes when unknown", () => {
+  assert.equal(clockTime(new Date(2026, 3, 1, 9, 5, 59).toISOString()), "09:05");
+  for (const unknown of [null, undefined, "", "soon"]) assert.equal(clockTime(unknown), "--:--");
 });
 
 test("parses OMP transcripts and handles truncated leading line and malformed JSON", () => {
