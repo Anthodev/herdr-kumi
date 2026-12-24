@@ -1,16 +1,17 @@
 // kumi: the settings window, opened by eva.js's openSettingsWindow() (the menu's All settings, the
-// palette's "Layout settings", the Panels dialog's "Needs …"). Three pages: Appearance (settings-look.js
-// and the layout's own options), Sidebar (settings-options.js) and Mods (settings-mods.js). Herdr drags a
+// palette's "Layout settings", the Panels dialog's "Needs …"). Its pages: Appearance (settings-look.js
+// and the layout's own options), Sidebar, Notes while it is on (settings-options.js) and Mods (settings-mods.js). Herdr drags a
 // window by any press its mod doesn't stop: only the title bar lets them through.
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, props, run } from "herdr";
+import { closeOverlay, props, run, shared } from "herdr";
 import { iconButton, kanji, keyCap, label, monoFont, popHead, sizes } from "./eva.js";
 import { iconPath } from "./menus.js";
+import { modLive } from "./mod-switches.js";
 import { modCount } from "./mods-list.js";
 import { Look } from "./settings-look.js";
 import { Mods, choicesNow } from "./settings-mods.js";
-import { layoutGroups, sidebarGroups } from "./settings-options.js";
+import { layoutGroups, notesGroups, sidebarGroups } from "./settings-options.js";
 import { windowMetrics } from "./settings-parts.js";
 
 /** @typedef {import("./settings-parts.js").Draw} Draw */
@@ -19,14 +20,17 @@ const LUCIDE = "mods/kumi-side/icons/lucide";
 const TABS = [
   { id: "appearance", name: "Appearance", icon: `${LUCIDE}/palette.svg` },
   { id: "sidebar", name: "Sidebar", icon: `${LUCIDE}/panel-left.svg` },
+  { id: "notes", name: "Notes", icon: `${LUCIDE}/list-todo.svg` },
   { id: "mods", name: "Mods", icon: `${LUCIDE}/blocks.svg` },
 ];
+/** The pages there are now: a mod's goes with it. */
+const tabsNow = () => TABS.filter(({ id }) => id !== "notes" || modLive(shared, id));
 const STEPS = new Map([["left", -1], ["right", 1]]);
 
 export class SettingsWindow {
   /** @param {{ settings?: string, ask?: string | null }} options the overlay's props */
   constructor(options, cx) {
-    this.tab = TABS.some(({ id }) => id === options.settings) ? options.settings : "appearance";
+    this.tab = tabsNow().some(({ id }) => id === options.settings) ? options.settings : "appearance";
     this.look = new Look(cx);
     this.mods = new Mods(this.tab === "mods" ? options.ask ?? null : null);
     /** Each page keeps its place. */
@@ -61,8 +65,8 @@ export class SettingsWindow {
     }
     const step = STEPS.get(e.key);
     if (step) {
-      const i = TABS.findIndex(({ id }) => id === this.tab);
-      this.show(TABS[(i + step + TABS.length) % TABS.length].id, cx);
+      const tabs = tabsNow(), i = tabs.findIndex(({ id }) => id === this.tab);
+      this.show(tabs[(i + step + tabs.length) % tabs.length].id, cx);
     } else if (e.key === "escape") {
       cx.stop_propagation();
       if (!this.mods.cancel(cx)) this.close();
@@ -72,7 +76,7 @@ export class SettingsWindow {
   /** @param {Draw} v */
   tabs(v) {
     const { t, s, m } = v, { on, total } = modCount(choicesNow());
-    return h_flex().flex_none().w_full().py(2).gap(2).bg(t.canvas).children(TABS.map(({ id, name, icon }) => {
+    return h_flex().flex_none().w_full().py(2).gap(2).bg(t.canvas).children(tabsNow().map(({ id, name, icon }) => {
       const here = this.tab === id, ink = here ? t.foreground : t.muted;
       const word = kanji(name, here ? t.accent : t.dim, s.compact ? 12 : 14);
       return h_flex().id(`settings-tab-${id}`).relative().flex_1().min_w(0).h(m.tab).gap(8).items_center().justify_center().cursor_pointer()
@@ -87,6 +91,7 @@ export class SettingsWindow {
   /** @param {Draw} v */
   page(v) {
     if (this.tab === "sidebar") return sidebarGroups(v);
+    if (this.tab === "notes") return notesGroups(v);
     if (this.tab === "mods") return this.mods.rows(v, i => this.reveal(i));
     return [...this.look.groups(v), ...layoutGroups(v)];
   }
@@ -101,6 +106,8 @@ export class SettingsWindow {
   }
 
   render(t) {
+    // Notes was switched off in the Panels dialog while its page showed.
+    if (!tabsNow().some(({ id }) => id === this.tab)) this.tab = "mods";
     const s = sizes(), v = { t, s, m: windowMetrics(s) };
     const close = iconButton(t, "settings-close", iconPath("x"), "Close")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.close());

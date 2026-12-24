@@ -86,10 +86,10 @@ test("Files and Sessions are their panel's checkbox, its order, icon and half ke
 });
 
 test("the count, and Turn all on, which leaves Search's hidden button hidden", () => {
-  assert.deepEqual(modCount(choices()), { on: 15, total: 15, chosen: false });
-  assert.deepEqual(modCount(choices(["editor"])), { on: 11, total: 15, chosen: true });
+  assert.deepEqual(modCount(choices()), { on: 16, total: 16, chosen: false });
+  assert.deepEqual(modCount(choices(["editor"])), { on: 12, total: 16, chosen: true });
   const all = withAllOn(choices(["editor", "quota"], [...NO_FILES, { id: "search", enabled: false }]));
-  assert.equal(modCount(all).on, 15);
+  assert.equal(modCount(all).on, 16);
   assert.equal(all.panels.items.find(({ id }) => id === "search").enabled, false);
 });
 

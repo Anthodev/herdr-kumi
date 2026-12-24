@@ -138,10 +138,10 @@ test("the menu's height follows its lines, at least one, in both densities", () 
 
 test("the lines are counted as the Panels choice says", () => {
   const count = items => eva.checkedPanels({ v: 1, items });
-  assert.equal(eva.checkedPanels(undefined), 4);
-  assert.equal(eva.checkedPanels({ v: 2, items: [{ id: "files", enabled: false }] }), 4);
-  assert.equal(count([{ id: "files", enabled: false }, { id: "ext-foo", enabled: true }, { id: "ext-bar", enabled: false }]), 4);
-  assert.equal(count([{ id: "search", enabled: false }, { id: "search", enabled: true }, { id: "nope", enabled: true }, null]), 3);
+  assert.equal(eva.checkedPanels(undefined), 5);
+  assert.equal(eva.checkedPanels({ v: 2, items: [{ id: "files", enabled: false }] }), 5);
+  assert.equal(count([{ id: "files", enabled: false }, { id: "ext-foo", enabled: true }, { id: "ext-bar", enabled: false }]), 5);
+  assert.equal(count([{ id: "search", enabled: false }, { id: "search", enabled: true }, { id: "nope", enabled: true }, null]), 4);
 });
 
 test("the settings window is never higher than Herdr's", () => {

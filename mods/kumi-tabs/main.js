@@ -484,6 +484,7 @@ export default class Tabs extends View {
       changes: Boolean(findNode(body, "changes")),
       jj: Boolean(findNode(body, "jj")),
       sessions: Boolean(findNode(body, "sessions")),
+      notes: findNode(body, "notes")?.content?.mod === builtinMod("notes"),
       gitlab: findNode(body, "gitlab")?.content?.mod === builtinMod("gitlab"),
     };
   }
@@ -518,10 +519,7 @@ export default class Tabs extends View {
     }
     const builtin = { id: entry.id, kind: "builtin", mod: entry.name, label: entry.title, icon: entry.icon, iconSource: entry.iconSource };
     if (entry.id === "files") return workspace.includes("files") && findNode(body, "files") ? builtin : null;
-    if (entry.id === "search") return flags.search ? builtin : null;
-    if (entry.id === "sessions") return flags.sessions ? builtin : null;
-    if (entry.id === "gitlab") return flags.gitlab ? builtin : null;
-    return null;
+    return flags[entry.id] ? builtin : null;
   }
 
   withFixedPanels(panels, fixed) {

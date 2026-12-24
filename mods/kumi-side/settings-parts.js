@@ -1,7 +1,7 @@
 // kumi: what the pages of the settings window are made of: groups, options as drawn tiles, switches.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { heading, label, toggle } from "./eva.js";
+import { heading, label, segment, segments, toggle } from "./eva.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
 /** @typedef {import("gpui-kit").NativeElement} El */
@@ -30,8 +30,11 @@ export function group(v, title, rows, o = {}) {
 export function words({ t, s, m }, name, text) {
   return v_flex().flex_1().min_w(0).gap(s.compact ? 1 : 3)
     .child(div().text_size(s.text).font_medium().text_color(t.foreground).child(name))
-    .child(div().text_size(m.note).line_height(`${Math.round(m.note * 1.3)}px`).text_color(t.dim).child(text));
+    .child(note({ t, m }, text));
 }
+
+/** A quiet line that explains. @param {Pick<Draw, "t" | "m">} v @param {string} text */
+export const note = ({ t, m }, text) => div().text_size(m.note).line_height(`${Math.round(m.note * 1.3)}px`).text_color(t.dim).child(text);
 
 /**
  * An option that is on or off: the whole row is its switch.
@@ -68,4 +71,14 @@ export function tilesRow(v, o) {
     small: o.choices.length > 2, art: choice.art, click: o.off ? undefined : cx => o.choose(choice.value, cx) }));
   return h_flex().flex_none().w_full().min_h(m.option).py(s.compact ? 2 : 4).gap(14).items_center().when(Boolean(o.off), el => el.opacity(0.5))
     .child(words(v, o.name, o.text)).child(h_flex().flex_none().p(2).gap(2).bg(t.background).children(tiles));
+}
+
+/**
+ * An option with its choices named, for those a drawing would not tell apart.
+ * @param {Draw} v @param {{ key: string, name: string, text: string, value: string, choices: [string, string][], choose: (value: string, cx: Context) => void }} o
+ */
+export function segmentsRow(v, o) {
+  const { t, m, s } = v;
+  return h_flex().flex_none().w_full().min_h(m.thin).py(s.compact ? 2 : 4).gap(14).items_center().child(words(v, o.name, o.text))
+    .child(segments(t, o.choices.map(([value, text]) => segment(t, text, o.value === value).id(`opt-${o.key}-${value}`).px(s.compact ? 5 : 7).on_click((_e, cx) => o.choose(value, cx)))));
 }

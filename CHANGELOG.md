@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(notes): add a notes panel with tasks, due times and reminders
+
 ## [3.2.0] - 2026-12-24
 
 ### Highlight: a shorter menu, and a window for the settings

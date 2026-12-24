@@ -1,9 +1,10 @@
 // kumi: the layout's own options in the settings window: density, gaps and kanji on the Appearance
-// page, the Sidebar page. Each is written to settings.json (`layouts.<layout>.<option>`).
+// page, the Sidebar page, the Notes page. Each is written to settings.json (`layouts.<layout>.<option>`).
 import { layout, layoutOptions, shared } from "herdr";
 import { openSettingsWindow, sizes, sizesOf } from "./eva.js";
+import { KEEP_DONE, MOST_TASKS, keepDone } from "./notes-keep.js";
 import { GLASS_LAYOUT, HOME_LAYOUT } from "./settings-look.js";
-import { group, switchRow, tilesRow } from "./settings-parts.js";
+import { group, note, segmentsRow, switchRow, tilesRow } from "./settings-parts.js";
 import { picto } from "./settings-pictos.js";
 import { editSettings, fitWidths } from "./settings-resume.js";
 
@@ -85,4 +86,25 @@ export function layoutGroups(v) {
 export function sidebarGroups(v) {
   return SIDEBAR.map(({ title, options }) => ({ title, rows: optionRows(v, options) })).filter(({ rows }) => rows.length > 0)
     .map(({ title, rows }, i) => group(v, title, rows, { first: i === 0 }));
+}
+
+/** @type {[string, string][]} */
+const REMINDERS = [["off", "Off"], ["5", "5 min"], ["15", "15 min"], ["30", "30 min"], ["60", "1 h"], ["1440", "1 day"]];
+
+/** The Notes page. @param {Draw} v */
+export function notesGroups(v) {
+  const { notes_keep_done: keep, notes_time: time, notes_reminder: lead } = layoutOptions(), rows = [];
+  if (declared("notes_keep_done")) {
+    rows.push(segmentsRow(v, { key: "notes_keep_done", name: "Delete done tasks after", text: "For good, in every list",
+      value: keepDone(keep)[0], choices: KEEP_DONE, choose: (value, cx) => setOption("notes_keep_done", value, cx) }),
+    note(v, `${MOST_TASKS} tasks at most: past that, the oldest done ones are deleted first. Tasks left are never deleted.`).pb(v.s.compact ? 4 : 8));
+  }
+  if (declared("notes_time")) {
+    rows.push(switchRow(v, { id: "notes-time", name: "Time on later days", text: "TOM 9:00 in the list, instead of TOM", on: time === true, click: cx => setOption("notes_time", time !== true, cx) }));
+  }
+  if (declared("notes_reminder")) {
+    rows.push(segmentsRow(v, { key: "notes_reminder", name: "Reminder before a due time", text: "One more, besides the one at the time. A date alone has none",
+      value: String(lead ?? "off"), choices: REMINDERS, choose: (value, cx) => setOption("notes_reminder", value, cx) }));
+  }
+  return rows.length ? [group(v, "Notes", rows, { first: true })] : [];
 }

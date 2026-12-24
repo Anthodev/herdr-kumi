@@ -435,6 +435,10 @@ test("an update replaces, merges, carries and keeps exec bits; Undo puts the exa
   writeFileSync(join(f.parent, "status.json"), JSON.stringify({ errors: ["mod kumi-quota: there before the update"] }));
   const older = join(f.home, "kumi", "backups", "2026-01-01-update-1.3.7-1.3.8");
   put(join(older, "mods", "kumi-x", "mod.json"), "{}");
+  // The person's tasks (kumi-notes) stand beside the updater's own folders.
+  put(join(f.home, "kumi/notes/notes.json"), "their tasks\n");
+  put(join(f.home, "kumi/notes/notes.corrupt-20261224-160523.json"), "{oops\n");
+  const notes = snapshot(join(f.home, "kumi/notes"));
   const before = snapshot(join(f.home, "mods"));
   const side = snapshot(join(f.home, "mods", "kumi-side"));
   const u = updater(f, "a");
@@ -468,6 +472,8 @@ test("an update replaces, merges, carries and keeps exec bits; Undo puts the exa
     "an older update backup moves to herdr-app-backups/");
   assert.ok(!existsSync(older));
 
+  assert.deepEqual(snapshot(join(home, "kumi/notes")), notes, "the tasks aren't the updater's");
+
   const done = status(f);
   assert.equal(done.state, "updated");
   assert.equal(done.installed, NEW);
@@ -488,6 +494,7 @@ test("an update replaces, merges, carries and keeps exec bits; Undo puts the exa
   const u3 = updater(f, "c");
   await settle(u3, dir, "rolled-back");
   assert.deepEqual(snapshot(join(f.home, "mods")), before, "Undo restores every file and mode");
+  assert.deepEqual(snapshot(join(f.home, "kumi/notes")), notes, "nor Undo's");
   assert.equal(status(f).installed, OLD);
   assert.equal(status(f).undone, NEW);
   assert.equal(status(f).canUndo, false);

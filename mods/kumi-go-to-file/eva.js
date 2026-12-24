@@ -95,7 +95,7 @@ export function menuHeight(s, panels) {
 }
 
 /** The side panels that come with Kumi's layout, in panel-settings.js's BUILTIN_PANELS. */
-const BUILTIN_PANELS = Object.freeze(["files", "search", "sessions", "gitlab"]);
+const BUILTIN_PANELS = Object.freeze(["files", "search", "sessions", "notes", "gitlab"]);
 
 /**
  * How many panels are checked in `kumi.panelSettings`: the lines the menu can need. One whose mod is

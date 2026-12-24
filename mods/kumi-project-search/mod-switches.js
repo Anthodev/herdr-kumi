@@ -24,6 +24,7 @@ export const FEATURES = Object.freeze([
   { id: "files", name: "Files", mods: ["kumi-files"], needs: ["editor", "preview"], panel: true },
   { id: "search", name: "Search", mods: ["kumi-project-search"], needs: ["editor"] },
   { id: "sessions", name: "Sessions", mods: ["kumi-sessions"], panel: true },
+  { id: "notes", name: "Notes", mods: ["kumi-notes"], panel: true },
   { id: "agents", name: "Agents", mods: ["kumi-agents"] },
   { id: "quota", name: "Quota", mods: ["kumi-quota"] },
   { id: "stats", name: "Machine stats", mods: ["kumi-machine-stats", "kumi-stats"] },

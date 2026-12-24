@@ -19,6 +19,7 @@ export const MOD_GROUPS = Object.freeze([
     { id: "files", at: "panel", on: "The project's tree and its changes", off: "No Files button in the tab bar" },
     { id: "search", at: "panel", keys: "alt-shift-f", on: "Find and replace across the project", off: "No Search button, no shortcut" },
     { id: "sessions", at: "panel", on: "Past agent sessions, to resume or fork", off: "No Sessions button in the tab bar" },
+    { id: "notes", at: "panel", on: "Your tasks, by space or global, and their reminders", off: "No Notes button, no reminders; your tasks are kept" },
   ] },
   { title: "Always on screen", mods: [
     { id: "agents", at: "agents", on: "Every agent and its last hour, at the sidebar's foot", off: "Spaces take the sidebar's full height" },

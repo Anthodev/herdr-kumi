@@ -124,8 +124,8 @@ function moveToLower(upper, lower, entries) {
 }
 
 /** The features the layouts hold by a block or a root field. The other mods are opened by one that asks modLive();
- *  Files' and Sessions' block stays, as unchecking a panel only takes its button. */
-const IN_LAYOUT = new Set(["search", "agents", "quota", "stats", "quick", "panemenu", "toast"]);
+ *  Files' and Sessions' block stays, as unchecking a panel only takes its button. Notes' go: its other one reminds. */
+const IN_LAYOUT = new Set(["search", "notes", "agents", "quota", "stats", "quick", "panemenu", "toast"]);
 
 /**
  * The mods the layouts do without: those of the features that are off. @param {unknown} modsRaw `kumi.mods` @param {unknown} settings

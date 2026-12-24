@@ -505,6 +505,68 @@
           "label": "Folder"
         }
       ]
+    },
+    "notes_keep_done": {
+      "kind": "choice",
+      "label": "Notes: delete done tasks after",
+      "description": "Done tasks are deleted for good after that. 500 tasks at most: past that, the oldest done ones are deleted first. Tasks left are never deleted.",
+      "default": "7",
+      "choices": [
+        {
+          "value": "7",
+          "label": "1 week"
+        },
+        {
+          "value": "14",
+          "label": "2 weeks"
+        },
+        {
+          "value": "21",
+          "label": "3 weeks"
+        },
+        {
+          "value": "30",
+          "label": "1 month"
+        }
+      ]
+    },
+    "notes_time": {
+      "kind": "switch",
+      "label": "Notes: time on later days",
+      "description": "In the Notes list, the time beside the day for what is due after today: TOM 9:00 instead of TOM.",
+      "default": false
+    },
+    "notes_reminder": {
+      "kind": "choice",
+      "label": "Notes: reminder before a due time",
+      "description": "One more notification, that long before a task's due time.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "5",
+          "label": "5 min"
+        },
+        {
+          "value": "15",
+          "label": "15 min"
+        },
+        {
+          "value": "30",
+          "label": "30 min"
+        },
+        {
+          "value": "60",
+          "label": "1 h"
+        },
+        {
+          "value": "1440",
+          "label": "1 day"
+        }
+      ]
     }
   },
   "type": "row",
@@ -840,6 +902,13 @@
                                   }
                                 },
                                 {
+                                  "id": "notes",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "kumi-notes"
+                                  }
+                                },
+                                {
                                   "id": "gitlab",
                                   "type": "block",
                                   "content": {
@@ -931,6 +1000,20 @@
               "size": {
                 "px": 0
               }
+            },
+            {
+              "id": "notes-reminder",
+              "type": "block",
+              "content": {
+                "mod": "kumi-notes",
+                "props": {
+                  "headless": true
+                }
+              },
+              "size": {
+                "px": 0
+              },
+              "hidden": true
             },
             {
               "id": "machine-stats",

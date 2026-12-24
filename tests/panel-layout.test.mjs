@@ -488,7 +488,7 @@ function shipped({ split = true, of = variant } = {}) {
 const nodeOf = (node, id) => (node.id === id ? node : (node.children ?? []).map(child => nodeOf(child, id)).find(Boolean));
 const childIds = (tree, id) => nodeOf(tree, id).children.map(child => child.id);
 const lowered = (...ids) => ({ v: 1, items: ids.map(id => ({ id, enabled: true, half: "lower" })) });
-const mods = ["kumi-files", "kumi-project-search", "kumi-sessions", "one", "two"].map(name => ({ name, eligible: !name.startsWith("kumi-") }));
+const mods = ["kumi-files", "kumi-project-search", "kumi-sessions", "kumi-notes", "one", "two"].map(name => ({ name, eligible: !name.startsWith("kumi-") }));
 
 test("with every panel in the upper half, the base is written as it is", () => {
   assert.equal(composePanelLayout(shipped(), undefined, mods), shipped());
@@ -497,7 +497,7 @@ test("with every panel in the upper half, the base is written as it is", () => {
 
 test("a builtin and an external go to their half, and Search's stacks follow it", () => {
   const tree = JSON.parse(composePanelLayout(shipped(), lowered("search", "sessions", "ext-one"), mods));
-  assert.deepEqual(childIds(tree, "panel-body"), ["files", "gitlab"]);
+  assert.deepEqual(childIds(tree, "panel-body"), ["files", "notes", "gitlab"]);
   assert.deepEqual(childIds(tree, "panel-body-2"), ["search", "sessions", "ext-one"]);
   assert.deepEqual([nodeOf(tree, "panel-body").active, nodeOf(tree, "panel-body-2").active], ["files", "search"]);
   assert.equal(nodeOf(tree, "panel-body-2").hidden, true, "closed until kumi-tabs opens it");
@@ -524,14 +524,14 @@ test("an unchecked panel keeps its half; one whose mod is missing stays above", 
 
 test("every panel below leaves an upper half that is hidden and names no active", () => {
   const all = [...mods, { name: "gitlab-reviews", eligible: false }];
-  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files", "search", "sessions", "gitlab"), all)), upper = nodeOf(tree, "panel-body");
+  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files", "search", "sessions", "notes", "gitlab"), all)), upper = nodeOf(tree, "panel-body");
   assert.deepEqual([upper.children, nodeOf(tree, "panel-upper").hidden, "active" in upper], [[], true, false]);
 });
 
 test("with nothing above but a panel whose mod is missing, the upper half is hidden with it", () => {
-  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files", "search", "sessions"), mods)), upper = nodeOf(tree, "panel-body");
+  const tree = JSON.parse(composePanelLayout(shipped(), lowered("files", "search", "sessions", "notes"), mods)), upper = nodeOf(tree, "panel-body");
   assert.deepEqual([nodeOf(tree, "panel-upper").hidden, "active" in upper, upper.children.map(({ id, hidden }) => [id, hidden])], [true, false, [["gitlab", true]]]);
-  const mixed = lowered("files", "search", "sessions");
+  const mixed = lowered("files", "search", "sessions", "notes");
   mixed.items.push({ id: "ext-one", enabled: true });
   const above = JSON.parse(composePanelLayout(shipped(), mixed, mods));
   assert.deepEqual([nodeOf(above, "panel-upper").hidden, nodeOf(above, "panel-body").active], [undefined, "ext-one"], "never the missing one");
@@ -541,7 +541,7 @@ test("a base from before the split keeps every panel in its one stack", () => {
   const old = shipped({ split: false });
   assert.equal(composePanelLayout(old, lowered("files", "sessions"), mods), old);
   const tree = JSON.parse(composePanelLayout(old, lowered("files", "ext-one"), mods));
-  assert.deepEqual(childIds(tree, "panel-body"), ["files", "search", "sessions", "gitlab", "ext-one"]);
+  assert.deepEqual(childIds(tree, "panel-body"), ["files", "search", "sessions", "notes", "gitlab", "ext-one"]);
   assert.equal(nodeOf(tree, "search").content.props.back.stack, "panel-body");
 });
 
@@ -613,7 +613,14 @@ for (const of of [variant, glass]) {
 
 test("Files and Sessions keep their block, unchecked or without what they need", () => {
   const settingsRaw = { v: 1, items: [{ id: "files", enabled: false }, { id: "sessions", enabled: false }] };
-  assert.deepEqual(childIds(JSON.parse(composed(["editor", "preview"], { settingsRaw })), "panel-body"), ["files", "sessions", "gitlab"]);
+  assert.deepEqual(childIds(JSON.parse(composed(["editor", "preview"], { settingsRaw })), "panel-body"), ["files", "sessions", "notes", "gitlab"]);
+});
+
+test("Notes unchecked goes with its reminder, and comes back where it was", () => {
+  const settingsRaw = { v: 1, items: [{ id: "notes", enabled: false, half: "lower" }] };
+  assert.deepEqual(JSON.parse(composed([], { settingsRaw })), without(shipped(), ["notes", "notes-reminder"]));
+  const tree = JSON.parse(composed([], { settingsRaw: lowered("notes") }));
+  assert.deepEqual([childIds(tree, "panel-body-2"), nodeOf(tree, "notes-reminder").content.mod], [["notes"], "kumi-notes"]);
 });
 
 test("Search alone below: once it is off the lower half is empty and names no active", () => {
@@ -639,7 +646,7 @@ test("an active that names the panel left out goes to the next one, never one wh
 });
 
 test("Search off with only GitLab left above, without its mod: the upper half is hidden", () => {
-  const tree = JSON.parse(composed(["search"], { settingsRaw: lowered("files", "sessions") })), upper = nodeOf(tree, "panel-body");
+  const tree = JSON.parse(composed(["search"], { settingsRaw: lowered("files", "sessions", "notes") })), upper = nodeOf(tree, "panel-body");
   assert.deepEqual([nodeOf(tree, "panel-upper").hidden, "active" in upper, upper.children.map(({ id, hidden }) => [id, hidden])], [true, false, [["gitlab", true]]]);
 });
 

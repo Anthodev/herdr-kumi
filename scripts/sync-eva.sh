@@ -5,7 +5,7 @@
 set -eu
 K=$(cd "$(dirname "$0")/.." && pwd)
 stale=0
-for helper in settings-resume.js hidden-names.js pane-label.js pane-map.js pane-glyph.js panel-parts.js half-mark.js eva.js draw.js words.js state-history.js theme-variants.js glass-opacity.js color.js proc-kids.js native-process.js session-kids.js subagent-open.js subagent-transcript.js mod-switches.js; do
+for helper in settings-resume.js notes-keep.js hidden-names.js pane-label.js pane-map.js pane-glyph.js panel-parts.js half-mark.js eva.js draw.js words.js state-history.js theme-variants.js glass-opacity.js color.js proc-kids.js native-process.js session-kids.js subagent-open.js subagent-transcript.js mod-switches.js; do
   src=$K/lib/$helper
   for m in "$K"/mods/kumi-*/; do
     grep -Fq "\"./$helper\"" "$m"*.js 2>/dev/null || continue

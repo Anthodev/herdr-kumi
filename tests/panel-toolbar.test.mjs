@@ -8,14 +8,14 @@ test("a chosen panel gets a button only while its mod is installed: no GitLab wi
   assert.equal(panelHasButton({ enabled: true, installed: true }), true);
   assert.equal(panelHasButton({ enabled: true, installed: false }), false);
   assert.equal(panelHasButton({ enabled: false, installed: true }), false);
-  const kumi = ["kumi-files", "kumi-project-search", "kumi-sessions", "kumi-tabs"]
+  const kumi = ["kumi-files", "kumi-project-search", "kumi-sessions", "kumi-notes", "kumi-tabs"]
     .map(name => ({ name, eligible: false }));
   const buttons = catalog => panelEntries(undefined, catalog).filter(panelHasButton).map(entry => entry.id);
-  assert.deepEqual(buttons(kumi), ["files", "search", "sessions"]);
-  assert.deepEqual(buttons(kumi.filter(mod => mod.name !== "kumi-project-search")), ["files", "sessions"]);
-  assert.deepEqual(buttons([...kumi, { name: "gitlab-reviews", eligible: false }]), ["files", "search", "sessions", "gitlab"]);
+  assert.deepEqual(buttons(kumi), ["files", "search", "sessions", "notes"]);
+  assert.deepEqual(buttons(kumi.filter(mod => mod.name !== "kumi-project-search")), ["files", "sessions", "notes"]);
+  assert.deepEqual(buttons([...kumi, { name: "gitlab-reviews", eligible: false }]), ["files", "search", "sessions", "notes", "gitlab"]);
   // Before kumi-tabs' first discovery (an empty catalog), the buttons stay.
-  assert.deepEqual(buttons([]), ["files", "search", "sessions", "gitlab"]);
+  assert.deepEqual(buttons([]), ["files", "search", "sessions", "notes", "gitlab"]);
 });
 
 test("close a shown panel only on the transition to unavailable", () => {

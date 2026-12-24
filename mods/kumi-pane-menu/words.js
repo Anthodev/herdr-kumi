@@ -25,6 +25,7 @@ export const WORDS = Object.freeze({
   "sessions": "セッション",
   "this session": "このセッション",
   "transcripts": "会話記録",
+  "notes": "メモ",
   "terminals": "端末",
   "terminal": "端末",
   "tabs": "タブ",

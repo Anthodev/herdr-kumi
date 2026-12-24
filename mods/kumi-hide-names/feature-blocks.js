@@ -11,6 +11,9 @@ const blocks = [
   // kumi: the `machine-stats` block now shows Kumi's clone, `kumi-machine-stats`.
   ["machine_stats", "machine-stats", "kumi-machine-stats"],
   ["agent_usage", "usage-side", "agent-usage"],
+  // kumi: no choice of its own: a layout has it while Notes is on. Hidden in the file, it can't keep Herdr
+  // from starting on this layout where kumi-notes isn't installed yet (a checkout updated before link.sh).
+  ["notes", "notes-reminder", "kumi-notes"],
 ];
 
 function find(node, id) {

@@ -17,7 +17,7 @@ the window, with quotas and machine stats on the bottom edge.
   its number, a small map of its splits, its title and its agent's state. Each
   pane has a 30 px header with its work title and, for supported agents, a
   context gauge. A 368 px panel on the right is hidden by default; it can show
-  files, search, sessions or GitLab, one at a time or two, one above the other.
+  files, search, sessions, notes or GitLab, one at a time or two, one above the other.
 - **Bottom of the work area — status bar.** A 28 px strip opens with the agents
   that need you (or All clear), their number, the machine, its branch and the
   palette's key. Claude Code, Codex, OpenCode Go and Antigravity quotas and
@@ -149,7 +149,10 @@ the window, with quotas and machine stats on the bottom edge.
 active tab. Below it, `status-row` draws the meters, not the collectors.
 The machine figures' collector, `machine-stats`, is a 0 px block of `work-body`: a mod
 starts the first time its block's place shows, so in the sidebar, or in an inset that hides
-with it, a start with the sidebar hidden would leave the meters empty.
+with it, a start with the sidebar hidden would leave the meters empty. `notes-reminder`, the
+copy of `kumi-notes` that sends the reminders, stands beside it for the same reason. Both are
+hidden in the file, so that Herdr starts even where their mod isn't installed yet, and
+`kumi-hide-names` shows them.
 The sidebar, `tabs-row` and `status-row` have a 2 px `gap` on a `canvas`
 background: that is what separates the plates. `tabs-inset` and `status-inset`,
 0 px wide, give the last two that gap beside the sidebar and hide with it. A gap
@@ -169,7 +172,7 @@ gutters there, at every scroll, without `setShared`, which would redraw every mo
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
 | Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows in automatic mode. Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
-| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button like any other panel's. |
+| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions`, `kumi-notes` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. `kumi-notes` keeps tasks in `kumi/notes/notes.json`; its `headless: true` copy only reminds. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button like any other panel's. |
 | Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` opens the row: the agents that need you, their number, the machine and its branch, the palette's key. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
 
 Use `space.select`, `pane.focus` and `tab.new` for navigation and launch.
@@ -456,8 +459,8 @@ real `apply.sh` against a temporary Herdr home.
   `kumi.settingsResume` first, and `resumeSettings()` (`lib/settings-resume.js`) finishes it
   in the new layout, from `kumi-side` or `kumi-tabs`, whichever starts first.
 - Herdr has no switch for a mod. The choices are in shared `kumi.mods` (`lib/mod-switches.js`,
-  which also holds the dependencies); Files and Sessions use their item in
-  `kumi.panelSettings`. `panel-layout.js` leaves the blocks and root fields of what is off
+  which also holds the dependencies); Files, Sessions and Notes use their item in
+  `kumi.panelSettings`; Notes unchecked also takes `notes-reminder` out, so nothing reminds. `panel-layout.js` leaves the blocks and root fields of what is off
   out of the generated layout. `layout.hide` would not do: the mod would go on running, and
   stay out of sight after an Undo. A mod opened by another one is refused by its caller,
   which asks `modLive()`. A new mod goes in `FEATURES`, or among the core ones in `tests/mod-switches.test.mjs`.
@@ -466,6 +469,27 @@ real `apply.sh` against a temporary Herdr home.
   managed installed layouts from the bases to add checked externals. With unmanaged layouts
   (a link or a foreign file), no external block appears and no button shows for it.
   Verify a rebuild with `sh scripts/sync-panels.sh --check` after editing `lib/panel-settings.js`.
+- `kumi/notes/notes.json` is the person's. `store.js` writes it against the text last read
+  (`writeTextFile`'s third argument); refused, it reads again, puts its own changes on top task
+  by task, and writes that. What a copy last read stays its base whatever becomes of the file: gone, or
+  no longer JSON (then copied to `notes.corrupt-<time>.json`), it is written again from there, by
+  whichever copy looks first. A wrong field is mended or left out, never its task, and the file is copied
+  to `notes.original-<time>.json` before the first change. One written by a newer Kumi, or that can't be
+  copied, makes the panel read only; what was typed waits for the file. No other part of Kumi writes
+  there, the updater and `link.sh` included.
+- The invisible copy also deletes the done tasks: once `notes_keep_done` is over (7 days by default, 30 at
+  most), then, past 500 tasks in the file, the oldest done ones first, but none ticked within the hour. A
+  task left never goes, nor the one being written; done at no usable moment, it starts counting then.
+  `lib/notes-keep.js` holds the choices and the 500, for the mod and the settings window.
+- No `![` reaches the Markdown view, so that a pasted note can never make Herdr fetch an image. An unseen
+  character parts the two, code included: telling an image from the rest takes a whole Markdown parser.
+- A reminder is written in the task (`told`) before it is shown, so that two windows or a restart
+  never repeat one. A mod is told of a click on a notification through `<mod>.<command>`, which
+  reaches shown copies only: the invisible block takes it and opens the panel.
+- A title's text field lies over its text, unseen, from the moment the pointer is there: the press
+  that focuses it also puts the cursor where it lands, and nothing moves. An `svg` doesn't take its
+  ink from a parent's `.hover()`: what shows under the pointer is a layer whose opacity changes.
+- A list draws a hundred rows of a section at a time: 200 took about 21 ms of the 50 ms Herdr allows.
 - `mods/kumi-side/icons/lucide/` is generated: never edit it by hand. To change Lucide's release, set the
   version and integrity at the top of `scripts/vendor-lucide.mjs`, run
   `node scripts/vendor-lucide.mjs` (it downloads, checks and only reads the package), then
@@ -532,6 +556,10 @@ real `apply.sh` against a temporary Herdr home.
   and Go to file, Escape cancels it and leaves the window open. Confirm: they lose their
   buttons, the installed layouts lose Search's blocks, and Alt+Shift+O says why it doesn't
   open. **Turn all on** brings the installed layouts back to their bases, byte for byte.
+- In Notes, add two tasks, tick one by its left column, rename the other by a click on its title:
+  no row moves under the pointer. Restart Herdr: both are there. Give one a time a minute ahead and
+  close the panel: one notification comes, and a click on it opens the panel on that task. Close a
+  space that has tasks: they show in Global, in a group with its name.
 - Switch **Translucent window** on and off, with the sidebar shown, then hidden: the theme
   follows and the window comes back on its tab.
 - With every panel in the upper half, the side panel looks as it did with one stack, at each

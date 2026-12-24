@@ -1,6 +1,6 @@
 // kumi: the settings window's Mods page: a row per feature that can be switched off, where it sits in
 // Kumi's window, and the question a switch asks under its row when it touches another mod. The choices
-// go to shared `kumi.mods`; Files' and Sessions' are their checkbox in the Panels dialog
+// go to shared `kumi.mods`; Files', Sessions' and Notes' are their checkbox in the Panels dialog
 // (`kumi.panelSettings`). kumi-tabs and the mods themselves act on them.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
