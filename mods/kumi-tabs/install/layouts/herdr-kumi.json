@@ -645,20 +645,6 @@
           "size": {
             "px": 28
           }
-        },
-        {
-          "id": "machine-stats",
-          "type": "block",
-          "content": {
-            "mod": "kumi-machine-stats",
-            "props": {
-              "headless": true
-            }
-          },
-          "size": {
-            "px": 0
-          },
-          "hidden": true
         }
       ],
       "size": {
@@ -945,6 +931,20 @@
               "size": {
                 "px": 0
               }
+            },
+            {
+              "id": "machine-stats",
+              "type": "block",
+              "content": {
+                "mod": "kumi-machine-stats",
+                "props": {
+                  "headless": true
+                }
+              },
+              "size": {
+                "px": 0
+              },
+              "hidden": true
             }
           ],
           "resizable": false

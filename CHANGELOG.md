@@ -9,6 +9,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 - feat(settings): add a settings window with per-mod switches
 
+### Fixed
+
+- fix(stats): keep machine figures when the sidebar is hidden
+
 ## [3.1.1] - 2026-12-24
 
 ### Added

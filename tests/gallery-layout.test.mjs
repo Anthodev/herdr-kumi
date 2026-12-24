@@ -71,6 +71,23 @@ test("the nine clones are referenced by their kumi- name, their block ids kept",
   for (const name of CLONES) assert.ok(!refs.includes(name), `${name} is no longer referenced`);
 });
 
+test("the collector of the machine figures is in no part that hides with the sidebar: it would never start there", () => {
+  // INSETS of kumi-side/sidebar.js, which only Herdr can load.
+  const withSidebar = ["sidebar", "tabs-inset", "status-inset"];
+  const pathTo = (node, id) => {
+    if (node.id === id) return [id];
+    for (const child of node.children ?? []) {
+      const path = pathTo(child, id);
+      if (path) return [node.id, ...path];
+    }
+    return null;
+  };
+  for (const base of [layout, glass]) {
+    const path = pathTo(base, "machine-stats");
+    assert.ok(path && !path.some(id => withSidebar.includes(id)), String(path));
+  }
+});
+
 test("every block shown on a cold start has its mod in the repo; hidden ones and the inactive stack child may not", () => {
   for (const { node, shown } of byId.values()) {
     const mod = node.content?.mod;

@@ -147,6 +147,9 @@ the window, with quotas and machine stats on the bottom edge.
 `panel-body` is a stack that starts on `files`, the side panel's upper half, in a column of its own, `panel-upper`;
 `panel-body-2`, under it, is the lower one, empty and hidden until a panel moves there. The main block shows the
 active tab. Below it, `status-row` draws the meters, not the collectors.
+The machine figures' collector, `machine-stats`, is a 0 px block of `work-body`: a mod
+starts the first time its block's place shows, so in the sidebar, or in an inset that hides
+with it, a start with the sidebar hidden would leave the meters empty.
 The sidebar, `tabs-row` and `status-row` have a 2 px `gap` on a `canvas`
 background: that is what separates the plates. `tabs-inset` and `status-inset`,
 0 px wide, give the last two that gap beside the sidebar and hide with it. A gap
