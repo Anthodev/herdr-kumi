@@ -11,8 +11,8 @@ import { iconPath } from "./menus.js";
 import { MOD_SWITCHES_KEY } from "./mod-switches.js";
 import { knownPanelMods, readPanelMods } from "./panel-catalog.js";
 import { halfControl, panelMark } from "./panel-controls.js";
-import { panelLines, withPanelShown } from "./panel-lines.js";
-import { PANEL_SETTINGS_KEY, panelButtonKey, resolvePanelButtonIcon, withPanelHalves } from "./panel-settings.js";
+import { panelLines } from "./panel-lines.js";
+import { PANEL_SETTINGS_KEY, panelButtonKey, resolvePanelButtonIcon, withPanelHalves, withPanelShown } from "./panel-settings.js";
 import { actionButtons, statusView } from "./update-dialog.js";
 import { UPDATE_MODE_KEY, UPDATE_STATUS_KEY, effectiveMode, modeNote, readUpdate } from "./update-state.js";
 
@@ -59,7 +59,7 @@ export class LayoutPanel {
   openPanels() {
     const s = sizes();
     openOverlay({ mod: "kumi-side", kind: "dialog", frame: "none",
-      width: s.compact ? 384 : 448, height: s.compact ? 480 : 560, props: { panels: true, menu: props().overlay } });
+      width: s.compact ? 440 : 520, height: s.compact ? 480 : 560, props: { panels: true, menu: props().overlay } });
   }
 
   /** A section's head. @param {Draw} v @param {string} text @param {(import("gpui-kit").NativeElement | null)[]} right */
@@ -95,12 +95,18 @@ export class LayoutPanel {
     return h_flex().id(`panel-line-${id}`).flex_none().w_full().h(m.panel).pl(12).pr(10).gap(9).items_center().hover(st => st.bg(t.hover))
       .on_hover((inside, cx) => this.hover(id, inside, cx))
       .child(div().flex_none().w(16).flex().items_center().justify_center().text_color(t.muted).child(panelMark(v, look?.icon ?? null, title, t.muted, look?.tint)))
-      .child(div().flex_1().min_w(0).truncate().child(title)).child(hide)
-      .child(halfControl(v, entry, { width: s.compact ? 19 : 22, height: s.compact ? 18 : 22, choose: (half, cx) => {
-        if (entry.half === half) return;
-        save(withPanelHalves(shared(PANEL_SETTINGS_KEY), this.catalog, { [id]: half }));
-        cx.notify();
-      } }));
+      .child(div().flex_1().min_w(0).truncate().child(title)).child(hide).child(this.placeOf(v, entry));
+  }
+
+  /** The half a panel opens in; an applet has none. @param {Draw} v @param {PanelEntry} entry */
+  placeOf(v, entry) {
+    const { t, s } = v;
+    if (entry.opens === "applet") return label("Applet", t.dim, s.label - 1);
+    return halfControl(v, entry, { width: s.compact ? 19 : 22, height: s.compact ? 18 : 22, choose: (half, cx) => {
+      if (entry.half === half) return;
+      setShared(PANEL_SETTINGS_KEY, withPanelHalves(shared(PANEL_SETTINGS_KEY), this.catalog, { [entry.id]: half }));
+      cx.notify();
+    } });
   }
 
   /** @param {string} id @param {boolean} inside */

@@ -113,7 +113,8 @@ the window, with quotas and machine stats on the bottom edge.
   there in place of what that half shows, and a click on a lit button closes that half. The
   accent line of a lit button is at the edge of its half, top or bottom; the buttons keep
   the person's order. Shift-click, the right-click menu or the Panels dialog moves a panel.
-  Each space keeps its pair. A panel mod
+  Each space keeps its pair. An external mod too wide for the panel opens as an applet: a
+  window above the space, under a bar of Kumi's, from a button with a corner mark. A panel mod
   that has started may publish its button's look (below). A compatible
   `gitlab-reviews` publishes the colored icon for a GitLab repository.
 - **Details and controls.** Hover over quota or machine stats for details. A click
@@ -441,6 +442,16 @@ real `apply.sh` against a temporary Herdr home.
   `split-panel.js` selects a moved panel only once `layout()` has it in its new stack, for
   the space that asked, and does it from the tab bar, because a popup's tasks stop when it
   closes. When the layout hasn't followed after 4 s (an edited one, say), one notice tells it.
+- An external's `opens` in `kumi.panelSettings` is `"sidebar"` or `"applet"`. Absent, one already
+  enabled is in the side panel, and a new one whose `mod.json` has an `overlay` is an applet; checking
+  or unchecking a panel writes the choice. An applet has no block in the layouts. `applets.js` opens it
+  with `openOverlay({ kind: "window", key: "kumi-applet:<mod>", layout })`: a column of a `kumi-tabs`
+  block (`props.applet`, the title bar) over the mod, both with the same `props().overlay`, so the mod's
+  own close button closes the window. A declared length under 240 by 160 px is taken for a mistake, and
+  the default is used. A window is open while its bar runs: the bar adds itself to a list
+  kept in the module, which every copy shares, and leaves it in `close()`. Nothing is saved, so nothing
+  can outlive a window. An uninstalled mod's window closes at the second read of `mods/` in a row that
+  misses it (30 s at most), as one read can fall in the middle of its update.
 - The upper half closes by hiding `panel-upper`, never `panel-body`: Herdr keeps a click for
   as long as its node exists, and Kumi 3.0.2 and older never show `panel-body` themselves.
   After an Undo, a rollback or a manual downgrade they would open an empty side panel, even
@@ -465,9 +476,10 @@ real `apply.sh` against a temporary Herdr home.
   stay out of sight after an Undo. A mod opened by another one is refused by its caller,
   which asks `modLive()`. A new mod goes in `FEATURES`, or among the core ones in `tests/mod-switches.test.mjs`.
 - Panel choices live in shared `kumi.panelSettings` (shared by both variants); the tab bar
-  turns them into buttons only for blocks present in the layout, and kumi-tabs regenerates
+  turns them into buttons only for blocks present in the layout (an applet needs none), and kumi-tabs regenerates
   managed installed layouts from the bases to add checked externals. With unmanaged layouts
-  (a link or a foreign file), no external block appears and no button shows for it.
+  (a link or a foreign file), no external block appears and no button shows for it; an applet's
+  shows all the same, as `mods/` is read whatever the layouts are.
   Verify a rebuild with `sh scripts/sync-panels.sh --check` after editing `lib/panel-settings.js`.
 - `kumi/notes/notes.json` is the person's. `store.js` writes it against the text last read
   (`writeTextFile`'s third argument); refused, it reads again, puts its own changes on top task
@@ -552,6 +564,12 @@ real `apply.sh` against a temporary Herdr home.
   Lucide's; typing filters every group by
   name and Lucide tags (“git”), Escape clears the search, then closes the grid, then the
   dialog, and a picked icon shows on its tab-bar button.
+- Check an installed external with an `overlay` in its `mod.json`: its row says Applet, with no half, and its
+  button has the corner mark at once, without a block in the installed layout. Click it: the window opens with
+  its bar, the side panel doesn't move, and the mark turns to the accent. Close it by the button, the bar, Escape
+  after a press on the bar, the mod's own button and a layout switch: the mark goes dim each time. Drop it
+  elsewhere and open it again: same place. **TAB** opens a tab in the current space and closes the window. With
+  it open, uncheck the panel, then set it to Sidebar: the window closes, and the second gives it a block.
 - In Layout settings › Mods, turn the Editor off: the question names Search, Editor links
   and Go to file, Escape cancels it and leaves the window open. Confirm: they lose their
   buttons, the installed layouts lose Search's blocks, and Alt+Shift+O says why it doesn't

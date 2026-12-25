@@ -2,8 +2,7 @@
 // touches another mod, and the shared values its answer gives. Pure, so tests/mods-list.test.mjs runs
 // it in node. What needs what is in mod-switches.js.
 import { FEATURES, featureOf, modSwitches, withModSwitch } from "./mod-switches.js";
-import { normalizePanelSettings } from "./panel-settings.js";
-import { withPanelShown } from "./panel-lines.js";
+import { normalizePanelSettings, withPanelShown } from "./panel-settings.js";
 
 /** The raw `kumi.mods` and `kumi.panelSettings`. @typedef {{ mods: unknown, panels: unknown }} Choices */
 /** @typedef {import("./mod-switches.js").Feature} Feature */

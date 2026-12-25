@@ -32,7 +32,7 @@ const PANELS = ["files", "search", "sessions"];
 let copies = 0;
 
 /** A window on space A with the side panel open on Files, `lower` living below (in the settings only: `unmanaged`). */
-async function herdr(t, { lower = [], saved = {}, unmanaged = false } = {}) {
+async function herdr(t, { lower = [], saved = {}, unmanaged = false, applets = [] } = {}) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   // The module keeps the move under way: a fresh copy per test (its host stays the stub).
   const again = registerHooks({
@@ -42,7 +42,8 @@ async function herdr(t, { lower = [], saved = {}, unmanaged = false } = {}) {
   const mod = await import(`${source}?copy=${copies}`).finally(() => again.deregister());
 
   const settings = homes => ({ v: 1, items: ["files", "search", "sessions", "gitlab"]
-    .map(id => ({ id, enabled: true, ...(homes.includes(id) ? { half: "lower" } : {}) })) });
+    .map(id => ({ id, enabled: true, ...(homes.includes(id) ? { half: "lower" } : {}) }))
+    .concat(applets.map(id => ({ id, enabled: true, opens: "applet" }))) });
   const store = new Map([[PANEL_SETTINGS_KEY, settings(lower)]]);
   const local = new Map([["panels", JSON.stringify(saved)]]);
   Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true,
@@ -114,6 +115,15 @@ test("a Shift-click opens the panel in the other half once the layout has it the
   w.land();
   assert.deepEqual(w.shown(), pair("files", "sessions"));
   assert.deepEqual(w.saved(), { A: pair("files", "sessions") });
+});
+
+test("a space forgets a panel that opens as an applet now, and keeps its other half", async t => {
+  const w = await herdr(t, { lower: ["sessions"], applets: ["ext-wide"], saved: { B: pair("ext-wide", "sessions"), C: "ext-gone" } });
+  w.go("B");
+  assert.deepEqual(w.shown(), pair(null, "sessions"));
+  assert.deepEqual(w.saved().B, pair(null, "sessions"));
+  w.go("C");
+  assert.equal(w.saved().C, "ext-gone", "one that only lost its button comes back with it");
 });
 
 test("a move that lands after a space switch opens in the space that asked, not in the one shown", async t => {

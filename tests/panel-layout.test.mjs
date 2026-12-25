@@ -56,6 +56,15 @@ test("appends only eligible installed externals, in settings order, with hidden:
   assert.equal(composePanelLayout(base, settings("ext-two", "ext-gone", "ext-bad", "ext-one"), catalog), actual);
 });
 
+test("an applet has no block; back in the side panel it has one again", () => {
+  const raw = settings("ext-one", "ext-two"), opens = value => { raw.items[0].opens = value; return composePanelLayout(base, raw, catalog); };
+  const ids = text => body(JSON.parse(text)).children.map(({ id }) => id);
+  assert.deepEqual(ids(opens("applet")), ["files", "ext-two"]);
+  assert.deepEqual(ids(opens("sidebar")), ["files", "ext-one", "ext-two"]);
+  raw.items[1].opens = "applet";
+  assert.equal(opens("applet"), base, "with only applets, the base as it is");
+});
+
 test("repairs an invalid base active even if it matches a newly appended child", () => {
   const actual = composePanelLayout(JSON.stringify(baseTree("ext-one")), enabled, catalog);
   assert.equal(body(JSON.parse(actual)).active, "files");
@@ -192,15 +201,15 @@ test("a layout naming a theme themes() doesn't list waits, then is written once 
   assert.equal(statuses(await run([]))[variant], "unchanged");
 });
 
-test("no marker or an invalid marker leaves an installed layout and the catalog untouched", async () => {
+test("no marker or an invalid marker leaves an installed layout untouched, and still tells which mods are there", async () => {
   const f = fixture();
   f.files.set(layout(), base);
   f.files.set(marker(glass), '{"v":1,"layout":"layouts/herdr-kumi-glass.json","base":"../../elsewhere"}');
-  const results = await reconcile({ ...f.io, readDir: () => assert.fail("catalog read") }, {
-    appHome: home, settingsRaw: enabled,
-  });
+  let found = null;
+  const results = await reconcile(f.io, { appHome: home, settingsRaw: enabled, onCatalog: mods => { found = mods; } });
   assert.deepEqual(statuses(results), { [variant]: "unmanaged", [glass]: "unmanaged" });
-  assert.deepEqual(f.reads, [marker(), marker(glass)]);
+  assert.deepEqual(found.map(({ name, eligible }) => [name, eligible]), [["one", true]], "an applet's button needs it");
+  assert.equal(f.reads.includes(layout()), false);
   assert.deepEqual(f.writes, []);
 });
 

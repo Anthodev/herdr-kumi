@@ -9,10 +9,10 @@ import { columnAt, fileChoice, filterGroups, gridColumns, gridLines, lucideChoic
 import { icon, iconPath } from "./menus.js";
 import { MOD_SWITCHES_KEY, modSwitches } from "./mod-switches.js";
 import { readPanelMods } from "./panel-catalog.js";
-import { halfControl, panelMark } from "./panel-controls.js";
+import { halfControl, opensControl, panelMark } from "./panel-controls.js";
 import { panelBlocked } from "./panel-lines.js";
 import { arrangePanelSections, movePanelItem, targetAtGap } from "./panel-order.js";
-import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves } from "./panel-settings.js";
+import { LUCIDE_ICONS, PANEL_SETTINGS_KEY, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves, withPanelOpens, withPanelShown, waitsForMod } from "./panel-settings.js";
 
 // A press on a grip only arms a drag; it starts once the pointer has moved this far (px at zoom
 // 1), so a plain click draws nothing new. A dragged row dims, as if lifted out of the list.
@@ -30,9 +30,9 @@ const headSize = s => s.row2 + s.gap;
 // The picker sits under its row's icon.
 const pickerIndent = s => 8 + checkSize(s) + s.gap + 2;
 
-/** The grid's width in the dialog (448 or 384 px wide) until it is measured. */
+/** The grid's width in the dialog (520 or 440 px wide) until it is measured. */
 function estimatedGridWidth(s) {
-  const dialog = s.compact ? 384 : 448;
+  const dialog = s.compact ? 440 : 520;
   return dialog - 2 - 2 * (s.pad + 4) - pickerIndent(s) - 8 - 2 - 2 * (s.gap + 2);
 }
 
@@ -131,8 +131,7 @@ export class PanelsPanel {
 
   toggleEntry(entry) {
     if (this.picking === entry.id) this.closePicker();
-    const items = this.currentItems().map(item => item.id === entry.id ? { ...item, enabled: !item.enabled } : item);
-    this.writeItems(items);
+    setShared(PANEL_SETTINGS_KEY, withPanelShown(shared(PANEL_SETTINGS_KEY), this.catalog ?? [], entry.id, !entry.enabled));
   }
 
   // An empty path clears the choice: the predefined or mod's own icon, or the initial, comes back.
@@ -149,6 +148,10 @@ export class PanelsPanel {
   // The panel's home: kumi-tabs then moves its block there, open if it was.
   chooseHalf(entry, half) {
     if (entry.half !== half) setShared(PANEL_SETTINGS_KEY, withPanelHalves(shared(PANEL_SETTINGS_KEY), this.catalog ?? [], { [entry.id]: half }));
+  }
+
+  chooseOpens(entry, opens) {
+    if (entry.opens !== opens) setShared(PANEL_SETTINGS_KEY, withPanelOpens(shared(PANEL_SETTINGS_KEY), this.catalog ?? [], entry.id, opens));
   }
 
   moveEntry(section, id, target) {
@@ -232,21 +235,31 @@ export class PanelsPanel {
 
   badge(v, text) {
     const { t, s } = v;
-    return div().flex_none().px(3).py(1).border(1).border_color(t.raised)
-      .font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim).child(text);
+    return div().flex_none().px(3).border(1).border_color(t.raised)
+      .font_family(monoFont()).text_size(s.mono - 1.5).line_height(`${s.mono + 1}px`).text_color(t.dim).child(text);
   }
 
-  // Blocked by Mods, it shows what the tab bar does, and a click leads to what blocks it.
+  badges(v, entry) {
+    const texts = [];
+    if (entry.overlay && entry.opens === "sidebar") texts.push("may not fit");
+    if (!entry.installed) texts.push("not installed");
+    return texts.map(text => this.badge(v, text));
+  }
+
+  // Blocked by Mods, it shows what the tab bar does, and a click leads to what blocks it. A mod that isn't there can't
+  // say whether it is an applet: until it is back, or that is chosen on its row, there is nothing to check.
   checkbox(v, entry, blocked) {
     const { t, s } = v;
     const box = checkSize(s), on = entry.enabled && blocked === "";
+    const waits = waitsForMod(shared(PANEL_SETTINGS_KEY), this.catalog, entry.id);
     let tip = blocked;
-    if (!blocked) tip = on ? "Hide panel" : "Show panel";
+    if (waits) tip = "Its mod isn’t installed";
+    else if (!blocked) tip = on ? "Hide panel" : "Show panel";
     return h_flex().id(`panel-toggle-${entry.id}`).size(box).flex_none().items_center().justify_center()
       .border(1).border_color(on ? t.accent : t.raised).when(on, el => el.bg(veil(t.accent, "2e")))
-      .text_color(t.accent).cursor_pointer().tooltip(tip)
+      .text_color(t.accent).when(!waits, el => el.cursor_pointer()).tooltip(tip)
       .on_click((_e, cx) => {
-        if (this.drag?.moving) return;
+        if (waits || this.drag?.moving) return;
         if (blocked) { this.openMods(entry.id); return; }
         this.toggleEntry(entry);
         cx.notify();
@@ -274,12 +287,23 @@ export class PanelsPanel {
       .child(div().font_family(monoFont()).text_size(s.mono + 1).child(dir < 0 ? "↑" : "↓"));
   }
 
+  // An applet has no half: its room stays, so the choices line up from row to row.
   halfControl(v, entry) {
-    return halfControl(v, entry, { width: v.s.row - 6, height: v.s.row - 4, choose: (half, cx) => {
+    const width = v.s.row - 6;
+    if (entry.opens === "applet") return div().flex_none().w(2 * width + 2);
+    return halfControl(v, entry, { width, height: v.s.row - 4, choose: (half, cx) => {
       if (this.drag?.moving) return;
       this.chooseHalf(entry, half);
       cx.notify();
     } });
+  }
+
+  opensControl(v, entry) {
+    return opensControl(v, entry, (opens, cx) => {
+      if (this.drag?.moving) return;
+      this.chooseOpens(entry, opens);
+      cx.notify();
+    });
   }
 
   // The settings window at that mod's row, with its question. The menu under this dialog goes too: it would cover it.
@@ -452,12 +476,13 @@ export class PanelsPanel {
     let opacity = 1;
     if (v.moving && v.dragged === entry.id) opacity = DRAG_DIM;
     else if (!entry.installed) opacity = 0.45;
+    const badges = this.badges(v, entry), named = entry.name !== entry.title;
+    // Under the title: beside it, an external's choices would leave it no room.
     const titles = v_flex().flex_1().min_w(0).justify_center().gap(1)
       .child(div().truncate().text_size(s.text).font_medium().text_color(entry.enabled && !blocked ? t.foreground : t.muted).child(entry.title))
-      .when(entry.name !== entry.title, el => el.child(div().truncate().font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim).child(entry.name)));
-    const badges = h_flex().flex_none().gap(4).items_center()
-      .when(entry.overlay, el => el.child(this.badge(v, "may not fit")))
-      .when(!entry.installed, el => el.child(this.badge(v, "not installed")));
+      .when(named || badges.length > 0, el => el.child(h_flex().w_full().min_w(0).gap(6).items_center()
+        .when(named, line => line.child(div().min_w(0).truncate().font_family(monoFont()).text_size(s.mono - 1).text_color(t.dim).child(entry.name)))
+        .children(badges)));
     // The accent line where the dragged row would land, in the gap above the row (or below the last).
     const line = side => div().absolute().left(0).right(0).h(2).bg(t.accent).when(side === "before", el => el.top(-Math.floor(s.gap / 2) - 1)).when(side === "after", el => el.bottom(-Math.floor(s.gap / 2) - 1));
     return h_flex().id(`panel-row-${entry.id}`).relative().flex_none().h(s.row + 8).px(8).gap(s.gap + 2).items_center()
@@ -470,7 +495,7 @@ export class PanelsPanel {
       .child(this.checkbox(v, entry, blocked))
       .child(this.iconCell(v, entry))
       .child(titles)
-      .child(badges)
+      .when(entry.kind === "external", el => el.child(this.opensControl(v, entry)))
       .child(blocked ? this.whyButton(v, entry, blocked) : this.halfControl(v, entry))
       .child(h_flex().flex_none().gap(2).items_center()
         .child(this.moveButton(v, entry, i, -1))
@@ -514,7 +539,8 @@ export class PanelsPanel {
     const { primary, other } = arrangePanelSections(v.panels);
     const line = text => div().text_size(s.mono - 1).text_color(t.dim).child(text);
     const hint = v_flex().flex_none().gap(2).child(line("Drag the grip, or use ↑ ↓, to reorder."))
-      .child(line(v.panels.every(entry => entry.half === "upper")
+      .when(v.panels.some(entry => entry.kind === "external"), el => el.child(line("Applet: a window above the space, for a mod too wide for the side panel.")))
+      .child(line(v.panels.every(entry => entry.half === "upper" || entry.opens === "applet")
         ? "Move a panel to the lower half to see two at once."
         : "Shift-click a panel’s button to move it to the other half."));
     return v_flex().flex_none().gap(s.gap).child(this.section(v, primary))

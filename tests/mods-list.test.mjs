@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { FEATURES, modSwitches } from "../lib/mod-switches.js";
 import { CORE_MODS, MOD_GROUPS, modCount, modQuestion, modRow, withAllOn, withTurns } from "../mods/kumi-side/mods-list.js";
-import { panelBlocked, panelLines, withPanelShown } from "../mods/kumi-side/panel-lines.js";
+import { panelBlocked, panelLines } from "../mods/kumi-side/panel-lines.js";
+import { withPanelShown } from "../mods/kumi-side/panel-settings.js";
 
 const choices = (off = [], items = undefined) => ({ mods: { v: 1, off }, panels: items && { v: 1, items } });
 const textOf = id => MOD_GROUPS.flatMap(({ mods }) => mods).find(mod => mod.id === id);

@@ -52,13 +52,17 @@ const SVG_LIMIT = 48;
 /**
  * @typedef {{ icon: string, tint: boolean }} PublishedPanelButton
  * @typedef {"upper" | "lower"} PanelHalf
- * @typedef {{ id: string, enabled: boolean, icon?: string, half?: "lower" }} PanelSettingItem absent `half`: upper
+ * @typedef {"sidebar" | "applet"} PanelOpens where a panel opens: in the side panel, or as an applet, a window above the space
+ * @typedef {{ width: number | null, height: number | null }} OverlaySize px, or up to 1 a share of the window; null: not declared
+ * @typedef {{ id: string, enabled: boolean, icon?: string, half?: "lower", opens?: PanelOpens }} PanelSettingItem
+ *   absent `half`: upper; absent `opens` (externals only): see effectiveOpens()
  * @typedef {{ v: 1, items: PanelSettingItem[] }} PanelSettings
- * @typedef {{ name: string, title: string, place: string | null, overlay: boolean,
+ * @typedef {{ name: string, title: string, place: string | null, overlay: boolean, overlaySize: OverlaySize | null,
  *   icon: string | null, svgs: string[], eligible: boolean, reason: string | null }} DiscoveredPanelMod
  * @typedef {{ id: string, kind: "builtin" | "external", name: string, title: string,
  *   icon: string | null, iconSource: "user" | "mod" | null, enabled: boolean,
- *   installed: boolean, eligible: boolean, overlay: boolean, half: PanelHalf }} PanelEntry
+ *   installed: boolean, eligible: boolean, overlay: boolean,
+ *   overlaySize: OverlaySize | null, half: PanelHalf, opens: PanelOpens }} PanelEntry
  */
 
 /** @returns {value is Record<string, any>} */
@@ -143,6 +147,11 @@ function appendCatalogExternals(items, catalog) {
   return items;
 }
 
+/** @returns {value is PanelOpens} */
+function isOpens(value) {
+  return value === "sidebar" || value === "applet";
+}
+
 /** @returns {PanelSettingItem | null} */
 function validPanelItem(entry) {
   if (!isRecord(entry)) return null;
@@ -159,6 +168,7 @@ function validPanelItem(entry) {
   const icon = movedIconChoice(entry.icon);
   if (validIconChoice(icon)) item.icon = icon;
   if (entry.half === "lower") item.half = "lower";
+  if (extName(id) !== null && isOpens(entry.opens)) item.opens = entry.opens;
   return item;
 }
 
@@ -198,6 +208,7 @@ function defaultItems(catalog) {
  * `mods/kumi-side/icons/lucide/`, and `mods/<name>/…` of a Power Tools mod Kumi now ships as a
  * clone (hide-names, project-search…) to `mods/kumi-<name>/…`.
  * `half: "lower"` keeps a panel's home in the lower half; absent or any other value is the upper one.
+ * `opens` keeps an external's `"sidebar"` or `"applet"`; any other value, or one on a builtin, is dropped.
  * Externals absent from the settings are disabled: when `catalog` is given they are
  * appended listed with `enabled: false` (eligible ones only, in catalog order);
  * without a catalog they stay unlisted. Choices for mods not currently installed
@@ -236,6 +247,47 @@ export function withPanelHalves(raw, catalog, halves) {
     const { half: _half, ...rest } = item;
     return halves[item.id] === "lower" ? { ...rest, half: "lower" } : rest;
   }) };
+}
+
+/**
+ * Whether checking an external has to wait for its mod: it isn't installed, and nothing says how it opens, which only
+ * its `mod.json` could.
+ * @param {unknown} raw @param {unknown} catalog as for normalizePanelSettings @param {string} id
+ */
+export function waitsForMod(raw, catalog, id) {
+  const name = extName(id), item = normalizePanelSettings(raw).items.find((entry) => entry.id === id);
+  if (name === null || item === undefined || catalogByName(catalog).has(name)) return false;
+  return !item.enabled && item.opens === undefined;
+}
+
+/**
+ * The settings with one panel's button shown or hidden; unchanged for one that waitsForMod(). An external's effective `opens` is written with it: what an
+ * absent one means depends on `enabled`, so either change would otherwise move the panel.
+ * @param {unknown} raw @param {unknown} catalog as for normalizePanelSettings
+ * @param {string} id @param {boolean} enabled
+ * @returns {PanelSettings}
+ */
+export function withPanelShown(raw, catalog, id, enabled) {
+  const { v, items } = normalizePanelSettings(raw, catalog);
+  if (enabled && waitsForMod(raw, catalog, id)) return { v, items };
+  const byName = catalogByName(catalog);
+  return { v, items: items.map((item) => {
+    if (item.id !== id) return item;
+    const name = extName(id);
+    return name === null ? { ...item, enabled } : { ...item, enabled, opens: effectiveOpens(item, byName.get(name)) };
+  }) };
+}
+
+/**
+ * The settings with one external opening in the side panel or as an applet; a builtin stays as it is.
+ * @param {unknown} raw @param {unknown} catalog as for normalizePanelSettings
+ * @param {string} id @param {PanelOpens} opens
+ * @returns {PanelSettings}
+ */
+export function withPanelOpens(raw, catalog, id, opens) {
+  const { v, items } = normalizePanelSettings(raw, catalog);
+  if (extName(id) === null) return { v, items };
+  return { v, items: items.map((item) => (item.id === id ? { ...item, opens } : item)) };
 }
 
 function joinPath(base, ...parts) {
@@ -285,6 +337,17 @@ function manifestPlace(manifest) {
   return manifest.place;
 }
 
+function declaredLength(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** @returns {OverlaySize | null} */
+function manifestOverlaySize(manifest) {
+  if (manifest === null || !manifest.overlay) return null;
+  const { width, height } = isRecord(manifest.overlay) ? manifest.overlay : /** @type {Record<string, any>} */ ({});
+  return { width: declaredLength(width), height: declaredLength(height) };
+}
+
 // A mod's other svgs are its own UI's icons (commit, trash…), never its identity: without
 // `icon.svg` or `<name>.svg` it has no icon, and the tab bar draws its initial.
 function pickIconFile(entries, name) {
@@ -325,8 +388,8 @@ function eligibilityReason(name, manifestValid, hasMain) {
  * an unreadable/invalid manifest gives `eligible: false, reason: "invalid"`.
  * `reason` is null when eligible, else "no-view" (no `main.js`), "builtin" (already
  * an integrated panel's mod) or "kumi" (Kumi infrastructure, any `kumi-*` folder).
- * `overlay` only flags a display risk; it never affects eligibility, and neither
- * does `place: "none"` on its own. `icon` is the appHome-relative path Herdr's
+ * `overlay` only says the mod is made to open as one; it never affects eligibility, and neither
+ * does `place: "none"` on its own. `overlaySize`: the width and height it declares, null without an overlay. `icon` is the appHome-relative path Herdr's
  * `svg()` takes (`mods/<name>/<file>.svg`): `icon.svg`, else `<name>.svg`, else null.
  * `svgs` lists the folder's `.svg` files the same way, sorted, at most 48, for the
  * icon picker (empty without a directory listing).
@@ -364,6 +427,7 @@ export async function discoverPanelMods(options) {
       title: manifestTitle(manifest, name),
       place: manifestPlace(manifest),
       overlay: manifest !== null && Boolean(manifest.overlay),
+      overlaySize: manifestOverlaySize(manifest),
       icon: iconFile === null ? null : `mods/${name}/${iconFile}`,
       svgs: svgPaths(entries, name),
       eligible: reason === null,
@@ -399,12 +463,23 @@ function homeHalf(item) {
   return item.half === "lower" ? "lower" : "upper";
 }
 
+/**
+ * An external's choice, else the default: one already enabled was put in the side panel before there was a choice,
+ * and stays there; a new one made to open as an overlay opens as an applet.
+ * @param {PanelSettingItem} item @param {unknown} catalogEntry @returns {PanelOpens}
+ */
+function effectiveOpens(item, catalogEntry) {
+  if (item.opens !== undefined) return item.opens;
+  if (item.enabled) return "sidebar";
+  return isRecord(catalogEntry) && catalogEntry.overlay ? "applet" : "sidebar";
+}
+
 /** @returns {PanelEntry} */
 function externalEntry(item, name, catalogEntry) {
-  const { id, enabled } = item;
+  const { id, enabled } = item, opens = effectiveOpens(item, catalogEntry);
   if (catalogEntry === undefined) {
     return { id, kind: "external", name, title: name, ...entryIcon(item, {}), enabled,
-      installed: false, eligible: false, overlay: false, half: homeHalf(item) };
+      installed: false, eligible: false, overlay: false, overlaySize: null, half: homeHalf(item), opens };
   }
   const cat = isRecord(catalogEntry) ? catalogEntry : {};
   let title = name;
@@ -412,7 +487,7 @@ function externalEntry(item, name, catalogEntry) {
   let eligible = true;
   if (cat.eligible !== undefined) eligible = Boolean(cat.eligible);
   return { id, kind: "external", name, title, ...entryIcon(item, cat), enabled, installed: true,
-    eligible, overlay: Boolean(cat.overlay), half: homeHalf(item) };
+    eligible, overlay: Boolean(cat.overlay), overlaySize: cat.overlaySize ?? null, half: homeHalf(item), opens };
 }
 
 /**
@@ -430,7 +505,7 @@ function entryForItem(item, byName) {
   if (builtin !== undefined) {
     return { id: item.id, kind: "builtin", name: builtin.mod, title: builtin.title,
       ...entryIcon(item, builtin), enabled: item.enabled, installed: builtinInstalled(builtin, byName),
-      eligible: true, overlay: false, half: homeHalf(item) };
+      eligible: true, overlay: false, overlaySize: null, half: homeHalf(item), opens: "sidebar" };
   }
   const name = extName(item.id) ?? item.id;
   return externalEntry(item, name, byName.get(name));
@@ -438,7 +513,7 @@ function entryForItem(item, byName) {
 
 /**
  * The effective panels in settings order, for the UI and the layout composition:
- * filter on `enabled && installed && eligible` to compose. Builtins are always
+ * filter on `enabled && installed && eligible` to compose (and `opens === "sidebar"`: an applet has no block). Builtins are always
  * eligible (`name` is their mod folder) and installed when the catalog lists that
  * folder (GitLab without gitlab-reviews is not); before any discovery (no catalog,
  * or an empty one) every builtin counts installed. An external with no catalog
@@ -446,7 +521,7 @@ function entryForItem(item, byName) {
  * catalog externals missing from the settings join it as disabled (see
  * normalizePanelSettings). `settings` may be raw shared() output. A panel's `icon` is the
  * user's valid choice (`iconSource: "user"`), else a builtin's predefined icon or an
- * external mod's own (`"mod"`), else null (its initial). `half` is its home half.
+ * external mod's own (`"mod"`), else null (its initial). `half` is its home half, `opens` where a click opens it.
  * @param {unknown} settings
  * @param {unknown} [catalog] entries as from discoverPanelMods
  * @returns {PanelEntry[]}

@@ -22,6 +22,9 @@ import { TabMaps } from "./tab-map.js";
 import { panelHomes, panelNodes, panelTip, shownPair, togglePair } from "./panel-halves.js";
 import { HalfMenu, menuFrame, menuRow, openHalfMenu, openMenu } from "./panel-menu.js";
 import { SplitPanel, followSettings, shownNow } from "./split-panel.js";
+// kumi: the panels that open in a window above the space.
+import { appletTip, isApplet } from "./applet-state.js";
+import { AppletBar, appletChange, appletLook, appletMark, appletOpen, closeStrayApplets, toggleApplet } from "./applets.js";
 // kumi: Kumi's self-updater (update/updater.js); kumi-tabs hosts it as it shows in both layouts.
 import { startUpdater, updateCommand } from "./update/host.js";
 
@@ -102,6 +105,12 @@ export default class Tabs extends View {
     }
     // kumi: a panel button's own menu (its right click).
     if (props()?.panelHalf) { this.halfMenu = new HalfMenu(props().panelHalf, cx); return; }
+    // kumi: the title bar of an applet's window.
+    if (props()?.applet) {
+      this.appletBar = new AppletBar(props().applet, props().overlay, cx);
+      this.close = () => this.appletBar.closed();
+      return;
+    }
     this.pressed = null;
     // names: the tab held, for the drag's feedback: { id, x, y } where it was pressed (window px);
     // `moving` once the pointer left that spot; `gap`, where it would land (0: before the first
@@ -118,7 +127,8 @@ export default class Tabs extends View {
     // kumi: where each tab's panes stand, for its mini-map.
     this.maps = new TabMaps();
     if (!checking()) {
-      const stopSync = startPanelSync(cx, followSettings);
+      const stopSync = startPanelSync(cx, cx => { followSettings(cx); closeStrayApplets(); });
+      cx.spawn(async cx => { for (;;) { await appletChange(); cx.notify(); } });
       const stopUpdater = startUpdater(cx);
       this.keeper = new Keeper(cx);
       // kumi: what the settings window left to do when Glass switched the layout; a hidden sidebar starts no mod for it.
@@ -221,7 +231,9 @@ export default class Tabs extends View {
   }
 
   // kumi: a click on a panel's button or row; with Shift, it opens in the other half, its home from then on.
+  // An applet's button opens its window, whatever is held.
   pressPanel(panel, e, cx) {
+    if (panel.kind === "applet") { toggleApplet(panel); return; }
     if (e?.modifiers?.shift && panel.movable) this.split.openInOther(spaces().find(p => p.active), panel.id, cx);
     else this.togglePanel(panel.id, cx);
   }
@@ -378,7 +390,7 @@ export default class Tabs extends View {
     const close = () => closeOverlay(props().overlay);
     const panels = this.panelMenu.panels ?? [];
     const pair = shownPair(panelNodes(layout()));
-    const lit = p => pair[p.half] === p.id;
+    const lit = p => (p.kind === "applet" ? appletOpen(p.id) : pair[p.half] === p.id);
     const pick = (p, e, cx) => { close(); this.pressPanel(p, e, cx); };
     return menuFrame(t, "hidden-panels", this.panelMenu, panels.length)
       .on_key_down((e, cx) => {
@@ -398,7 +410,8 @@ export default class Tabs extends View {
         .when(p.movable, el => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); close(); openHalfMenu(p); }))
         .child(this.panelIconEl(t, p, lit(p) ? t.foreground : t.muted))
         .child(div().flex_1().min_w(0).truncate().child(p.label))
-        .when(lit(p), el => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.accent)))));
+        .when(p.kind === "applet", el => el.child(appletMark(lit(p) ? t.accent : t.dim)))
+        .when(lit(p) && p.kind !== "applet", el => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.accent)))));
   }
 
   // kumi: a panel button's icon as an element, through the one pipeline the toolbar and this
@@ -430,6 +443,7 @@ export default class Tabs extends View {
     if (this.menu) return this.renderMenu(t);
     if (this.panelMenu) return this.renderPanelMenu(t);
     if (this.halfMenu) return this.halfMenu.render(t);
+    if (this.appletBar) return this.appletBar.render(t, panel => this.panelIconEl(t, panel, t.foreground));
     // kumi: the agents' state history, for every mod that shows it.
     this.keeper?.watch(cx);
     const space = spaces().find(p => p.active);
@@ -493,7 +507,7 @@ export default class Tabs extends View {
   // in its order, kept only when the layout has the block — Files also needs `workspace.panels`,
   // Search and GitLab their mod in the slot. Changes/Git and Jujutsu are not in the settings:
   // they keep their place beside Sessions (else after Search, else Files, else first). An external
-  // shows only once its generated block is in the layout. The catalog comes from panel-sync.
+  // shows only once its generated block is in the layout, an applet at once: it has none. The catalog comes from panel-sync.
   // `half`: where its block is; `movable`: the settings know it, and the layout has two halves.
   panelDescriptors(body, homes, workspace, flags) {
     const entries = panelEntries(shared(PANEL_SETTINGS_KEY), panelCatalog());
@@ -507,13 +521,15 @@ export default class Tabs extends View {
     if (flags.jj) fixed.push({ id: "jj", kind: "jj", label: "Jujutsu", icon: "mods/changes/changes.svg" });
     const split = body?.children.length > 1;
     return this.withFixedPanels(panels, fixed)
-      .map(panel => ({ ...panel, half: homes.get(panel.id) ?? "upper", movable: split && !fixed.includes(panel) }));
+      .map(panel => (panel.kind === "applet" ? { ...panel, half: "upper", movable: false }
+        : { ...panel, half: homes.get(panel.id) ?? "upper", movable: split && !fixed.includes(panel) }));
   }
 
   descriptorOf(entry, body, workspace, flags) {
     // kumi: chosen, installed and on: a builtin whose mod folder is missing gets no button, nor does
     // Files or Search without the Editor (mod-switches.js).
     if (!panelHasButton(entry) || !modLive(shared, entry.id)) return null;
+    if (isApplet(entry)) return { id: entry.id, kind: "applet", mod: entry.name, label: entry.title, icon: entry.icon, iconSource: entry.iconSource };
     if (entry.kind === "external") {
       return findNode(body, entry.id) ? { id: entry.id, kind: "external", mod: entry.name, label: entry.title, icon: entry.icon, iconSource: entry.iconSource } : null;
     }
@@ -547,7 +563,7 @@ export default class Tabs extends View {
     const editor = Boolean(this.hasEditor && selected && (editorThere || modLive(shared, "editor")));
     const editorOpen = editor && editorThere;
     const tools = [editor && "editor", ...panels.map(p => p.id === "changes" && flags.git ? "git" : p.id)].filter(Boolean);
-    return { enabled, nodes, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.map(p => p.id),
+    return { enabled, nodes, panel, body, ...flags, changes, editor, editorOpen, tools, panels, panelIds: panels.filter(p => p.kind !== "applet").map(p => p.id),
       pair: shownPair(nodes), spread: panels.some(p => p.half === "lower") };
   }
 
@@ -722,7 +738,16 @@ export default class Tabs extends View {
     return half === "lower" ? edge.border_b(2) : edge.border_t(2);
   }
 
+  // kumi: an applet's button is never lit as a panel's is: its corner mark and its icon say whether it is open.
+  appletButton(v, panel) {
+    const { t } = v, open = appletOpen(panel.id);
+    const icon = this.panelButtonGlyph(panel) ?? this.initialIcon(t, panel.label, open ? t.foreground : t.muted);
+    return appletLook(this.toolButton(v, `panel-${panel.id}`, panel.label, icon, false, (e, cx) => this.pressPanel(panel, e, cx),
+      appletTip(panel.label, open)), t, { open, cell: v.cell, labels: v.panelLabels });
+  }
+
   panelToolButton(v, panel) {
+    if (panel.kind === "applet") return this.appletButton(v, panel);
     const { t } = v, on = v.pair[panel.half] === panel.id;
     const icon = this.panelButtonGlyph(panel) ?? this.initialIcon(t, panel.label, on ? t.foreground : t.muted);
     return this.toolButton(v, `panel-${panel.id}`, panel.label, icon, on, (e, cx) => this.pressPanel(panel, e, cx),

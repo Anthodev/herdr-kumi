@@ -17,7 +17,7 @@ const REPAIR_WAIT_MS = 10_000;
 const REPAIR_DEDUPE_MS = 1500;
 
 // kumi: the latest catalog reconcile discovered, for the tab bar's external panel buttons
-// (titles/icons); empty until the first run settles, and when no layout is managed.
+// (titles/icons); empty until the first run settles.
 /** @type {import("./panel-settings.js").DiscoveredPanelMod[]} */
 let catalog = [];
 export function panelCatalog() {
@@ -60,7 +60,7 @@ function watchTargets(mods, results) {
     if (!targets.has(folder)) targets.set(folder, new Set());
     targets.get(folder).add(basePath);
   }
-  if (targets.size) targets.set(mods, null);
+  targets.set(mods, null);
   return targets;
 }
 
@@ -177,7 +177,7 @@ class PanelSync {
       // A failed install must not stop the panels of an already managed layout.
       const install = await this.#attempt("install", () => bootstrap(io, { appHome, themeNames, repair }));
       const results = await this.#attempt("panel layout", () => reconcile(io, {
-        appHome, settingsRaw, modsRaw, themeNames, onCatalog: found => { catalog = found; },
+        appHome, settingsRaw, modsRaw, themeNames, onCatalog: found => this.#keepCatalog(cx, found),
       }));
       if (this.#closed) return;
       if (results) this.#syncWatches(cx, watchTargets(`${appHome}/mods`, results));
@@ -191,6 +191,13 @@ class PanelSync {
       // Not the timer of a repair asked again during this one.
       if (repair && this.#repairAskedAt === askedAt) this.#overdue?.cancel();
     }
+  }
+
+  /** The buttons depend on it, and nothing else redraws them when a mod comes or goes. @param {AsyncContext} cx */
+  #keepCatalog(cx, found) {
+    const changed = JSON.stringify(found) !== JSON.stringify(catalog);
+    catalog = found;
+    if (changed && !this.#closed) cx.notify();
   }
 
   /** Logs a part's error once until it succeeds again. @template T @param {string} part @param {() => Promise<T>} task */

@@ -1,7 +1,7 @@
-// kumi: what the menu and the Panels dialog both draw of a side panel: its icon and its half.
+// kumi: what the menu and the Panels dialog draw of a panel: its icon, its half, and whether it opens as an applet.
 import { image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { glyph } from "./eva.js";
+import { glyph, segment, segments } from "./eva.js";
 import { halfMark } from "./half-mark.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
@@ -38,4 +38,20 @@ export function halfControl({ t }, entry, o) {
       .child(halfMark(on ? t.accent : t.dim, half));
   };
   return h_flex().flex_none().h(o.height).border(1).border_color(t.raised).child(segment("upper")).child(segment("lower"));
+}
+
+/** @type {{ opens: import("./panel-settings.js").PanelOpens, text: string, tip: string }[]} */
+const OPENS = [
+  { opens: "sidebar", text: "Sidebar", tip: "Opens in the side panel" },
+  { opens: "applet", text: "Applet", tip: "Opens in a window above the space" },
+];
+
+/**
+ * How an external mod opens: in the side panel, or as an applet.
+ * @param {{ t: Record<string, Color> }} v @param {import("./panel-settings.js").PanelEntry} entry
+ * @param {(opens: import("./panel-settings.js").PanelOpens, cx: import("gpui-kit").Context) => void} choose
+ */
+export function opensControl({ t }, entry, choose) {
+  return segments(t, OPENS.map(({ opens, text, tip }) => segment(t, text, entry.opens === opens).id(`panel-${opens}-${entry.id}`)
+    .tooltip(tip).accessibility_label(`${entry.title}: ${text}`).on_click((_e, cx) => choose(opens, cx))));
 }

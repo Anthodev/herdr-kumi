@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(panels): open wide mods as applets
+
 ## [3.3.1] - 2026-12-25
 
 ### Fixed

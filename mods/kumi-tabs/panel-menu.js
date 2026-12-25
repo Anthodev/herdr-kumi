@@ -36,7 +36,7 @@ export function openHalfMenu({ id, label }) {
 // kumi-side's Panels dialog, as its Layout settings open it.
 function openPanelsDialog() {
   const { compact } = sizes();
-  openOverlay({ mod: "kumi-side", kind: "dialog", frame: "none", width: compact ? 384 : 448, height: compact ? 480 : 560, props: { panels: true } });
+  openOverlay({ mod: "kumi-side", kind: "dialog", frame: "none", width: compact ? 440 : 520, height: compact ? 480 : 560, props: { panels: true } });
 }
 
 const lucide = name => `mods/kumi-side/icons/lucide/${name}.svg`;

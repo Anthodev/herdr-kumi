@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   BUILTIN_PANELS, BUILTIN_PANEL_IDS, PANEL_SETTINGS_KEY,
   discoverPanelMods, extId, extName, normalizePanelSettings, panelEntries, panelIconChoices, withPanelHalves,
+  withPanelOpens, withPanelShown, waitsForMod,
 } from "../lib/panel-settings.js";
 
 const builtinItems = (enabled = true) => BUILTIN_PANEL_IDS.map((id) => ({ id, enabled }));
@@ -141,7 +142,7 @@ test("a choice for an uninstalled mod is kept and reappears with the mod", () =>
   const gone = panelEntries(kept, [{ name: "other", title: "Other", icon: null, eligible: true, overlay: false }]);
   assert.deepEqual(gone.find((entry) => entry.id === "ext-back"), {
     id: "ext-back", kind: "external", name: "back", title: "back", icon: null, iconSource: null,
-    enabled: true, installed: false, eligible: false, overlay: false, half: "upper",
+    enabled: true, installed: false, eligible: false, overlay: false, overlaySize: null, half: "upper", opens: "sidebar",
   });
 
   const back = panelEntries(kept, [{
@@ -149,7 +150,7 @@ test("a choice for an uninstalled mod is kept and reappears with the mod", () =>
   }]);
   assert.deepEqual(back.find((entry) => entry.id === "ext-back"), {
     id: "ext-back", kind: "external", name: "back", title: "Back", icon: "mods/back/icon.svg",
-    iconSource: "mod", enabled: true, installed: true, eligible: true, overlay: true, half: "upper",
+    iconSource: "mod", enabled: true, installed: true, eligible: true, overlay: true, overlaySize: null, half: "upper", opens: "sidebar",
   });
 });
 
@@ -352,13 +353,13 @@ test("discovery classifies mods, sorts by name and takes only an identity icon",
   ]);
   const byName = new Map(catalog.map((entry) => [entry.name, entry]));
   assert.deepEqual(byName.get("alpha-mod"), {
-    name: "alpha-mod", title: "Alpha", place: "right", overlay: true,
+    name: "alpha-mod", title: "Alpha", place: "right", overlay: true, overlaySize: { width: null, height: null },
     icon: "mods/alpha-mod/icon.svg",
     svgs: ["mods/alpha-mod/alpha-mod.svg", "mods/alpha-mod/icon.svg", "mods/alpha-mod/zebra.svg"],
     eligible: true, reason: null,
   });
   assert.deepEqual(byName.get("beta-mod"), {
-    name: "beta-mod", title: "beta-mod", place: null, overlay: false,
+    name: "beta-mod", title: "beta-mod", place: null, overlay: false, overlaySize: null,
     icon: "mods/beta-mod/beta-mod.svg",
     svgs: ["mods/beta-mod/aaa.svg", "mods/beta-mod/beta-mod.svg", "mods/beta-mod/zzz.svg"],
     eligible: true, reason: null,
@@ -371,7 +372,7 @@ test("discovery classifies mods, sorts by name and takes only an identity icon",
   assert.equal(byName.get("epsilon-none").eligible, true);
   assert.equal(byName.get("epsilon-none").place, "none");
   assert.deepEqual(byName.get("gamma-no-view"), {
-    name: "gamma-no-view", title: "Gamma", place: null, overlay: false,
+    name: "gamma-no-view", title: "Gamma", place: null, overlay: false, overlaySize: null,
     icon: null, svgs: [], eligible: false, reason: "no-view",
   });
   for (const name of ["kumi-files", "kumi-sessions", "kumi-project-search", "gitlab-reviews"]) {
@@ -381,7 +382,7 @@ test("discovery classifies mods, sorts by name and takes only an identity icon",
   assert.equal(byName.get("project-search").reason, null);
   assert.equal(byName.get("kumi-thing").reason, "kumi");
   assert.deepEqual(byName.get("broken"), {
-    name: "broken", title: "broken", place: null, overlay: false,
+    name: "broken", title: "broken", place: null, overlay: false, overlaySize: null,
     icon: "mods/broken/icon.svg", svgs: ["mods/broken/icon.svg"], eligible: false, reason: "invalid",
   });
   assert.equal(byName.get("broken-array").reason, "invalid");
@@ -417,7 +418,7 @@ test("discovery falls back to readText probes without a directory listing", asyn
     readText: async (path) => texts.get(path) ?? null,
   });
   assert.deepEqual(catalog, [{
-    name: "fallback", title: "Fallback", place: null, overlay: false,
+    name: "fallback", title: "Fallback", place: null, overlay: false, overlaySize: null,
     icon: "mods/fallback/icon.svg", svgs: [], eligible: true, reason: null,
   }]);
 });
@@ -459,7 +460,7 @@ test("an fs-based discovery follows a symlinked mod folder", async (t) => {
   });
   assert.deepEqual(catalog.map((entry) => entry.name), ["linked", "plain"]);
   assert.deepEqual(catalog[0], {
-    name: "linked", title: "Linked", place: "right", overlay: false,
+    name: "linked", title: "Linked", place: "right", overlay: false, overlaySize: null,
     icon: "mods/linked/icon.svg", svgs: ["mods/linked/icon.svg", "mods/linked/other.svg"],
     eligible: true, reason: null,
   });
@@ -477,11 +478,11 @@ test("panelEntries describes builtins and appends catalog externals disabled", (
     ["files", "search", "sessions", "notes", "gitlab", "ext-alpha"]);
   assert.deepEqual(entries[0], {
     id: "files", kind: "builtin", name: "kumi-files", title: "Files",
-    icon: "mods/kumi-side/icons/lucide/folder.svg", iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false, half: "upper",
+    icon: "mods/kumi-side/icons/lucide/folder.svg", iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false, overlaySize: null, half: "upper", opens: "sidebar",
   });
   assert.deepEqual(entries.at(-1), {
     id: "ext-alpha", kind: "external", name: "alpha", title: "Alpha", icon: "mods/alpha/icon.svg",
-    iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false, half: "upper",
+    iconSource: "mod", enabled: false, installed: true, eligible: true, overlay: false, overlaySize: null, half: "upper", opens: "sidebar",
   });
 });
 
@@ -520,7 +521,7 @@ test("a builtin counts installed once a discovered catalog lists its mod folder"
   assert.deepEqual([gitlab.enabled, gitlab.installed, gitlab.eligible], [true, false, true], "the choice is kept");
   assert.deepEqual(panelEntries(undefined, discovered).at(-1), {
     id: "ext-project-search", kind: "external", name: "project-search", title: "Search", icon: null,
-    iconSource: null, enabled: false, installed: true, eligible: true, overlay: false, half: "upper",
+    iconSource: null, enabled: false, installed: true, eligible: true, overlay: false, overlaySize: null, half: "upper", opens: "sidebar",
   });
 });
 
@@ -551,4 +552,83 @@ test("moving panels changes their home and nothing else", () => {
   ] };
   assert.deepEqual(withPanelHalves(raw, undefined, { sessions: "lower", files: "upper", gone: "lower" }).items, [
     { ...raw.items[0], half: "lower" }, { id: "files", enabled: true }, raw.items[2], raw.items[3], raw.items[4]]);
+});
+
+const OPENS_CATALOG = [
+  { name: "wide", eligible: true, overlay: true, overlaySize: { width: 980, height: 0.86 } },
+  { name: "slim", eligible: true, overlay: false },
+];
+const opensOf = (raw, catalog = OPENS_CATALOG) =>
+  Object.fromEntries(panelEntries(raw, catalog).filter((entry) => entry.kind === "external").map((entry) => [entry.name, entry.opens]));
+const item = (raw, id) => raw.items.find((entry) => entry.id === id);
+
+test("without a choice, an enabled external stays in the side panel and a new overlay mod is an applet", () => {
+  assert.deepEqual(opensOf(undefined), { wide: "applet", slim: "sidebar" });
+  assert.deepEqual(opensOf({ v: 1, items: [{ id: "ext-wide" }, { id: "ext-slim", enabled: true }] }), { wide: "sidebar", slim: "sidebar" });
+  assert.deepEqual(opensOf({ v: 1, items: [{ id: "ext-wide", enabled: false }] }), { wide: "applet", slim: "sidebar" });
+  assert.deepEqual(opensOf({ v: 1, items: [{ id: "ext-wide", enabled: false }] }, []), { wide: "sidebar" }, "nothing says it has an overlay");
+});
+
+test("an explicit choice wins, whatever the mod declares; an invalid one or a builtin's is dropped", () => {
+  const items = [{ id: "ext-wide", enabled: true, opens: "applet" }, { id: "ext-slim", enabled: false, opens: "applet" },
+    { id: "files", enabled: true, opens: "applet" }];
+  assert.deepEqual(opensOf({ v: 1, items }), { wide: "applet", slim: "applet" });
+  assert.equal(panelEntries({ v: 1, items }, OPENS_CATALOG).find(({ id }) => id === "files").opens, "sidebar");
+  assert.equal("opens" in item(normalizePanelSettings({ v: 1, items }), "files"), false);
+  for (const opens of ["window", "", null, true, 1]) {
+    assert.equal("opens" in item(normalizePanelSettings({ v: 1, items: [{ id: "ext-wide", enabled: true, opens }] }), "ext-wide"), false);
+  }
+});
+
+test("checking a panel writes how it opens, so an applet stays one; unchecking doesn't move it either", () => {
+  const added = withPanelShown(undefined, OPENS_CATALOG, "ext-wide", true);
+  assert.deepEqual(item(added, "ext-wide"), { id: "ext-wide", enabled: true, opens: "applet" });
+  assert.equal(opensOf(added).wide, "applet");
+  // Placed before there was a choice, unchecked then checked again: back where it was.
+  const old = { v: 1, items: [{ id: "ext-wide", enabled: true, half: "lower" }] };
+  const back = withPanelShown(withPanelShown(old, OPENS_CATALOG, "ext-wide", false), OPENS_CATALOG, "ext-wide", true);
+  assert.deepEqual(item(back, "ext-wide"), { id: "ext-wide", enabled: true, half: "lower", opens: "sidebar" });
+  assert.deepEqual(item(withPanelShown(undefined, [], "files", false), "files"), { id: "files", enabled: false });
+});
+
+test("a mod that isn't installed can't be checked on a guess of how it opens", () => {
+  const raw = { v: 1, items: [{ id: "ext-wide", enabled: false }] };
+  assert.equal(waitsForMod(raw, [], "ext-wide"), true);
+  assert.deepEqual(item(withPanelShown(raw, [], "ext-wide", true), "ext-wide"), { id: "ext-wide", enabled: false });
+  assert.equal(waitsForMod(raw, OPENS_CATALOG, "ext-wide"), false, "back, it can");
+  assert.equal(item(withPanelShown(raw, OPENS_CATALOG, "ext-wide", true), "ext-wide").opens, "applet");
+  // With its choice known, off and on again, mod or not.
+  const known = withPanelOpens(raw, [], "ext-wide", "applet");
+  assert.deepEqual(item(withPanelShown(known, [], "ext-wide", true), "ext-wide"), { id: "ext-wide", enabled: true, opens: "applet" });
+  const off = withPanelShown({ v: 1, items: [{ id: "ext-wide", enabled: true }] }, [], "ext-wide", false);
+  assert.equal(item(off, "ext-wide").enabled, false, "unchecking is always possible");
+  assert.equal(waitsForMod(off, [], "ext-wide"), false, "and can be taken back");
+  assert.equal(waitsForMod(raw, [], "gitlab"), false);
+  assert.equal(waitsForMod(raw, [], "ext-never-seen"), false);
+});
+
+test("choosing how a panel opens keeps the rest, and other rewrites keep the choice", () => {
+  const icon = "mods/kumi-side/icons/lucide/box.svg";
+  const raw = { v: 1, items: [{ id: "ext-wide", enabled: true, icon, half: "lower" }] };
+  const applet = withPanelOpens(raw, OPENS_CATALOG, "ext-wide", "applet");
+  assert.deepEqual(item(applet, "ext-wide"), { id: "ext-wide", enabled: true, icon, half: "lower", opens: "applet" });
+  assert.equal(item(withPanelHalves(applet, OPENS_CATALOG, { "ext-wide": "upper" }), "ext-wide").opens, "applet");
+  assert.equal(item(normalizePanelSettings(applet), "ext-wide").opens, "applet", "even with its mod gone");
+  assert.equal("opens" in item(withPanelOpens(raw, OPENS_CATALOG, "files", "applet"), "files"), false);
+  assert.equal("opens" in raw.items[0], false, "the input is left alone");
+});
+
+test("discovery returns the size an overlay declares, valid lengths only", async () => {
+  const overlays = {
+    a: { kind: "dialog", width: 1280, height: 0.93 }, b: { width: 0, height: -2 }, c: { width: "80%", height: 300 }, d: true, e: undefined,
+  };
+  const catalog = await discoverPanelMods({
+    readDir: async (path) => (path === "mods" ? Object.keys(overlays) : ["mod.json", "main.js"]),
+    readText: async (path) => JSON.stringify({ overlay: overlays[path.split("/")[1]] }),
+  });
+  assert.deepEqual(catalog.map(({ overlay, overlaySize }) => [overlay, overlaySize]), [
+    [true, { width: 1280, height: 0.93 }], [true, { width: null, height: null }], [true, { width: null, height: 300 }],
+    [true, { width: null, height: null }], [false, null],
+  ]);
+  assert.deepEqual(panelEntries(undefined, catalog).find(({ name }) => name === "a").overlaySize, { width: 1280, height: 0.93 });
 });

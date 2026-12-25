@@ -1,7 +1,7 @@
 // kumi: the side panel's two halves at work: opens, closes and moves panels, and remembers each space's pair.
 import { checking, layout, notify, run, setShared, shared } from "herdr";
 import {
-  HALF_WEIGHTS, HALVES, atRest, closedPair, hasEmptyRoom, otherHalf, pairCommands, pairToKeep, pairToSave, panelHomes,
+  HALF_WEIGHTS, HALVES, atRest, closedPair, hasEmptyRoom, isClosed, otherHalf, pairCommands, pairToKeep, pairToSave, panelHomes,
   panelNodes, placePair, sameHomes, samePair, savedPair, shownPair,
 } from "./panel-halves.js";
 import { HALF_ROOMS, PANEL_SETTINGS_KEY, panelEntries, withPanelHalves } from "./panel-settings.js";
@@ -41,7 +41,13 @@ function savedPanels() {
   return {};
 }
 
-const savedOf = (/** @type {string} */ space) => savedPair(savedPanels()[space]);
+/** An applet isn't a panel any more: a space forgets the one it remembered. @param {string} space */
+function savedOf(space) {
+  const saved = savedPair(savedPanels()[space]);
+  if (!saved || isClosed(saved)) return saved;
+  const applets = new Set(entries().filter(entry => entry.opens === "applet").map(entry => entry.id));
+  return { upper: applets.has(saved.upper) ? null : saved.upper, lower: applets.has(saved.lower) ? null : saved.lower };
+}
 
 /** @param {string} space @param {PanelPair} pair */
 function savePair(space, pair) {

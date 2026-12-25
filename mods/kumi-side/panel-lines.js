@@ -2,7 +2,7 @@
 // showing (Layout settings › Mods). Pure, so tests/mods-list.test.mjs runs it in node.
 import { featureOf, modSwitches } from "./mod-switches.js";
 import { arrangePanelSections } from "./panel-order.js";
-import { normalizePanelSettings, panelEntries } from "./panel-settings.js";
+import { panelEntries } from "./panel-settings.js";
 
 /** @typedef {import("./panel-settings.js").PanelEntry} PanelEntry */
 
@@ -18,12 +18,6 @@ export function panelLines(panelsRaw, modsRaw, catalog) {
     lines: entries.filter(entry => entry.enabled && entry.installed && entry.eligible && live(entry.id)),
     total: arrangePanelSections(entries).primary.filter(entry => entry.installed).length,
   };
-}
-
-/** The settings with one panel's button shown or hidden. @param {unknown} raw @param {unknown} catalog @param {string} id @param {boolean} enabled */
-export function withPanelShown(raw, catalog, id, enabled) {
-  const { v, items } = normalizePanelSettings(raw, catalog);
-  return { v, items: items.map(item => (item.id === id ? { ...item, enabled } : item)) };
 }
 
 /**

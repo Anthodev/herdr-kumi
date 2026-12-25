@@ -164,8 +164,9 @@ export function composePanelLayout(baseText, settings, catalog, modsRaw) {
   const { upper, lower, room, blocks, parents, ids } = inspectTree(tree);
 
   const entries = panelEntries(settings, catalog);
+  // An applet opens in a window of its own (applets.js): it has no block.
   const external = entries.filter(entry =>
-    entry.kind === "external" && entry.enabled && entry.installed && entry.eligible);
+    entry.kind === "external" && entry.enabled && entry.installed && entry.eligible && entry.opens === "sidebar");
   const less = leaveOut(tree, parents, modsLeftOut(modsRaw, settings));
   const moved = lower !== null && moveToLower(upper, lower, entries);
   if (!external.length && !moved && !less) return baseText;
@@ -435,11 +436,9 @@ async function reconcileLayout(io, paths, { settingsRaw, modsRaw, catalog, theme
  */
 export async function reconcile(io, { appHome, settingsRaw, modsRaw, themeNames = null, onCatalog }) {
   const markers = await Promise.all(VARIANTS.map(variant => readMarker(io, appHome, variant)));
-  const catalog = markers.some(Boolean)
-    ? await discoverPanelMods({ modsDir: `${appHome}/mods`, readDir: io.readDir, readText: io.readText })
-    : [];
-  // kumi: the tab bar reads the catalog this run discovered (titles/icons) instead of rediscovering;
-  // when no layout is managed there are no generated blocks to name, so it stays empty.
+  // Whatever the markers say: an applet needs no block, so its button shows with an unmanaged layout too.
+  const catalog = await discoverPanelMods({ modsDir: `${appHome}/mods`, readDir: io.readDir, readText: io.readText });
+  // kumi: the tab bar reads the catalog this run discovered (titles/icons) instead of rediscovering.
   if (typeof onCatalog === "function") onCatalog(catalog);
   const results = await Promise.allSettled(markers.map(async (paths, index) => {
     const variant = VARIANTS[index];
