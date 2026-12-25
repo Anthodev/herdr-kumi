@@ -2,6 +2,7 @@
 // calls (never while `herdr-app check` loads the mod: checking() runs init for real).
 import { mkdir, readdir, unlink, writeFile } from "fs/promises";
 import { appHome, exec, knownAgents, notify, readTextFile, run, setShared, shared, updates, writeTextFile } from "herdr";
+import { closeApplets } from "../applets.js";
 import { openUpdateDialog } from "../eva.js";
 import { isUpdateCommand, sharedUpdater } from "./updater.js";
 
@@ -36,6 +37,7 @@ function herdrIo() {
     },
     knownAgents: () => knownAgents(),
     openDialog: openUpdateDialog,
+    closeApplets,
     async env(name) {
       const result = await exec("printenv", [name], { timeout: 5000 });
       return result.code === 0 ? result.stdout.trim() : null;

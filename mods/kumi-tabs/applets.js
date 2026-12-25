@@ -50,6 +50,11 @@ export function toggleApplet({ id, mod, label, icon, iconSource }) {
   });
 }
 
+/** Closes every applet: an older Kumi would draw its whole tab bar as their title bar, whose close button quits Herdr. */
+export function closeApplets() {
+  for (const overlay of windows.all()) closeApplet(overlay);
+}
+
 /** Closes the windows of panels unchecked, back in the side panel or uninstalled. Not before mods/ was read once. */
 export function closeStrayApplets() {
   if (!panelCatalog().length) return;

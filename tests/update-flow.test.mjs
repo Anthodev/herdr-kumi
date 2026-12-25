@@ -345,6 +345,7 @@ function makeIo(f) {
     updates: () => f.herdrUpdates,
     knownAgents: async () => [{ name: "nope", run: ["nope"], installed: false }, { name: "pi", run: ["pi"], installed: true }],
     openDialog: () => f.dialogs.push(Date.now()),
+    closeApplets: () => f.closeApplets?.(),
     env: async name => (name === "KUMI_UPDATE_SOURCE" ? f.source : null),
     now: () => Date.now() + f.offset,
     log: line => f.logs.push(line),
@@ -489,7 +490,13 @@ test("an update replaces, merges, carries and keeps exec bits; Undo puts the exa
   // Herdr writes its typings into the mods it loads: not an edit of the person's.
   put(join(home, FILES.gpui), "// written by a newer Herdr\n");
   put(join(home, "mods/kumi-newmod/gpui-kit.d.ts"), "// written by Herdr\n");
+  const closedAt = [];
+  f.closeApplets = () => {
+    closedAt.push(read(home, "mods/kumi-tabs/install/VERSION").trim());
+    throw new Error("no such overlay");
+  };
   await u2.undo();
+  assert.deepEqual(closedAt, [NEW], "the applets close once, before the old version is back; a refusal doesn't stop the Undo");
   await until("the Undo", () => scriptState(dir) === "rolled-back");
   const u3 = updater(f, "c");
   await settle(u3, dir, "rolled-back");

@@ -172,6 +172,19 @@ test("unchecked, back in the side panel or forgotten: the window closes at the n
   }
 });
 
+test("an Undo closes every applet, whatever the settings say", async t => {
+  const w = await herdr(t);
+  await w.settled();
+  w.mod.closeApplets();
+  assert.deepEqual(w.asked, []);
+  w.click();
+  w.mod.toggleApplet({ ...w.panel, id: "ext-other", mod: "other" });
+  assert.equal(w.overlays.size, 2);
+  w.mod.closeApplets();
+  assert.equal(w.overlays.size, 0);
+  assert.equal(w.mod.appletOpen("ext-wide") || w.mod.appletOpen("ext-other"), false);
+});
+
 test("a mod.json half-written during an update leaves the applet open", async t => {
   const w = await herdr(t);
   await w.settled();

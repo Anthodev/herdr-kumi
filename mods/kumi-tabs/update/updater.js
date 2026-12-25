@@ -74,7 +74,7 @@ export class UpdateError extends Error { }
  *   notify: (notice: Notice) => unknown, run: (name: string, args?: Record<string, unknown>) => unknown,
  *   updates: () => import("./release.js").HerdrUpdates | null,
  *   knownAgents: () => Promise<{ name?: string, run?: string[], installed?: boolean }[]>,
- *   openDialog: () => unknown, env: (name: string) => Promise<string | null>,
+ *   openDialog: () => unknown, closeApplets: () => unknown, env: (name: string) => Promise<string | null>,
  *   now: () => number, log: (message: string) => void,
  * }} UpdaterIO
  * Timings (ms) and test hooks. `ackTimeout`: seconds apply.sh waits for the ack (its default: 60).
@@ -1478,7 +1478,17 @@ export class Updater {
     if (!(await this.#handOff(journal.id))) return this.#tellBusy();
     this.#scanAt = 0;
     this.#publish({ state: "applying", canUndo: false, error: null });
+    this.#closeApplets();
     await shell.launch(this.#io.exec, done.dir, journal.mode === "copy" ? "rollback" : "checkout-rollback");
+  }
+
+  /** The version an Undo brings back may not know them (applets.js). */
+  #closeApplets() {
+    try {
+      this.#io.closeApplets();
+    } catch (error) {
+      this.#log(`Kumi update: closing the applets: ${message(error)}`);
+    }
   }
 
   async #askAgent() {

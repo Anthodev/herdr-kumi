@@ -82,6 +82,11 @@ export class OpenApplets {
     return [...this.#windows].filter(([, panel]) => panel === id).at(-1)?.[0] ?? null;
   }
 
+  /** Every window, by overlay id. @returns {string[]} */
+  all() {
+    return [...this.#windows.keys()];
+  }
+
   /**
    * The windows whose panel isn't an applet with a button any more: at once when a person chose so, at the second read
    * of mods/ in a row that misses the mod, as one read can fall in the middle of its update.

@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(update): close open applets before an Undo
+
 ## [3.4.0] - 2026-12-25
 
 ### Added
