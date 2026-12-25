@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-25
+
 ### Fixed
 
-- fix(update): close open applets before an Undo
+- fix(update): close open applets before an Undo ([`fea6450b5712`](https://github.com/Anthodev/herdr-kumi/commit/fea6450b5712f75b7470e4448e0f256960381b867acd24fdde75a32f035a50d9))
+
+### Changed
+
+- chore(release): bump version to 3.4.1
+
+**Full changelog**: [v3.4.0...v3.4.1](https://github.com/Anthodev/herdr-kumi/compare/v3.4.0...v3.4.1)
 
 ## [3.4.0] - 2026-12-25
 
