@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-25
+
 ### Fixed
 
-- fix(agents): count sub-agents' work in an agent's time
+- fix(agents): count sub-agents' work in an agent's time ([`6ef0e2589586`](https://github.com/Anthodev/herdr-kumi/commit/6ef0e258958616718c0512aff8598aeb1eb30cb25f960041586b9d3d931eaec0))
+
+### Changed
+
+- chore(release): bump version to 3.3.1
+
+**Full changelog**: [v3.3.0...v3.3.1](https://github.com/Anthodev/herdr-kumi/compare/v3.3.0...v3.3.1)
 
 ## [3.3.0] - 2026-12-24
 
