@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-25
+
 ### Added
 
-- feat(panels): open wide mods as applets
+- feat(panels): open wide mods as applets ([`7324ee423c1f`](https://github.com/Anthodev/herdr-kumi/commit/7324ee423c1f5cd6daf28e3405ba5d5159382b411f92ffb67533dbd9dff73100))
+
+### Changed
+
+- chore(release): bump version to 3.4.0
+
+**Full changelog**: [v3.3.1...v3.4.0](https://github.com/Anthodev/herdr-kumi/compare/v3.3.1...v3.4.0)
 
 ## [3.3.1] - 2026-12-25
 
