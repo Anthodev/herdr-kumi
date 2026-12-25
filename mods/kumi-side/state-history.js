@@ -28,7 +28,8 @@ const STATES = new Set(["working", "blocked", "done", "idle"]);
  * @typedef {[at: number, status: string | null]} Mark
  * `helpers`: when an agent had a sub-agent at work ("working"), null: none, or unknown.
  * `seen`: a recent look at them, at most `SEEN_EVERY` behind the last one while a run is open.
- * @typedef {{ v: 1, agents: Record<string, Mark[]>, helpers?: Record<string, Mark[]>, seen?: number }} History
+ * `worked`: how the stretch an agent is at work in began, `[from, to]`, once its marks are dropped.
+ * @typedef {{ v: 1, agents: Record<string, Mark[]>, helpers?: Record<string, Mark[]>, seen?: number, worked?: Record<string, [from: number, to: number]> }} History
  * @typedef {{ address: string, status: string, since: number | null }} Agent
  */
 
@@ -145,6 +146,49 @@ function trim(marks, now, max = MAX_MARKS) {
   return kept.slice(-max);
 }
 
+/** @typedef {[from: number, to: number, helper: boolean]} Span a time at work: the agent's own, or its sub-agents' */
+
+/** @param {Mark[]} marks @param {boolean} helper @param {number} now @returns {Span[]} */
+const spansOf = (marks, helper, now) => marks.flatMap(([at, status], i) =>
+  (status === "working" ? [/** @type {Span} */ ([at, marks[i + 1]?.[0] ?? now, helper])] : []));
+
+/** The stored start of a stretch longer than the marks. @param {any} history @param {string} address @returns {Span[]} */
+function workedOf(history, address) {
+  const all = history?.v === 1 ? history.worked : null;
+  const span = all && typeof all === "object" && Object.prototype.hasOwnProperty.call(all, address) ? all[address] : null;
+  return Array.isArray(span) && Number.isFinite(span[0]) && Number.isFinite(span[1]) ? [[span[0], span[1], true]] : [];
+}
+
+/**
+ * When the stretch at work that lasts until `now` began, `now` without one. The agent's turns and its
+ * sub-agents' runs follow on from each other: one that ends wakes the agent, one it starts is only
+ * seen at the next look, so under `GAP` between the two is no pause. Between two of its own turns any
+ * is: that is a new prompt.
+ * @param {Span[]} spans @param {number} now
+ */
+function stretchStart(spans, now) {
+  let start = now, helper = true;
+  for (const [from, to, byHelper] of [...spans].sort((a, b) => b[1] - a[1])) {
+    if (start - to > (helper || byHelper ? GAP : 0)) break;
+    if (from < start) { start = from; helper = byHelper; }
+  }
+  return start;
+}
+
+/** When the agent last stopped needing someone: no stretch at work goes back past it. @param {Mark[]} own @param {number} now */
+function unblockedAt(own, now) {
+  const i = own.map(([, status]) => status).lastIndexOf("blocked");
+  return i < 0 ? -Infinity : own[i + 1]?.[0] ?? now;
+}
+
+/** What `worked` keeps of a stretch whose first marks were dropped. @param {any} stored @param {string} address @param {[own: Mark[], runs: Mark[]]} full @param {[own: Mark[], runs: Mark[]]} kept @param {number} now @returns {[number, number] | null} */
+function droppedStart(stored, address, full, kept, now) {
+  const spans = (/** @type {[Mark[], Mark[]]} */ [own, runs]) => [...spansOf(own, false, now), ...spansOf(runs, true, now)];
+  const from = Math.max(unblockedAt(full[0], now), stretchStart([...spans(full), ...workedOf(stored, address)], now));
+  const to = stretchStart(spans(kept), now);
+  return from < to ? [from, to] : null;
+}
+
 /** Watches the agents for as long as its owner lives. */
 export class StateRecorder {
   /** @type {Set<string>} */ #seen = new Set();
@@ -206,10 +250,25 @@ function store(/** @type {any} */ stored, /** @type {Map<string, Mark[]>} */ cha
     .filter(([address, marks]) => marks.length > 0 && (present.has(address) || marks.at(-1)[0] > now - WINDOW));
   const latest = (/** @type {[string, Mark[]]} */ [address, marks]) => (present.has(address) ? Infinity : marks.at(-1)[0]);
   if (all.length > MAX_AGENTS) all.sort((a, b) => (latest(b) > latest(a) ? 1 : -1)).splice(MAX_AGENTS);
+  const runsOf = (/** @type {string} */ address) => runs.get(address) ?? marksOf(stored, address, "helpers");
+  // The end of the last run dates the agent's state (`shownAge()`) until it works again.
+  const dates = (/** @type {Mark[]} */ own, /** @type {Mark | undefined} */ end) =>
+    Boolean(end) && !own.some(([at, status]) => at > end[0] && (status === "working" || status === "blocked"));
   const helpers = all
-    .map(([address]) => /** @type {[string, Mark[]]} */ ([address, trim(runs.get(address) ?? marksOf(stored, address, "helpers"), now, MAX_RUNS)]))
-    .filter(([, marks]) => marks.some(([, status]) => status === "working"));
-  return /** @type {History} */ ({ v: 1, agents: Object.fromEntries(all), ...(helpers.length > 0 && { helpers: Object.fromEntries(helpers), seen: now }) });
+    .map(([address, own]) => ({ address, own, marks: trim(runsOf(address), now, MAX_RUNS) }))
+    .filter(({ own, marks }) => marks.some(([, status]) => status === "working") || dates(own, marks.at(-1)))
+    .map(({ address, marks }) => /** @type {[string, Mark[]]} */ ([address, marks]));
+  const kept = new Map(helpers);
+  const worked = all.filter(([address]) => present.has(address)).flatMap(([address, own]) => {
+    const full = changed.get(address) ?? marksOf(stored, address);
+    const span = droppedStart(stored, address, [full, runsOf(address)], [own, kept.get(address) ?? []], now);
+    return span ? [/** @type {[string, [number, number]]} */ ([address, span])] : [];
+  });
+  return /** @type {History} */ ({
+    v: 1, agents: Object.fromEntries(all),
+    ...(helpers.length > 0 && { helpers: Object.fromEntries(helpers), seen: now }),
+    ...(worked.length > 0 && { worked: Object.fromEntries(worked) }),
+  });
 }
 
 /** How often the recorder looks when nothing changes, in ms: under `GAP`. */
@@ -260,6 +319,29 @@ export function hourOf(history, address, now) {
 export function stateAge(agent, now) {
   const since = agent?.since;
   return typeof since === "number" && since > 0 ? Math.max(0, now - since) : null;
+}
+
+/**
+ * How long an agent has been in the state its row shows, in ms: at work since it or a sub-agent took
+ * over from the other, at rest since the last of them stopped. null when nothing says.
+ * @param {Agent} agent @param {string | null} shown its row's state (agent-state.js) @param {unknown} history `shared(HISTORY_KEY)` @param {number} now
+ */
+export function shownAge(agent, shown, history, now) {
+  const age = stateAge(agent, now), { address } = agent;
+  if (shown === "blocked") return age;
+  const runs = marksOf(history, address, "helpers"), earlier = workedOf(history, address);
+  if (shown !== "working") {
+    const last = runs.at(-1);
+    if (age === null || !last) return age;
+    return last[1] === null ? Math.max(0, Math.min(age, now - last[0])) : 0;
+  }
+  const working = agent.status === "working";
+  if (working && runs.length + earlier.length === 0) return age;
+  const own = marksOf(history, address);
+  // Its turn as Herdr has it now: the history can be one look behind.
+  /** @type {Span[]} */ const turn = working ? [[now - (age ?? 0), now, false]] : [];
+  const start = stretchStart([...turn, ...spansOf(own, false, now), ...spansOf(runs, true, now), ...earlier], now);
+  return Math.max(0, now - Math.max(start, unblockedAt(own, now - (working ? age ?? 0 : 0))));
 }
 
 /**

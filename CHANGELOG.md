@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(agents): count sub-agents' work in an agent's time
+
 ## [3.3.0] - 2026-12-24
 
 ### Highlight: your tasks, beside your spaces

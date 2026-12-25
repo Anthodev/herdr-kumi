@@ -8,7 +8,7 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 // kumi: the Console look (eva.js): sizes after the `density` option, plates, digits, history strips.
 import { agentVariant, code, duration, hazard, heading, historyAxis, historyStrip, iconButton, kanji, label, meta, mix, monoFont, plate, popHead, rail, sizes, stateColor, veil, withSidebarBackdrop } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
-import { HISTORY_KEY, everyMinute, hourOf, stateAge } from "./state-history.js";
+import { HISTORY_KEY, everyMinute, hourOf, shownAge } from "./state-history.js";
 import { openSubagent, subagentHint } from "./subagent-open.js";
 import { RANK, kidStatus, effectiveStatus, rankStatus } from "./agent-state.js";
 // names: what is drawn is made up while shared `names.hidden` is on; the rest keeps the real names.
@@ -484,12 +484,12 @@ export default class Agents extends View {
       .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(sizes().compact ? 11 : 13));
   }
 
-  // kumi: how long an agent has been in its state, `height` px digits; the pin while the pointer is
+  // kumi: how long an agent has been in the state its row shows, `height` px digits; the pin while the pointer is
   // over the row, in a column of the same width: what stands before it can't slip from the pointer.
   /** @param {any} v @param {any} a @param {number} height @param {import("gpui-kit").Color} [ink] */
   timeCell(v, a, height, ink) {
     const hovered = this.hovered === a.address;
-    const age = stateAge(a, v.now);
+    const age = shownAge(a, this.effStatus(v, a), v.history, v.now);
     const time = hovered ? this.pinButton(v, a, ink) : duration(age, height, ink ?? v.t.muted);
     const under = age !== null && age < 60_000 ? 8 : 0; // the "<"
     return h_flex().flex_none().h(height).w(Math.round(height * 1.31) + 8 + under).justify_end().items_center().children([time].filter(Boolean));

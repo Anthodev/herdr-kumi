@@ -2,7 +2,7 @@
 // saw, leaves the time nobody watched unknown, and asks for a write only when something changed.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LOOK_EVERY, StateRecorder, WINDOW, everyMinute, helpedAgents, hourOf, splitDuration, stateAge } from "../lib/state-history.js";
+import { LOOK_EVERY, StateRecorder, WINDOW, everyMinute, helpedAgents, hourOf, shownAge, splitDuration, stateAge } from "../lib/state-history.js";
 
 const MIN = 60_000;
 const T0 = 1_800_000_000_000;
@@ -265,6 +265,80 @@ test("helpedAgents() finds the agents above a sub-agent at work, at any depth", 
   ];
   assert.deepEqual([...helpedAgents(list, kids)].sort(), ["a", "t1"]);
   assert.deepEqual([...helpedAgents(list, [kid("x", "y", "working"), kid("y", "x", "idle")])].sort(), ["x", "y"]);
+});
+
+const age = (w, a, shown, now) => Math.round(shownAge(a, shown, w.stored, now) / MIN);
+
+test("a sub-agent's work goes on in its agent's time at work, whoever's turn it is", () => {
+  const w = watch();
+  w.look([agent("working", T0)], T0);
+  // Its turn ends; the sub-agent is only seen at the next look, 20 s later.
+  w.look([agent("done", T0 + 5 * MIN)], T0 + 5 * MIN);
+  w.look([agent("done", T0 + 5 * MIN)], T0 + 5 * MIN + 20_000, HELPED);
+  assert.equal(age(w, agent("done", T0 + 5 * MIN), "working", T0 + 20 * MIN), 20);
+  // The sub-agent ends and wakes it.
+  w.look([agent("done", T0 + 5 * MIN)], T0 + 25 * MIN);
+  w.look([agent("working", T0 + 25 * MIN + 5000)], T0 + 25 * MIN + 5000);
+  assert.equal(age(w, agent("working", T0 + 25 * MIN + 5000), "working", T0 + 30 * MIN), 30);
+  // At rest since it stopped itself; a new prompt starts afresh, however soon.
+  w.look([agent("idle", T0 + 30 * MIN)], T0 + 30 * MIN);
+  assert.equal(age(w, agent("idle", T0 + 30 * MIN), "idle", T0 + 34 * MIN), 4);
+  w.look([agent("working", T0 + 30 * MIN + 30_000)], T0 + 30 * MIN + 30_000);
+  assert.equal(age(w, agent("working", T0 + 30 * MIN + 30_000), "working", T0 + 33 * MIN + 30_000), 3);
+});
+
+test("at rest, the time counts from the end of the last sub-agent, over an hour later too", () => {
+  const w = watch(), done = agent("done", T0);
+  w.look([done], T0, HELPED);
+  w.look([done], T0 + 20 * MIN);
+  assert.equal(age(w, done, "done", T0 + 25 * MIN), 5);
+  // Another agent's changes prune what is older than the hour.
+  w.look([done, agent("idle", T0 + 100 * MIN, "t2")], T0 + 100 * MIN);
+  assert.equal(age(w, done, "done", T0 + 100 * MIN), 80);
+});
+
+test("an agent that needs someone counts its own time, and its work starts again after", () => {
+  const w = watch();
+  w.look([agent("done", T0)], T0, HELPED);
+  w.look([agent("blocked", T0 + 10 * MIN)], T0 + 10 * MIN, HELPED);
+  assert.equal(age(w, agent("blocked", T0 + 10 * MIN), "blocked", T0 + 12 * MIN), 2);
+  // The history is a look behind, then up to date.
+  const back = agent("working", T0 + 15 * MIN);
+  assert.equal(age(w, back, "working", T0 + 16 * MIN), 1);
+  w.look([back], T0 + 15 * MIN, HELPED);
+  assert.equal(age(w, back, "working", T0 + 18 * MIN), 3);
+});
+
+test("work longer than the hour kept never counts back", () => {
+  const w = watch();
+  let last = 0;
+  // Turns of 2 minutes and runs of 8, one after the other for five hours.
+  for (let m = 0; m < 300; m += 10) {
+    const turn = agent("working", T0 + m * MIN), rest = agent("done", T0 + (m + 2) * MIN);
+    w.look([turn], T0 + m * MIN);
+    w.look([rest], T0 + (m + 2) * MIN, HELPED);
+    w.look([rest], T0 + (m + 9) * MIN, HELPED);
+    const now = age(w, rest, "working", T0 + (m + 9) * MIN);
+    assert.equal(now, m + 9);
+    assert.ok(now > last);
+    last = now;
+  }
+  assert.ok(w.stored.agents.t1.length + w.stored.helpers.t1.length < 40, "the marks are still pruned");
+  const end = agent("idle", T0 + 300 * MIN);
+  w.look([end], T0 + 300 * MIN);
+  w.look([end], T0 + 310 * MIN);
+  w.look([agent("working", T0 + 310 * MIN)], T0 + 310 * MIN);
+  assert.equal(age(w, agent("working", T0 + 310 * MIN), "working", T0 + 311 * MIN), 1);
+  assert.equal(w.stored.worked, undefined);
+});
+
+test("an agent without sub-agents keeps Herdr's own time", () => {
+  for (const status of ["working", "blocked", "done", "idle"])
+    assert.equal(shownAge(agent(status, T0), status, undefined, T0 + 90 * MIN), 90 * MIN);
+  assert.equal(shownAge(agent("idle", null), "idle", undefined, T0), null);
+  const w = watch();
+  w.look([agent("working", T0)], T0);
+  assert.equal(shownAge(agent("working", T0), "working", { ...w.stored, helpers: 3, worked: { t1: "x" } }, T0 + MIN), MIN);
 });
 
 test("durations are minutes, then hours, then days, never seconds", () => {
