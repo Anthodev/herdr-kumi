@@ -62,7 +62,7 @@ const hooks = registerHooks({
 });
 const { default: Spaces } = await import("../mods/kumi-spaces/main.js");
 const { FrontRow } = await import("../mods/kumi-spaces/front-row.js");
-const { parseWhere } = await import("../mods/kumi-spaces/agent-where.js");
+const { parseWhere, repoOf } = await import("../mods/kumi-spaces/agent-where.js");
 const { default: Agents } = await import("../mods/kumi-agents/main.js").finally(() => hooks.deregister());
 const { io } = await import(herdr);
 
@@ -80,6 +80,12 @@ test("every alias.js is the same file, and each mod that imports it has one", ()
   }
 });
 
+test("a repository is known by its common git folder, from a worktree or a jj workspace too", () => {
+  assert.equal(repoOf("git\n/p/tree\n/p/repo/.git\nmain\n"), "/p/repo/.git");
+  assert.equal(repoOf("jj\n/p/repo\nws\nmain\nkkk\n/p/repo/.git\n"), "/p/repo/.git");
+  assert.equal(repoOf("jj\n/p/repo\nws\nmain\nkkk\n"), "");
+});
+
 test("where an agent works: every form agent-where.js makes is made up, its shape kept", () => {
   const names = namesFor(true);
   const cases = [
@@ -92,6 +98,7 @@ test("where an agent works: every form agent-where.js makes is made up, its shap
   ];
   for (const [out, text, tip] of cases) assert.deepEqual(names.where(parseWhere(out)), { text, tip });
   assert.equal(names.where(null), null);
+  assert.deepEqual(names.where({ ...parseWhere(cases[0][0]), repo: '[null,"/p/zzrepo/.git"]' }), { text: cases[0][1], tip: cases[0][2] }, "the repository's folder stays out");
   assert.equal(names.where({ text: "x", tip: "git a · zz odd" }).tip, `git ${alias.project("a")}`, "an unknown part goes");
 });
 
@@ -217,11 +224,13 @@ test("the same aliases as Go To, the tabs and the pane headers", () => {
   // A label is drawn in upper case.
   const has = (list, text) => assert.ok(list.includes(text) || list.includes(text.toUpperCase()), `${text} in ${JSON.stringify(list)}`);
   for (const s of SPACES) has(spaces, alias.project(s.name));
+  // Beside the space's name, its real one left out.
   has(spaces, alias.path(`${HOME}/p/zzorb`, HOME, "Zzorb"));
+  assert.ok(!spaces.some((x) => x.includes("zz-repo") || x.includes("p/zzorb")));
   has(spaces, alias.path(`${HOME}/p/zzorb/zzsub`, HOME, "Zzorb"));
   has(spaces, alias.label("zz named pane", "vim"));
   has(spaces, alias.label("zz sprint"));
-  has(spaces, `${alias.project("zz-repo")} · ${alias.branch("feat/zz-login")}`);
+  has(spaces, alias.branch("feat/zz-login"));
   for (const list of [spaces, agents]) {
     has(list, alias.label("Zz session title", "Claude"));
     has(list, alias.machine("zzhost"));

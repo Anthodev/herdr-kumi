@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(spaces): tell spaces and tabs apart in a calmer sidebar
+
 ## [3.4.2] - 2026-12-26
 
 ### Added

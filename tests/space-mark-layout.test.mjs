@@ -1,4 +1,4 @@
-// A space's row (kumi-spaces' head()): its badge on the bus, its number under its color or, with
+// A space's row (kumi-spaces' head()): its number over the bus, beside a tick of its color, or, with
 // `space_marks: letter`, its own marker or initial. In the default mode a chosen emoji or icon
 // stands beside the number, never in its place, and every row then keeps that column, so names
 // line up. Then its panes' rows: which are drawn, what each says, what a folded space keeps.
@@ -76,7 +76,8 @@ const T = {
 };
 const ICON = "mods/kumi-side/icons/lucide/rocket.svg";
 const BRANCH = "mods/workspace-chrome/branch.svg";
-const NAMES = 33 + 2 + 20 + 7; // NORMAL: where the panes' titles start, past their logo
+const LOGOS = 16 + 22 + 2; // NORMAL: where the panes' logos start, past their tab's number and wires
+const NAMES = LOGOS + 20 + 7; // and their titles
 
 function setup({ marks = {}, options = {} } = {}) {
   io.marks = marks;
@@ -178,8 +179,9 @@ const head = ({ marks, options, tree = false, i = 0, w = W } = {}) => {
   view.marked = Object.keys(marks ?? {}).length > 0;
   return view.head({ w, i, g: null, tree, at: null }, T, [], { panes: 0, shown: false, lit: false, front: false });
 };
-const badge = (row) => row.kids.find((k) => k.props?.left === 8).kids[0];
+const badge = (row) => row.kids.find((k) => k.props?.left === 0 && k.kids[0]?.kind === "h_flex").kids[0];
 const line = (row) => row.kids.find((k) => k.kind === "h_flex");
+const nameLeft = (density) => (density === "compact" ? 13 + 17 + 2 : LOGOS);
 /** Where the name starts: past the row's padding, and its marker's column when it has one. */
 const nameX = (row) => {
   const at = line(row).kids.findIndex((k) => k.kids?.includes("Home"));
@@ -197,16 +199,16 @@ test("in the default mode the badge is the number, a chosen emoji or icon stands
 });
 
 test("names start at the same x whatever the marker, over the panes' titles once a space has one", () => {
-  assert.equal(nameX(head()), 8 + 24 + 9, "no marker anywhere: right after the badge");
+  assert.equal(nameX(head()), LOGOS, "no marker anywhere: over the panes' logos");
   const others = { other: { emoji: "🚀" } };
   for (const marks of [emoji, icon, others]) assert.equal(nameX(head({ marks })), NAMES);
-  for (const marks of [undefined, emoji, icon]) assert.equal(nameX(head({ marks, options: letter })), 8 + 24 + 9);
+  for (const marks of [undefined, emoji, icon]) assert.equal(nameX(head({ marks, options: letter })), LOGOS);
 });
 
 test("the same holds in compact density", () => {
   const compact = { density: "compact" };
   const x = (marks) => nameX({ ...head({ marks, options: compact }) });
-  assert.equal(x(emoji), 26 + 2 + 16 + 7);
+  assert.equal(x(emoji), 13 + 17 + 2 + 16 + 7);
   assert.equal(x(icon), x(emoji));
 });
 
@@ -223,13 +225,18 @@ test("a worktree's badge is its branch, without a number", () => {
   assert.deepEqual(texts(box), []);
 });
 
-test("a badge carries its space's color, and the accent when it is in front", () => {
+test("a space's color is its tick's alone; the one shown has the accent's band, not a filled number", () => {
   const strip = (row) => badge(row).kids[0].props.bg;
   assert.equal(strip(head()), T.ansi6);
-  assert.equal(badge(head()).props.bg === T.accent, false);
   const on = head({ w: { ...W, active: true } });
   assert.equal(strip(on), T.ansi6);
-  assert.equal(badge(on).props.bg, T.accent);
+  assert.equal(badge(on).props.bg, undefined);
+  assert.ok(nodes(on).some((n) => n.props.bg === `${T.accent}4d` && n.props.h === 28));
+  for (const options of [{}, letter]) {
+    const row = head({ marks: icon, options });
+    assert.equal(nodes(row).find((n) => n.arg === ICON).props.text_color === T.ansi6, false, "an icon is grey");
+    assert.equal(badge(head({ options })).props.text_color, T.dim);
+  }
 });
 
 test("on the rail a chosen marker takes the number's place, in one centred box", () => {
@@ -274,8 +281,7 @@ const circuit = (row) => nodes(row).filter((n) => n.props.w === 2 && n.props.bg 
 test("panes are listed tab by tab, each tab numbered once, an agent's sub-agents under it", () => {
   const root = crewed();
   assert.deepEqual(rowIds(root), ["pane-p1", "sub-k1", "pane-p2", "pane-p3", "pane-p4"]);
-  const numbers = ["p1", "p2", "p3", "p4"].map((id) => texts(byId(root, `pane-${id}`)).filter((x) => /^\d$/.test(x)));
-  assert.deepEqual(numbers, [["1"], [], ["2"], ["3"]]);
+  assert.deepEqual(["a", "b", "c"].map((id) => texts(byId(root, `tab-${id}`))), [["1"], ["2"], ["3"]]);
   assert.deepEqual(rowIds(crewed({ options: { helpers: "folded" } })), ["pane-p1", "pane-p2", "pane-p3", "pane-p4"]);
 });
 
@@ -288,10 +294,22 @@ test("only the front pane's row is selected, and the circuit stops there", () =>
   }
 });
 
-test("NEED and DONE are plates, RUN is a word, a shell says its program", () => {
+test("a tab's number is as high as its rows, its sub-agents' included, and only the shown tab's is lit", () => {
+  const cells = (root) => ["a", "b", "c"].map((id) => byId(root, `tab-${id}`).props);
+  // A row is 28, a sub-agent's 22: two panes and a sub-agent, an agent, a shell.
+  assert.deepEqual(cells(crewed()).map((c) => c.h), [28 + 22 + 28, 28, 28]);
+  assert.deepEqual(cells(crewed({ options: { helpers: "folded" } })).map((c) => c.h), [56, 28, 28]);
+  assert.deepEqual(cells(crewed({ options: { density: "compact" } })).map((c) => [c.w, c.h]), [[13, 57], [13, 20], [13, 20]]);
+  assert.deepEqual(cells(crewed({ front: "p3" })).map((c) => c.bg), [`${T.raised}99`, `${T.accent}33`, `${T.raised}99`]);
+  assert.deepEqual(cells(crewed({ front: "p3" })).map((c) => c.w), [16, 16, 16]);
+});
+
+test("NEED and DONE are plates, an agent at work a breathing mark, a shell says its program", () => {
   const root = crewed();
   assert.ok(texts(byId(root, "pane-p3")).includes("NEED"));
-  assert.ok(texts(byId(root, "pane-p1")).includes("RUN"));
+  assert.ok(!texts(root).includes("RUN"));
+  const breathes = (id) => nodes(byId(root, id).kids.at(-1)).filter((n) => n.props.loop).length;
+  assert.deepEqual(["pane-p1", "pane-p2", "sub-k1"].map(breathes), [1, 0, 1]);
   assert.ok(texts(byId(root, "pane-p2")).includes("bash"));
 });
 
@@ -311,7 +329,7 @@ test("a folded space keeps its agents' nodes, how many other panes, its worst st
   assert.ok(byId(root, "add-s1") && byId(root, "fold-s1"));
 });
 
-// NORMAL's heights: a row is 28, a sub-agent's 22, 3 between two tabs' panes and between two spaces.
+// NORMAL's heights: a row is 28, a sub-agent's and a one-line space's 22, 2 above each tab, 7 between two spaces.
 test("the front pane's row is found from the heights of what stands above it", () => {
   const tab = (id, active = false) => ({ id, active });
   const claude = { key: "claude", name: "Claude", agent: true }, shell = { key: "zsh", name: "zsh", shell: true };
@@ -329,14 +347,183 @@ test("the front pane's row is found from the heights of what stands above it", (
     view.render();
     return view.frontRow.middle;
   };
-  // A's row and pane, the gap, B's row, its first tab's pane, the gap, the front tab's first pane.
-  assert.equal(middle(), 28 + 28 + 3 + 28 + 28 + 3 + 28 + 14); // 160
-  assert.equal(middle({}, { shut: new Set(["b"]) }), 28 + 28 + 3 + 14, "folded: its space's row");
-  assert.equal(middle({}, { shut: new Set(["a"]) }), 28 + 3 + 28 + 28 + 3 + 28 + 14);
-  assert.equal(middle({}, { where: { t2: { text: "main", tip: "" } } }), 160 + 17, "a line more over it");
+  // A's row and pane, the gap, B's row, its first tab's pane, the front tab's first pane.
+  const usual = 28 + 2 + 28 + 7 + 28 + 2 + 28 + 2 + 28 + 14;
+  assert.equal(middle(), usual);
+  assert.equal(middle({}, { shut: new Set(["b"]) }), 28 + 2 + 28 + 7 + 14, "folded: its space's row");
+  assert.equal(middle({}, { shut: new Set(["a"]) }), 22 + 7 + 28 + 2 + 28 + 2 + 28 + 14);
+  assert.equal(middle({}, { shut: new Set(["a", "b"]) }), 22 + 4 + 14, "two on one line each");
+  assert.equal(middle({ density: "compact" }), 20 + 2 + 20 + 5 + 20 + 2 + 20 + 2 + 20 + 10);
+  assert.equal(middle({}, { where: { t2: { text: "main", tip: "" } } }), usual + 17, "a line more over it");
   const kid = { address: "k", parent: "t2", state: "live", status: "working", name: "K", program: claude };
-  assert.equal(middle({}, { procKids: [kid] }), 160 + 22);
-  assert.equal(middle({ helpers: "folded" }, { procKids: [kid] }), 160);
+  assert.equal(middle({}, { procKids: [kid] }), usual + 22);
+  assert.equal(middle({ helpers: "folded" }, { procKids: [kid] }), usual);
   list[1].active = false;
   assert.equal(middle(), null, "no space in front");
+});
+
+test("the list knows where each space stands, gaps apart", () => {
+  setup({});
+  stageHost(() => [{ id: "a", name: "A", active: true }, { id: "b", name: "B", active: false }, { id: "c", name: "C", active: false }]);
+  const view = Object.assign(freshView(), { shown: new Set(["a", "b", "c"]) });
+  view.render();
+  assert.deepEqual(view.frontRow.spans, [{ at: 0, top: 0, bottom: 28 }, { at: 1, top: 32, bottom: 54 }, { at: 2, top: 58, bottom: 80 }]);
+});
+
+test("a tab's number goes to the tab; a middle click on it closes its pane, only when it has one", () => {
+  const cx = { stop_propagation() {} };
+  const root = crewed({ kept: true }), ran = [];
+  io.run = (...a) => ran.push(a);
+  const cell = (id) => byId(root, `tab-${id}`).props;
+  cell("b").on_click({}, cx);
+  assert.deepEqual(ran.splice(0), [["tab.select", { id: "b" }]]);
+  const middle = (id) => { cell(id).on_mouse_down?.[1]({}, cx); cell(id).on_mouse_up?.[1]({}, cx); };
+  for (const id of ["a", "b", "c"]) middle(id);
+  assert.deepEqual(ran.splice(0), [["pane.close", { pane: "p4" }]], "two panes, a pane and a kept sub-agent, one pane");
+  // Pressed on a tab's number, let go on another pane's row: nothing.
+  cell("c").on_mouse_down[1]({}, cx);
+  byId(root, "pane-p3").props.on_mouse_up[1]({}, cx);
+  middle("a");
+  assert.deepEqual(ran, []);
+});
+
+test("a title told apart has its whole one in the tooltip, a sub-agent's too", () => {
+  const sessionMemo = { t0: { title: "Prototype the UI below." }, k: { title: "Prototype the UI below." } };
+  const kid = { address: "k", parent: "t0", state: "live", status: "working", name: "K", program: agentOf("pi") };
+  const { root } = repo({ agents: ["develop"], view: { sessionMemo, titles: { t0: "A calmer sidebar", k: "The menu" }, procKids: [kid] } });
+  assert.ok(byId(root, "pane-p0").props.tooltip.startsWith("A calmer sidebar · Prototype the UI below. · pi"));
+  assert.ok(byId(root, "sub-k").props.tooltip.startsWith("The menu · Prototype the UI below. · sub-agent"));
+});
+
+// A repository whose agent works in it, and maybe another in a worktree.
+function repo({ agents, repos = [], name = "Home", options = {}, marks = {}, shut = false, active = false, view: more = {} }) {
+  setup({ marks, options });
+  const w = { id: "s1", name, active, folder: "/home/me/dev/api", tabs: [{ id: "a", active: true }] };
+  stageHost(() => [w]);
+  io.home = () => "/home/me";
+  const ps = agents.map((text, i) => ({ pane: `p${i}`, tab: "a", terminal: `t${i}`, status: "idle", program: agentOf("pi"), title: `title ${i}`, cwd: w.folder, focused: false }));
+  io.panes = () => ps;
+  io.agents = () => ps.map((p) => ({ address: p.terminal, pane: p.pane, tab: p.tab, space: "s1", status: p.status, program: p.program }));
+  const view = Object.assign(freshView(), { shown: new Set(["s1"]), where: Object.fromEntries(agents.map((text, i) => [`t${i}`, { text, tip: "", repo: repos[i] ?? "r" }])),
+    git: { [JSON.stringify([null, w.folder])]: { name: "api", branch: "develop", ahead: 2, behind: 0, dirty: 7, repo: "r" } } });
+  Object.assign(view, more);
+  if (shut) view.shut.add("s1");
+  const root = view.render();
+  return { root, head: byId(root, "space-s1"), rows: ps.map((p) => byId(root, `pane-${p.pane}`)) };
+}
+
+test("the header says the branch only when no agent's line does; every agent keeps its own", () => {
+  const same = repo({ agents: ["develop", "develop"] });
+  assert.deepEqual(texts(same.head).slice(1), ["Home", "api", "↑2 ±7"]);
+  assert.ok(same.rows.every((row) => texts(row).includes("develop")));
+  assert.deepEqual(texts(repo({ agents: ["review · fix/x"] }).head).slice(1), ["Home", "api · develop", "↑2 ±7"]);
+  assert.deepEqual(texts(repo({ agents: ["review · fix/x"], name: "API" }).head).slice(1), ["API", "develop", "↑2 ±7"], "a name that says the repository");
+  assert.deepEqual(texts(repo({ agents: ["develop"], name: "API" }).head).slice(1), ["API", "↑2 ±7"]);
+  assert.ok(texts(repo({ agents: ["develop"], shut: true }).head).includes("api · develop"), "folded, its agents say nothing");
+  assert.deepEqual(same.head.props.tooltip, "Home · ~/dev/api · develop");
+});
+
+test("with the Git line below, a space in a repository has its folder beside its name and its branch under it, unless an agent says it", () => {
+  const below = { git_line: "below" }, path = "~/dev/api";
+  const says = (o) => { const { head } = repo({ options: below, ...o }); return [head.props.h, texts(head).filter((x) => /Home|API|api|develop|~/.test(x))]; };
+  assert.deepEqual(says({ agents: ["review · fix/x"] }), [28 + 17, ["Home", path, "api · develop"]], "its panes listed");
+  assert.deepEqual(says({ agents: ["develop"], repos: ["other"] }), [28 + 17, ["Home", path, "api · develop"]], "said of another repository");
+  assert.deepEqual(says({ agents: ["develop"], shut: true }), [22 + 17, ["Home", path, "api · develop"]], "folded");
+  assert.deepEqual(says({ agents: ["develop"], shut: true, active: true }), [28 + 17, ["Home", path, "api · develop"]], "folded, the space shown");
+  assert.deepEqual(says({ agents: ["review · fix/x"], name: "API" }), [28 + 17, ["API", path, "develop"]]);
+  assert.deepEqual(says({ agents: ["develop"] }), [28, ["Home", path]], "said: the folder alone, without a line");
+  assert.deepEqual(says({ agents: ["develop"], name: "~/dev/api" }), [28, [path]], "a name that is the path says it once");
+  assert.deepEqual(says({ agents: ["develop"], name: "develop", shut: true }), [22, ["develop", path]], "the space is named after its branch");
+  assert.deepEqual(says({ agents: ["develop"], shut: true, options: { ...below, density: "compact" } })[0], 17 + 13);
+  assert.deepEqual(says({ agents: ["develop"], shut: true, options: { ...below, inline_place: "folder" } }), says({ agents: ["develop"], shut: true }), "nothing to choose beside the name");
+});
+
+test("a plain folder named like its space says its path with the Git line below only", () => {
+  const plain = (name, options) => texts(repo({ agents: [], name, options, view: { git: { [JSON.stringify([null, "/home/me/dev/api"])]: null } } }).head);
+  assert.ok(plain("api", { git_line: "below" }).includes("~/dev/api"));
+  assert.ok(!plain("api", {}).includes("~/dev/api"), "inline, the name says it");
+  assert.ok(plain("Home", {}).includes("~/dev/api"));
+  assert.ok(!plain("herdr-layout-prototype-x", { git_line: "below" }).includes("~/dev/api"), "the name goes first");
+});
+
+test("with the Git line below, a long name keeps its width and its folder goes; the tooltip has what is missing", () => {
+  const options = { git_line: "below" }, long = "herdr-gitlab-reviews-x";
+  const { head: cut } = repo({ agents: ["develop"], options, name: long });
+  assert.ok(!texts(cut).includes("~/dev/api"));
+  assert.equal(nodes(cut).find((n) => n.kids.includes(long)).props.max_w, undefined, "alone, it has the whole row");
+  assert.equal(cut.props.tooltip, `${long} · ~/dev/api · develop`);
+  const { head } = repo({ agents: ["develop"], options, name: "gitlab-reviews" });
+  assert.ok(texts(head).includes("~/dev/api"));
+  const inline = repo({ agents: ["develop"], options: { inline_place: "folder" }, name: "gitlab-reviews" }).head;
+  const most = (root) => nodes(root).find((n) => n.kids.includes("gitlab-reviews")).props.max_w;
+  assert.ok(most(head) > 14 * 13.5 * 0.62 && most(inline) < 14 * 13.5 * 0.7, "it is cut at 60% inline only");
+  // The repository's name, when nothing else says it.
+  const named = (name, o) => repo({ agents: ["develop"], options, view: { git: { [JSON.stringify([null, "/home/me/dev/api"])]: { name, branch: "develop", ahead: 0, behind: 0, dirty: 0, repo: "r" } } }, ...o }).head.props.tooltip;
+  assert.equal(named("api"), "Home · ~/dev/api · develop", "the folder says it");
+  assert.equal(named("platform"), "Home · ~/dev/api · develop · platform");
+  assert.equal(named("platform", { shut: true }), "Home · ~/dev/api", "the line under says both");
+});
+
+test("the branch's line is an agent's: its size, its ink, over the same column; the tick covers both", () => {
+  const { head, rows: [row] } = repo({ agents: ["review · fix/x"], options: { git_line: "below" }, marks: { s1: { emoji: "🚀" } } });
+  const lineOf = (root, text) => nodes(root).filter((n) => n.props.absolute && texts(n).includes(text) && n.props.h === 17).at(-1);
+  const under = lineOf(head, "api · develop"), where = lineOf(row, "fix/x"), said = nodes(under).find((n) => n.kids.includes("api · develop"));
+  assert.deepEqual([said.props.text_size, said.props.text_color], [where.props.text_size, where.props.text_color]);
+  assert.equal(under.props.left, 16 + where.props.left, "past the tabs' numbers");
+  assert.equal(under.props.top, where.props.top);
+  assert.ok(texts(head).includes("↑2 ±7") && !texts(under).includes("↑2 ±7"), "the changes stay on the first line");
+  assert.equal(badge(head).kids[0].props.h, 18 + 17);
+  assert.equal(badge(repo({ agents: ["develop"], options: { git_line: "below" } }).head).kids[0].props.h, 18);
+  // In front without a listed pane, it stands on the selected background.
+  const lit = repo({ agents: ["develop"], options: { git_line: "below" }, shut: true, active: true }).head;
+  assert.equal(lit.props.bg, T.selected);
+  assert.equal(nodes(lit).find((n) => n.props.bg === `${T.accent}4d`).props.h, 28 + 17, "one item, one tint");
+  const ink = (root, text) => nodes(root).find((n) => n.kids.includes(text)).props.text_color;
+  assert.equal(ink(lit, "api · develop"), ink(repo({ agents: ["develop"], shut: true, active: true }).head, "api · develop"), "the ink it has beside the name");
+});
+
+test("a branch has an icon on its line under a space's name, and nowhere else", () => {
+  const icons = (root) => nodes(root).filter((n) => n.kind === "svg" && n.arg === BRANCH);
+  const agents = ["review · fix/x"], below = { git_line: "below" };
+  for (const [density, size, row2] of [["normal", 11.5, 17], ["compact", 10.5, 13]]) {
+    for (const o of [{}, { shut: true }, { shut: true, active: true }]) {
+      const { head, rows } = repo({ agents, options: { ...below, density }, ...o });
+      const [mark, ...more] = icons(head), line = nodes(head).find((n) => n.kids.includes(mark)), text = line.kids[1];
+      assert.deepEqual([more.length, line.kids.length, line.props.h, line.props.left], [0, 2, row2, nameLeft(density)]);
+      assert.deepEqual([mark.props.size, mark.props.text_color], [size, text.props.text_color], "the text's own ink");
+      assert.ok(mark.calls.includes("flex_none") && text.props.min_w === 0, "the text gives way");
+      for (const row of rows.filter(Boolean)) assert.equal(icons(row).length, 0, "under an agent");
+    }
+  }
+  assert.equal(icons(repo({ agents: ["develop"], options: below }).root).length, 0, "no line, no icon");
+  for (const options of [{}, { inline_place: "folder" }]) assert.equal(icons(repo({ agents, options }).root).length, 0, "inline");
+});
+
+test("two lines count in the list: where the front row is, where each space stands", () => {
+  const git = { [JSON.stringify([null, "/r"])]: { name: "r", branch: "main", ahead: 0, behind: 0, dirty: 0, repo: "r" } };
+  const list = [{ id: "a", name: "A", folder: "/r", active: false }, { id: "b", name: "B", folder: "/plain", active: false }, { id: "c", name: "C", folder: "/r", active: true }, { id: "d", name: "D", folder: "/r", active: false }];
+  const frontRow = (options) => {
+    setup({ options });
+    stageHost(() => list);
+    const view = Object.assign(freshView(), { shown: new Set(["a", "b", "c", "d"]), git: { ...git, [JSON.stringify([null, "/plain"])]: null } });
+    view.render();
+    return [view.frontRow.middle, view.frontRow.spans.map((x) => [x.top, x.bottom])];
+  };
+  assert.deepEqual(frontRow({ git_line: "below" }), [39 + 4 + 22 + 4 + 14, [[0, 39], [43, 65], [69, 114], [118, 157]]]);
+  assert.deepEqual(frontRow({ git_line: "below", density: "compact" }), [30 + 3 + 17 + 3 + 10, [[0, 30], [33, 50], [53, 86], [89, 119]]]);
+  assert.deepEqual(frontRow({}), [22 + 4 + 22 + 4 + 14, [[0, 22], [26, 48], [52, 80], [84, 106]]]);
+});
+
+test("an agent in another repository says nothing of the space's branch, on the same name or not", () => {
+  const says = (o) => texts(repo({ name: "api", ...o }).head).includes("develop");
+  assert.equal(says({ agents: ["develop"], repos: ["other"] }), true);
+  assert.equal(says({ agents: ["develop", "develop"], repos: ["other", "r"] }), false);
+  assert.equal(says({ agents: ["review · develop"] }), false, "a worktree of it is the same repository");
+});
+
+test("a worktree comes before its branch, in a clearer ink", () => {
+  const [row] = repo({ agents: ["review · fix/x"] }).rows;
+  assert.deepEqual(texts(row).slice(-2), ["◇ review", "fix/x"]);
+  const at = nodes(row).find((n) => n.kids.includes("◇ review")), line = nodes(row).find((n) => n.kids.includes(at));
+  assert.deepEqual([at.props.text_color, line.props.text_color], [T.muted, T.dim]);
 });

@@ -45,12 +45,12 @@ export function programIcon(p, size, color) {
  * another program is always `plain`, whatever is asked: no plate, dim, in a box of the same width.
  * @param {Record<string, Color>} t @param {import("herdr").Program | null | undefined} program
  * @param {import("./eva.js").GlyphVariant} variant
- * @param {{ status?: string | null, size?: number }} [o] `status`: for `bare`; `size`: the box (default `sizes().glyph`)
+ * @param {{ status?: string | null, size?: number }} [o] `status`: an agent's, when its program isn't known as one; `size`: the box (default `sizes().glyph`)
  */
 export function paneGlyph(t, program, variant, o = {}) {
   const s = sizes(), size = o.size ?? s.glyph;
   const shown = program?.agent || o.status ? variant : "plain";
-  const { plate, ink } = glyphColors(t, shown, o.status);
+  const { plate, ink } = glyphColors(t, shown);
   const pic = program?.shell ? null : programIcon(program, Math.round(size * s.logo / s.glyph), ink);
   if (pic) {
     const under = tints(program) ? plate : plateFor(t, program, plate);
@@ -59,5 +59,5 @@ export function paneGlyph(t, program, variant, o = {}) {
   let mark = "·";
   if (program?.shell) mark = "$";
   else if (program?.name) mark = [...program.name][0].toUpperCase();
-  return glyph(t, mark, size, { variant: shown, status: o.status });
+  return glyph(t, mark, size, { variant: shown });
 }

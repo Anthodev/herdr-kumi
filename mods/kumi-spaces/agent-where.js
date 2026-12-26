@@ -1,7 +1,9 @@
 // kumi: where each agent works in its repository, for the line under its name: the jj bookmark or
 // the git branch, and the jj workspace or git worktree when it isn't the main one.
 // kumi-spaces looks every few seconds (lookWhere) and publishes the result in shared(AGENT_WHERE),
-// `{ terminal address: { text, tip } }`, for kumi-agents.
+// `{ terminal address: { text, tip, repo } }`, for kumi-agents. `repo` is the repository's key, the JSON of
+// [machine, its common git folder], as main.js keys a space's: two places on one branch name can be
+// in two repositories.
 //
 // - jj first: a colocated repository (jj and git in one folder) leaves git on a detached HEAD, so
 //   only jj tells the bookmark. The bookmarks of the nearest bookmarked ancestors of `@`; none:
@@ -22,7 +24,7 @@ const WHERE_MS = 10_000;
 const basename = (p) => p.replace(/\/+$/, "").replace(/^.*\//, "") || p;
 
 // One sh run per place: "jj", the repository's folder (its default workspace's, else this one's),
-// workspace, bookmarks, change id; or "git", top, common dir, branch ("@ <hash>" when detached);
+// workspace, bookmarks, change id, common dir; or "git", top, common dir, branch ("@ <hash>" when detached);
 // or nothing (no repository, or the folder is gone).
 const SCRIPT = `
 cd "$1" 2>/dev/null || exit 1
@@ -33,7 +35,8 @@ if command -v jj >/dev/null 2>&1 && root=$($J root 2>/dev/null); then
   [ -n "$main" ] || main=$root
   bm=$($J log -r 'heads(::@ & bookmarks())' --no-graph -T 'local_bookmarks.map(|b| b.name()).join(" ") ++ " "' 2>/dev/null)
   ch=$($J log -r @ --no-graph -T 'change_id.shortest(8)' 2>/dev/null)
-  printf 'jj\\n%s\\n%s\\n%s\\n%s\\n' "$main" "$ws" "$bm" "$ch"
+  common=$(git -C "$main" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  printf 'jj\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$main" "$ws" "$bm" "$ch" "$common"
   exit 0
 fi
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 1
@@ -67,6 +70,12 @@ function gitPlace(top, common, branch) {
   return shown([tree, branch], [`git ${repo}`, tree && `worktree ${tree}`, branch && what]);
 }
 
+/** The common git folder in what the script printed, "" without one. @param {string} stdout */
+export function repoOf(stdout) {
+  const lines = stdout.split("\n").map((l) => l.trim());
+  return lines[lines[0] === "jj" ? 5 : 2] ?? "";
+}
+
 /** What the script printed, as the line's text and its tooltip; null: no repository.
  *  @param {string} stdout @returns {{ text: string, tip: string } | null} */
 export function parseWhere(stdout) {
@@ -95,15 +104,18 @@ async function placeOf(a, byAddress, paneCwd) {
 }
 
 // One place looked at: the script's answer, or null (no repository, the folder gone, no machine).
+/** @returns {Promise<Place | null>} */
 async function lookAt(p) {
   const r = await exec("sh", ["-c", SCRIPT, "sh", p.cwd], { on: p.on, timeout: 5000 }).catch(() => null);
-  return r && r.code === 0 ? parseWhere(r.stdout) : null;
+  const at = r && r.code === 0 ? parseWhere(r.stdout) : null;
+  return at && { ...at, repo: JSON.stringify([p.on, repoOf(r.stdout)]) };
 }
 
-/** `{ terminal address: { text, tip } }` for the agents working in a repository. `memo` is the
+/** @typedef {{ text: string, tip: string, repo: string }} Place */
+/** `{ terminal address: { text, tip, repo } }` for the agents working in a repository. `memo` is the
  *  caller's, kept between looks: each place's last answer and when it came.
- *  @param {Record<string, { at: number, value: { text: string, tip: string } | null }>} memo
- *  @returns {Promise<Record<string, { text: string, tip: string }>>} */
+ *  @param {Record<string, { at: number, value: Place | null }>} memo
+ *  @returns {Promise<Record<string, Place>>} */
 export async function lookWhere(memo) {
   const byAddress = Object.fromEntries(terminals().map((t) => [t.address, t]));
   const paneCwd = new Map(panes().map((p) => [p.pane, p.cwd]));
@@ -115,7 +127,7 @@ export async function lookWhere(memo) {
   await Promise.all([...due.values()].map(async (p) => { memo[p.key] = { at: Date.now(), value: await lookAt(p) }; }));
   const used = new Set(places.filter(Boolean).map((p) => p.key));
   for (const k of Object.keys(memo)) if (!used.has(k)) delete memo[k];
-  /** @type {Record<string, { text: string, tip: string }>} */
+  /** @type {Record<string, Place>} */
   const out = {};
   list.forEach((a, i) => {
     const value = places[i] && memo[places[i].key]?.value;

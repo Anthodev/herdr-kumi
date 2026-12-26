@@ -180,7 +180,7 @@ export function busMark(color, height) {
 /** @type {Record<string, string>} */
 const STATE = Object.freeze({ blocked: "blocked", done: "done", working: "working" });
 const HALF = "8c";
-/** @typedef {{ row: number, sub: number, wire: { width: number, bus: number, split: number, branch: number, node: number, gap: number, badge: { x: number, w: number, h: number } } }} WireSizes */
+/** @typedef {{ row: number, sub: number, wire: { cell: number, width: number, bus: number, split: number, branch: number, node: number, gap: number, badge: { w: number, h: number } } }} WireSizes */
 
 const square = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ size) =>
   div().absolute().left(x - size / 2).top(y - size / 2).size(size);
@@ -220,8 +220,8 @@ const horizontal = (/** @type {Theme} */ t, /** @type {number} */ x1, /** @type 
  * The wiring at the left of a pane's row, inside the Spaces block. The main bus carries one node
  * per tab, on the row of the tab's first pane; the tab's other panes hang from a second line, a
  * little to the right, which starts at that first pane. A node is the agent's state, or a grey dot
- * for a plain terminal (`status` null). Put the row `relative()`; its content starts at
- * `s.wire.width + 2`, on every row alike. The caller says what passes where: nothing is guessed
+ * for a plain terminal (`status` null). Put the row `relative()`, right of its tab's number cell; its
+ * content starts at `s.wire.width + 2`, on every row alike. The caller says what passes where: nothing is guessed
  * from the order of the panes.
  * @param {Theme} t @param {WireSizes} s sizes()
  * @param {object} o
@@ -269,23 +269,20 @@ export function wireSub(t, s, o) {
 }
 
 /**
- * What stands between two tabs of a space, `s.wire.gap` high: a hairline only the main bus
- * crosses. A row of its own, before the next tab's first pane.
+ * What stands above each tab of a space, `s.wire.gap` high: what is behind the plates, and the main
+ * bus alone, which crosses it. As wide as the space, number cell included.
  * @param {Theme} t @param {WireSizes} s @param {Line} bus as `up` of the row that follows
  */
 export function tabGap(t, s, bus) {
-  const { bus: x, split, gap } = s.wire;
-  // Glass has no canvas to show between two plates.
-  const line = String(t.canvas).endsWith("00") && t.canvas.length === 9 ? t.border : t.canvas;
+  const { cell, bus: x, gap } = s.wire;
   return div().relative().flex_none().w_full().h(gap)
-    .child(div().absolute().left(split).right(0).top(0).h(gap - 1).bg(line))
-    .when(bus > 0, el => el.child(vertical(t, x, 0, gap, bus === 2)));
+    .when(bus > 0, el => el.child(vertical(t, cell + x, 0, gap, bus === 2)));
 }
 
-/** The main bus leaving a space's badge toward its first pane's row. @param {Theme} t @param {WireSizes} s @param {boolean} front */
+/** The main bus leaving a space's number toward its first tab. @param {Theme} t @param {WireSizes} s @param {boolean} front */
 export function wireHead(t, s, front) {
-  const { width, bus: x, badge } = s.wire;
-  return div().absolute().left(0).top(0).w(width).h(s.row).child(vertical(t, x, s.row / 2 + badge.h / 2, s.row, front));
+  const { cell, width, bus, badge } = s.wire;
+  return div().absolute().left(0).top(0).w(cell + width).h(s.row).child(vertical(t, cell + bus, s.row / 2 + badge.h / 2, s.row, front));
 }
 
 /* ---------- gauges ---------- */

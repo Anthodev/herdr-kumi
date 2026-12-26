@@ -41,13 +41,22 @@ the window, with quotas and machine stats on the bottom edge.
   available; they do not reorder the spaces. Click a space to select it or
   a pane to focus it. One shell alone needs only the space row. When the
   focused pane is listed, highlight it instead of the space; otherwise the
-  space row carries the highlight. A space's number runs on as a band to the end
-  of its first line: a grey that fades out, or a tint of the accent on the
-  selected space. A branch shown below stays off it. The wiring beside the panes has one node per
-  tab, on the row of its first pane, with the tab's number; the tab's other panes
-  hang from a second line, and a hairline stands between two tabs. An agent's
+  space row carries the highlight. A space that lists its panes stands apart from the
+  others and has a band over its first line: a grey that fades out, or a tint of the
+  accent on the space shown. Spaces that list nothing are lower and share a surface.
+  A space's row says its branch only when no agent listed under it does: beside its
+  name, or on a line under it, after a branch icon, with the **Git line** option on Below, its color tick then
+  as high as both. Its path is in the tooltip and, on Below, beside its name too, in the
+  room the whole name leaves; every agent in a repository keeps its branch under its
+  name, after its worktree or workspace. The list's head counts the spaces out of
+  view; a click scrolls to them. A tab is one plate, its number in a cell as high as
+  its rows. The wiring beside the panes has one node per tab, on the row of its first
+  pane; the tab's other panes hang from a second line. An agent's
   node takes its state's color, a terminal's is a grey dot. The row of an agent
-  that needs you, is done or works also carries a wash of that color. A folded
+  that needs you, is done or works also carries a wash of that color, and a small
+  mark breathes on one at work. Agents whose prompts open with the same three words or
+  more are titled by what follows, here as in the other lists; a name you or the tool
+  gave never changes. A folded
   space keeps up to three nodes, the number of its other panes and its worst
   state. A 2 px cable runs from a node on the front pane's row to that pane,
   through the gutter beside the sidebar: into its header, or, in a split, along

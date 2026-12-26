@@ -24,12 +24,13 @@ import { agentPid, lookProcKids, processLook, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
 import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
 import { openSubagent, subagentHint } from "./subagent-open.js";
-import { agentVariant, button, code, floatingBackground, iconButton, label, meta, mix, monoFont, paint, plate, secHead, sizes, spaceBadge, spaceMark, stateNode, tabGap, unzoom, veil, wash, wire, wireHead, wireSub, withSidebarBackdrop } from "./eva.js";
+import { agentVariant, button, code, floatingBackground, iconButton, kanjiOn, label, lead, meta, mix, monoFont, paint, plate, secHead, sizes, spaceMark, stateNode, tabGap, unzoom, veil, wash, wire, wireHead, wireSub, withSidebarBackdrop } from "./eva.js";
+import { wordFor } from "./words.js";
 import { CABLE } from "./cable.js";
 // kumi: the cable, from the front pane's row to that pane.
 import { CableStart, Gutter } from "./gutters.js";
 import { FrontRow } from "./front-row.js";
-import { foldedSpace, headFit, subLines, whereParts, wiring } from "./space-rows.js";
+import { COUNTER, foldedSpace, headFit, headPlace, pageOf, spacing, subLines, titleFit, whereParts, wiring } from "./space-rows.js";
 // names: what is drawn is made up while shared `names.hidden` is on; the rest keeps the real names.
 import { namesFor } from "./hidden-names.js";
 
@@ -125,20 +126,22 @@ function sessionKids(sessionMemo, memo) {
     .then((r) => lookSessionKids(sessions, parseListing(r?.stdout ?? ""), readTextFile, memo));
 }
 // kumi: a sub-agent row's hint: one without a terminal (proc-kids / session-kids) opens its transcript.
-/** @param {any} k @param {any} name @param {any} pane */
-function subTip(k, name, pane) {
-  if (pane) return name;
-  return `${name} · ${k.proc ? `sub-agent: ${subagentHint()}` : "sub-agent without a pane: click to peek"}`;
+/** @param {any} k @param {any} name @param {any} pane @param {string | null} whole its title in full, when `name` is a part of it */
+function subTip(k, name, pane, whole) {
+  const said = whole ? `${name} · ${whole}` : name;
+  if (pane) return said;
+  return `${said} · ${k.proc ? `sub-agent: ${subagentHint()}` : "sub-agent without a pane: click to peek"}`;
 }
-// kumi: the line under an agent's name: the branch it works on, then its workspace or worktree when
-// that isn't the main one (agent-where.js). `end`: its sub-agents' fold.
-/** @param {any} at @param {import("gpui-kit").Color} ink @param {any} end */
-function whereLine(at, ink, end) {
+// kumi: the line under an agent's name: the branch it works on, after its workspace or worktree when
+// that isn't the main one (agent-where.js), in a slightly clearer ink. `end`: its sub-agents' fold.
+/** @param {any} t @param {any} at @param {import("gpui-kit").Color} ink @param {any} end */
+function whereLine(t, at, ink, end) {
   const s = sizes(), { branch, tree } = whereParts(at.text);
-  return h_flex().absolute().left(s.wire.width + 2 + s.glyph + ROW_GAP).right(ROW_END).top(s.row - 3).h(s.row2).gap(10).items_center()
+  const clearer = ink === t.dim ? t.muted : mix(t.muted, t.foreground, 0.5);
+  return h_flex().absolute().left(s.wire.width + 2 + s.glyph + ROW_GAP).right(ROW_END).top(s.row - 3).h(s.row2).gap(8).items_center()
     .font_family(monoFont()).text_size(s.mono - 0.5).font_normal().text_color(ink)
+    .when(Boolean(tree), (el) => el.child(div().min_w(0).truncate().text_color(clearer).child(`\u25c7 ${tree}`)))
     .child(div().min_w(0).truncate().child(branch))
-    .when(Boolean(tree), (el) => el.child(div().min_w(0).truncate().child(`\u25c7 ${tree}`)))
     .child(div().flex_1()).children([end].filter(Boolean));
 }
 // kumi: a space's color (shared `space.colors`: a theme color's name or a hex), the accent by default.
@@ -148,13 +151,14 @@ function spaceFill(t, id) {
   return color.startsWith("#") ? color : (t[color] ?? t.accent);
 }
 const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
-// kumi: the `space_marks` option: a letter tile, else a color square and the space's number.
+// kumi: the `space_marks` option: a letter, else the space's number.
 const lettersOn = () => layoutOptions().space_marks === "letter";
-// kumi: the measures every row of the block shares: the gap between its parts, the room at its end,
-// the space between two spaces.
+// kumi: the measures every row of the block shares: the gap between its parts, the room at its end.
 const ROW_GAP = 7;
 const ROW_END = CABLE.node + 4; // kumi: the cable's node, on the front row, keeps clear of what ends it
-const UNIT_GAP = 3;
+// kumi: a branch's icon, on its own line under a space's name, and the gap after it, as in a pane's header.
+const BRANCH = "mods/workspace-chrome/branch.svg";
+const BRANCH_GAP = 4;
 // kumi: the room of the list's scrollbar, once it has more rows than it shows (as in kumi-agents).
 const SCROLLBAR = 11;
 // kumi: a small button of a space's row, and the room it takes there.
@@ -165,21 +169,35 @@ const isGlass = (/** @type {any} */ t) => t.canvas?.length === 9 && t.canvas.end
 // kumi: ahead, behind and changed files, as one text.
 const changesText = (/** @type {any} */ g) => [["\u2191", g?.ahead], ["\u2193", g?.behind], ["\u00b1", g?.dirty]]
   .filter(([, n]) => n > 0).map(([sign, n]) => `${sign}${n}`).join(" ");
-/** @param {any} t @param {any} el */
-function onPlate(t, el) {
+/** A row's plate. On Glass the block's one plate is behind it; on the rail, a line then marks each cell. @param {any} t @param {any} el @param {boolean} [rail] */
+function onPlate(t, el, rail = false) {
   if (!isGlass(t)) return el.bg(t.chrome);
-  return el.relative().child(div().absolute().left(0).right(0).top(1 - UNIT_GAP).h(1).bg(t.raised));
+  return rail ? el.relative().child(div().absolute().left(0).right(0).top(1 - sizes().between.other).h(1).bg(t.raised)) : el;
 }
-// kumi: the band a space's number runs on to its row's end, and the secondary ink on it. At rest a grey
-// that fades out: each space reads as a heading, and a full plate stays the mark of the pane in front
-// (`selected` is too close to any grey for a second one). The selected space's is tinted with the accent,
-// never filled with it (it would outshout that pane and what needs you). Veils: Glass stays see-through.
-/** @param {any} t @param {boolean} on */
-function band(t, on) {
-  const { badge } = sizes().wire, box = div().absolute().left(badge.x + badge.w).right(0).top((sizes().row - badge.h) / 2).h(badge.h);
-  if (on) return { ground: box.bg(veil(t.accent, "4d")), ink: mix(mix(t.chrome, t.accent, 0.3), t.foreground, 0.85) };
+// kumi: what the spaces that list nothing share: a surface between the plates' and what is behind them.
+/** @param {any} t @param {any} el */
+const onCalm = (t, el) => (isGlass(t) ? el : el.bg(mix(t.chrome, t.canvas, 0.35)));
+// kumi: the band under a space's first line, and the secondary ink on it. A space that lists its panes
+// has a grey one that fades out: it reads as a heading, and a full plate stays the mark of the pane in
+// front (`selected` is too close to any grey for a second one). The space shown is tinted with the accent,
+// never filled with it (it would outshout that pane and what needs you). One that lists nothing has none,
+// unless shown: the tint then covers its branch's line too (`height`). Veils: Glass stays see-through.
+/** @param {any} t @param {boolean} on @param {boolean} open @param {number} height @returns {{ ground: any, ink: import("gpui-kit").Color }} */
+function band(t, on, open, height) {
+  const box = () => div().absolute().left(0).right(0).top(0).h(height);
+  if (on) return { ground: box().bg(veil(t.accent, "4d")), ink: mix(mix(t.chrome, t.accent, 0.3), t.foreground, 0.85) };
+  if (!open) return { ground: null, ink: t.dim };
   const fade = Background.linear_gradient(90, veil(t.raised, isGlass(t) ? "2b" : "c0"), veil(t.raised, "00"));
-  return { ground: box.child(paint(fade)), ink: t.dim };
+  return { ground: box().child(paint(fade)), ink: t.dim };
+}
+// kumi: a state at a row's end, where NEED and DONE are plates and nothing says idle: at work, a mark
+// that breathes. `ink`: another color, for a sub-agent whose node already has the state's.
+/** @param {any} t @param {any} status @param {import("gpui-kit").Color} [ink] */
+function stateMark(t, status, ink) {
+  if (status === "blocked" || (status === "done" && !ink)) return code(t, status);
+  if (status === "done") return lead(status, ink);
+  if (status !== "working") return null;
+  return lead(status, ink ?? t.working).loop("opacity", { from: 0.4, to: 1, period: 2000 });
 }
 // kumi: a wire passing by, `height` px of it: what draw.js's rows don't cover (a two-line head, a
 // sub-agent of a sub-agent).
@@ -187,10 +205,15 @@ function band(t, on) {
 const passing = (t, x, top, height, lit) => div().absolute().left(x - (lit ? 1 : 0.5)).top(top).w(lit ? 2 : 1).h(height)
   .bg(lit ? t.accent : veil(t.dim, "8c"));
 
-// kumi: a tab's number, left of its node.
-const tabNumber = (/** @type {number} */ n, /** @type {any} */ s, /** @type {import("gpui-kit").Color} */ ink) =>
-  h_flex().absolute().left(0).top(0).w(s.wire.bus - s.wire.node / 2 - 2).h(s.row).items_center().justify_end()
-    .font_family(monoFont()).text_size(s.compact ? 9 : 10).font_medium().text_color(ink).child(String(n));
+// kumi: a tab's number, in a cell as high as the tab's rows, at the left of their plate: what tells a
+// tab from the next, and tabs from spaces, whatever the theme does with a gap. `on`: the tab shown.
+/** @param {any} t @param {ReturnType<typeof sizes>} s @param {number} n @param {boolean} on @param {number} height */
+function tabCell(t, s, n, on, height) {
+  const rest = isGlass(t) ? t.raised : veil(t.raised, "99");
+  return div().flex_none().w(s.wire.cell).h(height).bg(on ? veil(t.accent, "33") : rest)
+    .child(h_flex().w_full().h(s.row).items_center().justify_center()
+      .font_family(monoFont()).text_size(s.compact ? 9 : 10).font_medium().text_color(on ? t.accent : t.muted).child(String(n)));
+}
 
 /** @param {any} node @param {any} id */
 function find(node, id) {
@@ -302,6 +325,7 @@ export default class Spaces extends View {
   init(_props, cx) {
     if (props()?.part === "edge") { this.edge = new Gutter(props().side, cx); return; }
     this.cable = cx.new(CableStart);
+    this.kinds = new Map(); // the list's children that are spaces, as last drawn -> "open" (its panes listed) or "line"
     this.noteHeights = {}; // machine -> its login note's, as measured
     this.git = {}; // where() -> { name, branch, ahead, behind, dirty, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
@@ -384,7 +408,7 @@ export default class Spaces extends View {
     this.sessionMemo = {};
     this.titles = /** @type {Record<string, string>} */ (shared(SESSION_TITLES) ?? {});
     this.whereMemo = {};
-    this.where = /** @type {Record<string, { text: string, tip: string }>} */ (shared(AGENT_WHERE) ?? {});
+    this.where = /** @type {Record<string, import("./agent-where.js").Place>} */ (shared(AGENT_WHERE) ?? {});
     this.sessionLook = null;
     const look = (/** @type {any} */ cx) => {
       if (checking()) return;
@@ -546,9 +570,8 @@ export default class Spaces extends View {
     this.rereadDue(sp, cx);
     // kumi: the scrollbar's room follows the list's length, known only once drawn.
     const scrolls = this.scroll.content_size().height > this.scroll.viewport_size().height + 1;
-    const moved = scrolls !== this.scrolls;
+    const placed = this.frontRow.place(), moved = scrolls !== this.scrolls || placed;
     this.scrolls = scrolls;
-    this.frontRow.place();
     if (moved || sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
   }
 
@@ -1007,13 +1030,13 @@ export default class Spaces extends View {
     // and loading rows count too.
     this.activeAt = -1;
     this.frontRow.clear();
+    this.kinds = new Map();
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map((/** @type {any} */ m) => m.name), ...Object.keys(this.reconnecting)])].sort();
     if (!remote.length) {
       if (this.loadingOn(null) && !rows.length) return [this.loadingRow(null, t, collapsed)];
       const all = this.cardRows(rows, one, t, collapsed);
       this.activeAt = all.active;
-      this.frontRow.inList(all.items, all.active, UNIT_GAP);
-      return all.items;
+      return this.spaced(all.items, all.active, t, collapsed);
     }
     // kumi: one section per machine (machineSection), split out of here with its parts below.
     let before = 0;
@@ -1029,8 +1052,28 @@ export default class Spaces extends View {
       before += items.length;
       return items;
     });
-    this.frontRow.inList(list, front, UNIT_GAP);
-    return list;
+    return this.spaced(list, front, t, collapsed);
+  }
+
+  // kumi: the list's children with what stands between them (space-rows.js's spacing()), which is a
+  // part of the one that follows: the list scrolls by its children, and spaces that list nothing share a surface.
+  // `front`: the child the cable starts from (-1: none).
+  /** @param {any[]} list @param {number} front @param {any} t @param {boolean} collapsed */
+  spaced(list, front, t, collapsed) {
+    const { between } = sizes(), kinds = list.map((el) => this.kinds.get(el) ?? null);
+    if (collapsed) {
+      this.frontRow.inList(list, front, between.other);
+      return list;
+    }
+    const gaps = spacing(kinds, between);
+    const items = list.map((el, i) => {
+      const gap = gaps[i];
+      if (gap === 0) return el;
+      const box = v_flex().flex_none().w_full().pt(gap);
+      return this.frontRow.stack((kinds[i] === "line" && kinds[i - 1] === "line" ? onCalm(t, box) : box).child(el), [el], gap);
+    });
+    this.frontRow.inList(items, front, 0, (i) => (kinds[i] ? gaps[i] : null));
+    return items;
   }
 
   // kumi: the sub-agents' view, read once per draw (subTree, subStatus, under()), and each space's
@@ -1063,7 +1106,7 @@ export default class Spaces extends View {
     // Dragging a card's first row carries the card: the card fades, not the row.
     const away = (/** @type {any[]} */ g) => this.pressed === g[0].w.id && !g.some((/** @type {any} */ r) => r.w.id === this.over);
     const items = groups.map((g) => ((g.length < 2 && !g[0].tree) || collapsed ? g.map(one) : [
-      v_flex().id(`repo-${g[0].w.id}`).flex_none().gap(UNIT_GAP)
+      v_flex().id(`repo-${g[0].w.id}`).flex_none().gap(sizes().between.other)
         .when(away(g), (el) => el.opacity(0.5))
         .when(Boolean(g[0].tree), (el) => el.child(this.draggable(onPlate(t, h_flex().id(`repo-head-${g[0].w.id}`))
           .h(sizes().row).flex_none().px(sizes().pad).gap(ROW_GAP).items_center()
@@ -1092,7 +1135,7 @@ export default class Spaces extends View {
   /** @param {null} m @param {any} t @param {unknown} collapsed */
   loadingRow(m, t, collapsed) {
     const s = sizes();
-    return this.frontRow.tall(onPlate(t, h_flex()).id(`machine-loading-${m ?? "local"}`).h(s.row).flex_none().px(collapsed ? 0 : s.pad).items_center()
+    return this.frontRow.tall(onPlate(t, h_flex(), Boolean(collapsed)).id(`machine-loading-${m ?? "local"}`).h(s.row).flex_none().px(collapsed ? 0 : s.pad).items_center()
       .when(collapsed, el => el.justify_center()).font_family(monoFont()).text_size(s.mono).text_color(t.dim).child(collapsed ? "…" : "Loading…"), s.row);
   }
 
@@ -1200,7 +1243,7 @@ export default class Spaces extends View {
   /** @param {any} m @param {any} t @param {unknown} collapsed */
   machineEmpty(m, t, collapsed) {
     const s = sizes(), plus = svg("mods/workspace-chrome/plus.svg").size(s.mono).flex_none();
-    return this.frontRow.tall(onPlate(t, h_flex()).id(`machine-new-${m ?? "local"}`).h(s.row).flex_none().px(collapsed ? 0 : s.pad).gap(ROW_GAP).items_center().cursor_pointer()
+    return this.frontRow.tall(onPlate(t, h_flex(), Boolean(collapsed)).id(`machine-new-${m ?? "local"}`).h(s.row).flex_none().px(collapsed ? 0 : s.pad).gap(ROW_GAP).items_center().cursor_pointer()
       .text_size(s.text - 1).text_color(t.muted).hover(h => h.bg(t.hover).text_color(t.foreground))
       .on_click(() => run("space.new", { machine: m ?? "" }))
       .when(collapsed, el => el.w(RAIL_CELL).justify_center().tooltip(`New space on ${names.machine(m) ?? "this computer"}`))
@@ -1224,10 +1267,10 @@ export default class Spaces extends View {
 
   // kumi: a branch or a folder beside a space's name, or under it, cut at its start: a branch's end
   // (its topic) says more than its prefix (feature/), a path's its folder.
-  /** @param {string} text @param {import("gpui-kit").Color} ink */
-  placeText(text, ink) {
+  /** @param {string} text @param {import("gpui-kit").Color} ink @param {number} [size] */
+  placeText(text, ink, size = sizes().mono) {
     return div().min_w(0).flex_shrink(9999).overflow_hidden().whitespace_nowrap().text_ellipsis_start()
-      .font_family(monoFont()).text_size(sizes().mono).font_normal().text_color(ink).child(text);
+      .font_family(monoFont()).text_size(size).font_normal().text_color(ink).child(text);
   }
 
   // kumi: how a repository differs: "↑2 ↓1 ±3"; null when it doesn't.
@@ -1242,16 +1285,16 @@ export default class Spaces extends View {
   // The space's agents while its panes aren't listed: a node each for the most urgent three, how many
   // other panes there are, and the worst state. One agent: its tooltip, and a click goes to it. Two or
   // more: the quicklook on hover, and a click goes to the space.
-  // kumi: `panes`, how many it hides; `quiet`, the ink of their count.
-  /** @param {any} w @param {any} crew @param {any} t @param {number} panes @param {import("gpui-kit").Color} quiet */
-  crewBadge(w, crew, t, panes, quiet) {
+  // kumi: `panes`, how many it hides; `quiet`, the ink of their count; `height`, the row's.
+  /** @param {any} w @param {any} crew @param {any} t @param {number} panes @param {import("gpui-kit").Color} quiet @param {number} height */
+  crewBadge(w, crew, t, panes, quiet, height) {
     const id = w.id, s = sizes();
     const { nodes, rest, worst } = this.summary(crew, panes);
-    const row = h_flex().id(`crew-${id}`).flex_none().h(s.row).gap(3).items_center()
+    const row = h_flex().id(`crew-${id}`).flex_none().h(height).gap(3).items_center()
       .children(nodes.map((/** @type {string} */ st) => stateNode(t, st, s.wire.node - 2)))
       .when(rest > 0, (el) => el.child(div().ml(1).size(5).flex_none().border(1).border_color(t.dim))
         .child(div().flex_none().font_family(monoFont()).text_size(s.mono).font_normal().text_color(quiet).child(String(rest))))
-      .when(worst !== null, (el) => el.child(code(t, worst).ml(3)));
+      .when(worst !== null, (el) => el.child(stateMark(t, worst).ml(3)));
     const n = panes === 1 ? "1 pane" : `${panes} panes`;
     if (!crew.length) return row.tooltip(n);
     const many = crew.length > 1;
@@ -1426,9 +1469,9 @@ export default class Spaces extends View {
   // One pane under its space: an agent with its status, a shell with its folder, a program
   // with its name.
   // kumi: the row, its place in the wiring (`wires`, space-rows.js's) and, under it, its sub-agents'
-  // rows (subRow), unless folded. `kept`: under()'s. The number is its tab's, on the tab's first pane.
+  // rows (subRow), unless folded. `kept`: under()'s.
   /** @param {any} x @param {any} w @param {any} t @param {import("./space-rows.js").Wires} wires @param {Map<any, any>} kept */
-  paneRow({ p, tab, n }, w, t, wires, kept) {
+  paneRow({ p, tab }, w, t, wires, kept) {
     const s = sizes();
     const agent = Boolean(p.status) || Boolean(p.program?.agent);
     // kumi: its sub-agents (subTree) count for its state (effectiveStatus). Folded, the row
@@ -1448,10 +1491,10 @@ export default class Spaces extends View {
     const height = at ? s.row + s.row2 : s.row;
     const fold = subs.length > 0 ? this.subFold(p.terminal, subs.length, folded, mostUrgent(subSts), t) : null;
     const main = h_flex().w_full().h(s.row).gap(ROW_GAP).items_center()
-      .child(paneGlyph(t, p.program, "bare", { status }))
+      .child(paneGlyph(t, p.program, "bare", { status: agent ? "idle" : null }))
       .child(div().flex_1().min_w(0).truncate().when(here || (agent && status === "blocked"), (el) => el.font_semibold()).child(label || ""))
       .children([at ? null : fold, this.paneEnd(p, agent, status, t, quiet)].filter(Boolean));
-    const row = v_flex().id(`pane-${p.pane}`).relative().h(height).flex_none()
+    const row = this.closable(v_flex().id(`pane-${p.pane}`), p.pane).relative().h(height).flex_none()
       .pl(s.wire.width + 2).pr(ROW_END).cursor_pointer()
       .text_size(s.text).text_color(agent || here ? t.foreground : t.muted)
       .when(here, (el) => el.bg(t.selected))
@@ -1459,21 +1502,27 @@ export default class Spaces extends View {
       .tooltip(this.paneTip(p, agent, at, label, w.name))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => run("pane.focus", { pane: p.pane }))
-      // kumi: a middle click closes the pane (the tab with it when it is its last), on release
-      // over the row it was pressed on, as on a tab in kumi-tabs.
-      .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.midPress = p.pane; })
-      .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.midPress === p.pane) run("pane.close", { pane: p.pane }); this.midPress = null; })
       .children([agent ? wash(t, status) : null].filter(Boolean))
       .child(wire(t, s, { ...wires, height, status: agent ? status ?? "idle" : null, subs: subs.length > 0 && !folded }))
-      .when(wires.first, (el) => el.child(tabNumber(n, s, quiet)))
       .child(main)
-      .when(Boolean(at), (el) => el.child(whereLine(at, quiet, fold)));
+      .when(Boolean(at), (el) => el.child(whereLine(t, at, quiet, fold)));
     this.frontRow.tall(row, height);
     if (here) this.frontRow.source = { el: row, mid: s.row / 2 };
-    const rows = wires.gap ? [this.frontRow.tall(tabGap(t, s, wires.up), s.wire.gap), row] : [row];
-    if (folded) return rows;
-    return [...rows, ...subs.map((/** @type {any} */ x, /** @type {number} */ i) =>
+    if (folded) return [row];
+    return [row, ...subs.map((/** @type {any} */ x, /** @type {number} */ i) =>
       this.subRow(x, w, t, wires.subs, kept, subs[i + 1]?.lines.length > x.lines.length))];
+  }
+
+  // kumi: a middle click closes the pane (the tab with it when it is its last), on release over what it
+  // was pressed on, as on a tab in kumi-tabs.
+  /** @param {any} el @param {string} pane */
+  closable(el, pane) {
+    return el.on_mouse_down("middle", (/** @type {any} */ _e, /** @type {any} */ cx) => { cx.stop_propagation(); this.midPress = pane; })
+      .on_mouse_up("middle", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+        cx.stop_propagation();
+        if (this.midPress === pane) run("pane.close", { pane });
+        this.midPress = null;
+      });
   }
 
   // kumi: a pane's sub-agents (subTree), and whether one of them, kept as a pane, is in front.
@@ -1485,10 +1534,19 @@ export default class Spaces extends View {
     return subs.some((x) => kept.has(x.t.address) && inFront(w, kept.get(x.t.address)));
   }
 
-  // kumi: a session's title leads the tooltip: the row often cuts it.
+  // kumi: a session's title in full, when the one shown is only what tells it from another's
+  // (session-titles.js); null otherwise.
+  /** @param {string} terminal @param {any} program */
+  wholeTitle(terminal, program) {
+    const whole = this.sessionMemo?.[terminal]?.title, shown = this.titles?.[terminal];
+    return shown && whole && whole !== shown ? names.title(whole, program?.name) : null;
+  }
+
+  // kumi: a session's title leads the tooltip: the row often cuts it, or shows only what tells it from
+  // another's (session-titles.js), whose whole title then follows.
   /** @param {any} p @param {boolean} agent @param {any} at @param {any} label @param {string} space */
   paneTip(p, agent, at, label, space) {
-    const tip = [agent ? names.title(this.titles?.[p.terminal], p.program?.name) : null, p.program?.name, p.cwd ? names.path(tilde(p.cwd), p.cwd, space) : null, at ? at.tip : names.branch(p.branch)];
+    const tip = [...(agent ? [names.title(this.titles?.[p.terminal], p.program?.name), this.wholeTitle(p.terminal, p.program)] : []), p.program?.name, p.cwd ? names.path(tilde(p.cwd), p.cwd, space) : null, at ? at.tip : names.branch(p.branch)];
     return tip.filter(Boolean).join(" · ") || label || "";
   }
 
@@ -1496,7 +1554,7 @@ export default class Spaces extends View {
   // folder; nothing for a mod's pane.
   /** @param {any} p @param {boolean} agent @param {string} status @param {Record<string, `#${string}`>} t @param {import("gpui-kit").Color} quiet */
   paneEnd(p, agent, status, t, quiet) {
-    if (agent) return status && status !== "idle" ? code(t, status) : null;
+    if (agent) return stateMark(t, status);
     const side = paneSide(p);
     if (!side) return null;
     return div().flex_none().max_w(90).truncate().font_family(monoFont()).text_size(sizes().mono).text_color(quiet).child(side);
@@ -1537,7 +1595,7 @@ export default class Spaces extends View {
   }
 
   // kumi: a sub-agent under its parent's row, hung from its logo: its node, its logo, its name, and
-  // its state when it needs you. A click focuses its pane when it was kept, else peeks it.
+  // its state, a plate only when it needs you. A click focuses its pane when it was kept, else peeks it.
   // `lines`: its agent's wires passing by; `more`: its own sub-agents follow.
   /** @param {any} x @param {any} w @param {Record<string, `#${string}`>} t @param {{ bus: any, split: any }} lines @param {any} kept @param {boolean} more */
   subRow(x, w, t, lines, kept, more) {
@@ -1557,7 +1615,7 @@ export default class Spaces extends View {
       .text_size(s.text - 1).text_color(here || st === "blocked" ? t.foreground : t.muted)
       .when(here, (el) => el.font_semibold().bg(t.selected))
       .when(!here, (el) => el.hover((h) => h.bg(t.hover).text_color(t.foreground)))
-      .tooltip(subTip(k, names.title(name, k.program?.name), pane))
+      .tooltip(subTip(k, names.title(name, k.program?.name), pane, this.wholeTitle(k.address, k.program)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => {
         if (pane) return run("pane.focus", { pane: pane.p.pane });
@@ -1566,14 +1624,14 @@ export default class Spaces extends View {
       .children(elders.flatMap((on, d) => (on && level(d) < branch ? [passing(t, level(d), 0, s.sub, false)] : [])))
       .child(wireSub(t, { ...s, wire: { ...s.wire, branch } }, { status: st ?? "idle", last, ...lines }))
       .when(more && level(depth) > branch, (el) => el.child(passing(t, level(depth), s.sub / 2 + s.logo / 2 + 1, s.sub / 2 - s.logo / 2 - 1, false)))
-      .child(paneGlyph(t, k.program, "bare", { status: st ?? "idle" }))
+      .child(paneGlyph(t, k.program, "bare", { status: "idle" }))
       .child(div().flex_1().min_w(0).truncate().child(names.title(name, k.program?.name)))
-      .when(st === "blocked", (el) => el.child(code(t, st)));
+      .children([stateMark(t, st, here ? t.muted : t.dim)].filter(Boolean));
     if (here) this.frontRow.source = { el: row, mid: s.sub / 2 };
     return this.frontRow.tall(row, s.sub);
   }
 
-  // kumi: a space's plate: its row, then its panes on the wires, tab by tab, unless folded.
+  // kumi: a space's block: its row, then a plate per tab on the wires, unless folded.
   /** @param {any} r @param {any} t @param {any} crew @param {import("herdr").PaneInfo[]} ps */
   row(r, t, crew, ps) {
     const w = r.w;
@@ -1583,12 +1641,40 @@ export default class Spaces extends View {
     // kumi: the space's row is lit only when the pane in front isn't listed under it (a kept
     // sub-agent's pane included: its parent's row or its own carries the selection).
     const front = shown ? list.findIndex((x) => inFront(w, x) || this.holdsFront(w, this.subsOf(x.p), kept)) : -1;
-    const wires = wiring(list, front);
-    const head = this.head(r, t, crew, { panes: list.length, shown, lit: w.active && front < 0, front: front >= 0 });
-    if (w.active) this.frontRow.source = { el: head, mid: sizes().row / 2 };
-    const rows = [head, ...(shown ? list.flatMap((x, i) => this.paneRow(x, w, t, wires[i], kept)) : [])];
-    if (w.active) this.frontRow.within(rows);
-    return this.frontRow.tall(onPlate(t, v_flex()).id(`space-box-${w.id}`).flex_none().children(rows), this.frontRow.total(rows));
+    const said = shown && r.g && list.some((x) => this.saysBranch(x.p, r.g));
+    const head = this.head(r, t, crew, { panes: list.length, shown, lit: w.active && front < 0, front: front >= 0, said });
+    if (w.active) this.frontRow.source = { el: head, mid: this.headHeight(w, shown) / 2 };
+    const rows = [head, ...(shown ? this.tabPlates(list, wiring(list, front), w, t, kept) : [])];
+    const box = v_flex().id(`space-box-${w.id}`).flex_none().children(rows);
+    this.frontRow.stack(box, rows);
+    this.kinds.set(box, shown ? "open" : "line");
+    return box;
+  }
+
+  // kumi: whether the line under a listed pane says the space's branch: the same name in the same
+  // repository, worktrees included.
+  /** @param {any} p @param {any} g the space's */
+  saysBranch(p, g) {
+    const at = (p.status || p.program?.agent) && p.terminal ? this.where?.[p.terminal] : null;
+    return Boolean(at) && at.repo === g.repo && whereParts(at.text).branch === g.branch;
+  }
+
+  // kumi: a space's tabs: a plate each, its number's cell beside its panes' rows, under a gap only
+  // the main bus crosses. A click on the number goes to the tab, a middle click closes its only pane.
+  /** @param {any[]} list under()'s @param {import("./space-rows.js").Wires[]} wires @param {any} w @param {any} t @param {Map<any, any>} kept */
+  tabPlates(list, wires, w, t, kept) {
+    const s = sizes(), starts = wires.flatMap((x, i) => (x.first ? [i] : []));
+    return starts.flatMap((from, k) => {
+      const mine = list.slice(from, starts[k + 1]), { tab, n } = mine[0];
+      const rows = mine.flatMap((x, i) => this.paneRow(x, w, t, wires[from + i], kept));
+      const cell = tabCell(t, s, n, Boolean(w.active && tab.active), this.frontRow.total(rows));
+      cell.id(`tab-${tab.id}`).cursor_pointer().tooltip(`Tab ${n}`).on_click(() => run("tab.select", { id: tab.id }));
+      const alone = mine.length === 1 && ![...kept.values()].some((x) => x.tab.id === tab.id);
+      const plate = onPlate(t, h_flex()).w_full().flex_none().items_start()
+        .child(alone ? this.closable(cell, mine[0].p.pane) : cell)
+        .child(v_flex().flex_1().min_w(0).children(rows));
+      return [this.frontRow.tall(tabGap(t, s, wires[from].up), s.wire.gap), this.frontRow.stack(plate, rows)];
+    });
   }
 
   // kumi: a square button at a space row's end; its press starts no drag.
@@ -1599,49 +1685,58 @@ export default class Spaces extends View {
    * @param {string} tip
    * @param {string} name
    * @param {any} act
+   * @param {number} [size]
    */
-  headButton(id, t, ink, tip, name, act) {
-    return iconButton(t, id, `mods/workspace-chrome/${name}.svg`, tip, { size: TOOL, icon: 12 }).text_color(ink)
+  headButton(id, t, ink, tip, name, act, size = TOOL) {
+    return iconButton(t, id, `mods/workspace-chrome/${name}.svg`, tip, { size, icon: 12 }).text_color(ink)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); act(cx); });
   }
 
-  // kumi: the box that opens a space's row (spaceBadge): its number under its color; with the
-  // `space_marks` option on letters, its chosen marker or its initial in its color. A worktree
-  // keeps its branch mark.
-  /** @param {any} w @param {number} i @param {any} tree @param {any} t */
-  badgeOf(w, i, tree, t) {
-    const s = sizes(), color = spaceFill(t, w.id), on = w.active;
-    const chosen = markOf(shared(SPACE_MARKS_KEY), w.id);
-    if (lettersOn() && chosen) return spaceBadge(t, s, { color, on, ...chosen });
-    if (tree) return spaceBadge(t, s, { color, on, icon: "mods/workspace-chrome/branch.svg" });
-    return spaceBadge(t, s, lettersOn() ? { color, on, letter: spaceAvatar(names.project(w.name)) } : { color, on, number: two(i + 1) });
+  // kumi: what opens a space's row, over the bus: its color, as a tick, then its number; with the
+  // `space_marks` option on letters, its chosen marker or its initial. A worktree keeps its branch mark.
+  // The tick runs down to the branch's line when there is one (`more` px): two lines, one space.
+  /** @param {any} w @param {number} i @param {any} tree @param {any} t @param {import("gpui-kit").Color} ink @param {number} more */
+  badgeOf(w, i, tree, t, ink, more) {
+    const s = sizes(), { h } = s.wire.badge, chosen = lettersOn() ? markOf(shared(SPACE_MARKS_KEY), w.id) : null;
+    const box = h_flex().relative().flex_none().w(s.wire.head).h(h).pl(3).items_center().justify_center()
+      .font_family(monoFont()).text_size(s.mono).font_semibold().text_color(ink)
+      .child(div().absolute().left(0).top(0).w(3).h(h + more).bg(spaceFill(t, w.id)));
+    if (chosen) return box.child(spaceMark(h - 2, { color: ink, ...chosen }));
+    if (tree) return box.child(spaceMark(h - 2, { color: ink, icon: BRANCH }));
+    return box.child(lettersOn() ? spaceAvatar(names.project(w.name)) : two(i + 1));
   }
 
   // kumi: a marker chosen in Edit space… beside the number, in the column of the logos below. Once
-  // one space has a marker every row keeps that column, so the names line up; null without any.
-  /** @param {any} w @param {any} t */
-  markBeside(w, t) {
+  // one space has a marker every row keeps that column, so the names line up; null without any. An
+  // icon is as quiet as the row's text: the color a person gives a space is its tick's.
+  /** @param {any} w @param {import("gpui-kit").Color} ink */
+  markBeside(w, ink) {
     if (!this.marked || lettersOn()) return null;
-    const s = sizes(), chosen = markOf(shared(SPACE_MARKS_KEY), w.id), own = spaceFill(t, w.id);
-    // A dark color would sink into the selected space's band: it goes halfway to the text's.
-    const color = w.active ? mix(own, t.foreground, 0.5) : own;
-    return div().flex_none().w(s.glyph).flex().justify_center().child(spaceMark(s.logo + 2, { color, ...chosen }));
+    const s = sizes(), chosen = markOf(shared(SPACE_MARKS_KEY), w.id);
+    return div().flex_none().w(s.glyph).flex().justify_center().child(spaceMark(s.logo, { color: ink, ...chosen }));
   }
 
-  // kumi: what follows a space's name. Inline (the default): a repo's branch, else its folder unless
-  // the name says it; a repo's folder instead with `inline_place` on folder. Below (the `git_line`
-  // option): the folder beside the name, the branch and changes on a line under it.
-  /** @returns {{ beside: string | null, under: string | null, git: boolean }} `git`: its changes show */
-  placeOf({ w, g, tree, at }) {
-    const branch = g ? gitWhere(g, tree, w.name, names) : null;
-    const opts = layoutOptions();
+  // kumi: what follows a space's name (space-rows.js's headPlace()): a repo's name, unless the space's
+  // says it, and its branch; a plain folder's path, unless the name says it; a repo's folder instead with
+  // `inline_place` on folder. With `git_line` on below, any space's folder goes beside the name, only in
+  // the room the whole name leaves (`whole`), and a repo's branch on a line under them, with the repo's
+  // name if it has to be said, after a branch's mark. `folder`, `branch` and `repo`: for the tooltip.
+  /** @param {any} r @param {boolean} said a listed agent's line says the branch already
+   *  @returns {{ beside: string | null, under: string | null, branch: string | null, folder: string | null, repo: string | null, whole: boolean, git: boolean }} `git`: its changes show */
+  placeOf({ w, g, tree, at }, said) {
+    const opts = layoutOptions(), below = opts.git_line === "below", byFolder = !below && opts.inline_place === "folder";
+    const git = (g && gitWhere(g, tree, w.name, names, said)) || null, branch = (g && gitWhere(g, true, w.name, names)) || null;
     const folder = at && tilde(at) !== w.name ? names.path(tilde(at), at, w.name) : null;
-    if (opts.git_line === "below") return { beside: folder, under: branch, git: branch !== null };
-    if (g && opts.inline_place === "folder") return { beside: folder, under: null, git: false };
-    if (g) return { beside: branch || null, under: null, git: true };
-    return { beside: folder && base(at) !== w.name ? folder : null, under: null, git: false };
+    const own = g || below || base(at) !== w.name ? folder : null;
+    const place = headPlace({ repo: Boolean(g), git, folder: own, branch: branch !== null && !said }, { below, byFolder });
+    const repo = (below && g?.name && names.project(g.name)) || null;
+    return { ...place, branch, folder, repo, whole: below, git: Boolean(g) && !byFolder };
   }
+
+  // kumi: a space's first line: lower for one that lists nothing, unless it is the one shown.
+  /** @param {any} w @param {boolean} shown */
+  headHeight(w, shown) { return shown || w.active ? sizes().row : sizes().sub; }
 
   // Where a dragged space would land: a line on the side it comes from.
   /** @param {any} t @param {string} id @param {number} i */
@@ -1655,85 +1750,100 @@ export default class Spaces extends View {
 
   // kumi: `lit`, the row carries the selected background (row() decides: only when the pane in front
   // isn't listed). Its secondary ink is then `muted`: `dim` is too faint on `selected`. One line,
-  // the place inline after the name (placeOf; two with `git_line` below). `panes`: how many the
-  // space lists; `shown`: they are drawn under this row; `front`: the pane in front is one of them.
-  // Its number runs on as a band (band()) to the row's end: its first line only, `git_line` below
-  // keeps the branch off it.
-  /** @param {any} r @param {any} t @param {any} crew @param {{ panes: number, shown: boolean, lit: boolean, front: boolean }} o */
-  head(r, t, crew, { panes, shown, lit, front }) {
-    const { w, i, tree } = r, s = sizes();
-    const { ground, ink } = band(t, w.active), { badge } = s.wire;
-    const { beside, under, git } = this.placeOf(r);
-    const onBand = under === null && w.active;
-    const changes = git && this.changes(r.g, w.id, onBand ? ink : t.muted);
-    const height = under === null ? s.row : s.row + s.row2;
-    const mark = this.markBeside(w, t);
-    // Past the badge, or past the logos' column once a space has a marker of its own.
-    const from = mark ? s.wire.width + 2 : badge.x + badge.w + 9;
-    const text = from + (mark ? s.glyph + ROW_GAP : 0);
-    const tools = this.tools(w, t, ink, panes > 0, shown);
+  // the place inline after the name (placeOf; with `git_line` below, the folder, and the branch under it). `panes`: how
+  // many the space lists; `shown`: they are drawn under this row; `front`: the pane in front is one of
+  // them; `said`: one of them says the space's branch. A band (band()) runs under its first line, or both.
+  /** @param {any} r @param {any} t @param {any} crew @param {{ panes: number, shown: boolean, lit: boolean, front: boolean, said?: boolean }} o */
+  head(r, t, crew, { panes, shown, lit, front, said = false }) {
+    const { w, i, tree } = r, s = sizes(), top = this.headHeight(w, shown), calm = !shown && !w.active;
+    const place = this.placeOf(r, said), { beside, under } = place, { wire } = s;
+    const height = under === null ? top : top + s.row2;
+    const { ground, ink } = band(t, w.active, shown, shown ? top : height);
+    const changes = place.git && this.changes(r.g, w.id, w.active ? ink : t.muted);
+    const offBand = lit ? t.muted : t.dim, underInk = shown ? offBand : ink;
+    const mark = this.markBeside(w, w.active ? ink : t.muted);
+    const from = wire.cell + wire.width + 2, text = from + (mark ? s.glyph + ROW_GAP : 0);
+    const tools = this.tools(w, t, ink, panes > 0, shown, top);
     const crewed = !shown && (panes > 0 || crew.length > 0);
     // The name goes first: its place and its changes show when they fit beside it.
     const toolsWidth = tools ? TOOLS * Math.min(panes + 1, 2) : 0;
     const room = this.inner(s) - text - ROW_END - toolsWidth - (crewed ? this.crewWidth(crew, panes, s) + ROW_GAP : 0);
-    const inline = under === null && changes ? changesText(r.g) : null;
-    const fits = headFit(s, room, { name: names.project(w.name), place: beside, changes: inline }, ROW_GAP);
-    const alone = !fits.place && !fits.changes;
-    // What didn't fit is in the row's tooltip.
-    const cut = [!fits.place && beside, !fits.changes && inline].filter(Boolean).join(" \u00b7 ");
-    const line = h_flex().w_full().h(s.row).gap(s.compact && !mark ? 5 : ROW_GAP).items_center()
+    const counts = changes ? changesText(r.g) : null;
+    const fits = headFit(s, room, { name: names.project(w.name), place: beside, changes: counts, whole: place.whole }, ROW_GAP);
+    const line = h_flex().w_full().h(top).gap(ROW_GAP).items_center()
       .children([mark].filter(Boolean))
-      .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).when(!alone, (el) => el.flex_shrink_0().max_w(Math.max(24, room * 0.6))).child(names.project(w.name)))
-      .when(fits.place, (el) => el.child(this.placeText(beside, w.active || under !== null ? ink : meta(t))))
+      .child(div().min_w(0).truncate().when(!calm, (el) => el.font_semibold().text_color(t.foreground)).when(fits.place, (el) => el.flex_shrink_0().max_w(Math.max(24, place.whole ? room : room * 0.6))).child(names.project(w.name)))
+      .when(fits.place, (el) => el.child(this.placeText(beside, ink)))
       .child(div().flex_1())
       .when(fits.changes, (el) => el.child(changes))
-      .when(crewed, (el) => el.child(this.crewBadge(w, crew, t, panes, ink)))
+      .when(crewed, (el) => el.child(this.crewBadge(w, crew, t, panes, ink, top)))
       .children([tools].filter(Boolean));
-    return this.frontRow.tall(this.draggable(v_flex()
-      .relative().id(`space-${w.id}`).h(height).flex_none().pl(from).pr(ROW_END).text_size(s.text)
+    const row = v_flex().relative().id(`space-${w.id}`).h(height).flex_none().pl(from).pr(ROW_END).text_size(s.text).text_color(t.muted);
+    const tip = this.headTip(w, place, { place: fits.place, counts: fits.changes ? null : counts });
+    return this.frontRow.tall(this.draggable((calm ? onCalm(t, row) : onPlate(t, row))
       .when(lit, (el) => el.bg(t.selected))
-      .when(!lit, (el) => el.hover((h) => h.bg(t.hover)))
+      .when(!lit, (el) => el.hover((h) => h.bg(t.hover).text_color(t.foreground)))
       .when(this.pressed === w.id && this.over !== w.id && this.cards?.[w.id]?.[0] !== w.id, (el) => el.opacity(0.5))
-      .when(cut !== "", (el) => el.tooltip(`${names.project(w.name)} \u00b7 ${cut}`))
+      .when(tip !== null, (el) => el.tooltip(tip))
       .on_hover((on, cx) => {
         if (on) this.hotHead = w.id;
         else if (this.hotHead === w.id) this.hotHead = null;
         cx.notify();
       })
       .on_mouse_down("right", (_e, cx) => this.menu(w, cx))
-      .child(ground)
+      .children([ground].filter(Boolean))
       .when(shown, (el) => el.child(wireHead(t, s, front)))
-      .when(shown && height > s.row, (el) => el.child(passing(t, s.wire.bus, s.row, height - s.row, front)))
-      .child(div().absolute().left(badge.x).top((s.row - badge.h) / 2).child(this.badgeFor(w, i, tree, t, crew, shown)))
+      .when(shown && height > top, (el) => el.child(passing(t, wire.cell + wire.bus, top, height - top, front)))
+      .child(div().absolute().left(0).top((top - wire.badge.h) / 2).child(this.badgeFor(this.badgeOf(w, i, tree, t, this.numberInk(t, w, shown), height - top), w, t, crew, shown)))
       .child(line)
-      .when(under !== null, (el) => el.child(h_flex().absolute().left(text).right(ROW_END).top(s.row - 3).h(s.row2).gap(ROW_GAP).items_center()
-        .child(this.placeText(under ?? "", lit ? t.muted : meta(t))).children([changes].filter(Boolean))))
+      .when(under !== null, (el) => el.child(h_flex().absolute().left(text).right(ROW_END).top(top - (calm ? 2 : 3)).h(s.row2).gap(BRANCH_GAP).items_center()
+        .child(svg(BRANCH).size(s.mono).flex_none().text_color(underInk))
+        .child(this.placeText(under ?? "", underInk, s.mono - 0.5))))
       .children(this.dropLine(t, w.id, i)),
     w.id, w.machine ?? null, () => run("space.select", { id: w.id })), height);
   }
 
+  // kumi: the ink of a space's number: it tells the space shown, then the ones that list their panes.
+  /** @param {any} t @param {any} w @param {boolean} shown @returns {import("gpui-kit").Color} */
+  numberInk(t, w, shown) {
+    if (w.active) return t.foreground;
+    return shown ? t.muted : t.dim;
+  }
+
+  // kumi: a space's row in full when it leaves something out: its path (always a repo's, which may be cut
+  // at its start), the branch an agent's line says or that didn't fit, the changes that didn't, and a
+  // repo's name when neither the space's, its path nor the line under says it.
+  /** @param {any} w @param {ReturnType<Spaces["placeOf"]>} at @param {{ place: boolean, counts: string | null }} o `place`: the one beside the name shows */
+  headTip(w, { beside, under, branch, folder, repo, whole }, { place, counts }) {
+    const name = names.project(w.name), seen = [place && !whole && beside, under].flatMap((x) => (x ? x.split(" \u00b7 ") : []));
+    const known = [...seen, ...(folder ?? "").split("/"), name].map((x) => x.toLowerCase());
+    const out = [folder, branch].filter((x) => x && !seen.includes(x));
+    const rest = [...out, repo && !known.includes(repo.toLowerCase()) && repo, counts].filter(Boolean);
+    return rest.length > 0 ? [name, ...rest].join(" \u00b7 ") : null;
+  }
+
   // kumi: while its panes are listed, a space's agents have no nodes on its row: the quicklook of two
   // or more opens on its number instead.
-  /** @param {any} w @param {number} i @param {any} tree @param {any} t @param {any[]} crew @param {boolean} shown */
-  badgeFor(w, i, tree, t, crew, shown) {
-    const box = this.badgeOf(w, i, tree, t);
+  /** @param {any} box badgeOf()'s @param {any} w @param {any} t @param {any[]} crew @param {boolean} shown */
+  badgeFor(box, w, t, crew, shown) {
     if (!shown || crew.length < 2) return box;
     return this.quickOn(w, crew, t, this.hoverCrew(div().id(`crew-${w.id}`).child(box), w.id, true));
   }
 
   // kumi: a space row's buttons: + (a terminal or an agent in it, kumi-new) and its fold. At rest only
   // the space in front and a folded one show them; the others under the pointer.
-  /** @param {any} w @param {any} t @param {import("gpui-kit").Color} ink @param {boolean} foldable @param {boolean} shown */
-  tools(w, t, ink, foldable, shown) {
+  /** @param {any} w @param {any} t @param {import("gpui-kit").Color} ink @param {boolean} foldable @param {boolean} shown @param {number} height the row's */
+  tools(w, t, ink, foldable, shown, height) {
+    const size = Math.min(TOOL, height);
     if (!w.active && (shown || !foldable) && this.hotHead !== w.id) return null;
     const add = this.headButton(`add-${w.id}`, t, ink, "New terminal or agent here", "plus", () => {
       this.endHover();
       openOverlay({ mod: "kumi-new", kind: "popup", width: 240, height: 460, props: { space: w.id } });
-    });
+    }, size);
     const row = h_flex().flex_none().ml(-3).mr(-5).child(add);
     if (!foldable) return row;
     return row.child(this.headButton(`fold-${w.id}`, t, ink, shown ? "Hide its panes" : "Show its panes",
-      `chevron-${shown ? "down" : "right"}`, (/** @type {any} */ cx) => this.unfold(w.id, cx)));
+      `chevron-${shown ? "down" : "right"}`, (/** @type {any} */ cx) => this.unfold(w.id, cx), size));
   }
 
   // kumi: the list's width without zoom, and about what a folded space's nodes and state take of it.
@@ -1743,7 +1853,7 @@ export default class Spaces extends View {
   /** @param {any[]} crew @param {number} panes @param {ReturnType<typeof sizes>} s */
   crewWidth(crew, panes, s) {
     const { nodes, rest, worst } = this.summary(crew, panes);
-    const state = worst === "working" ? s.label * 2 : s.label * 4.2;
+    const state = worst === "working" ? 8 : s.label * 4.2;
     return nodes.length * (s.wire.node + 3) + (rest > 0 ? 9 + String(rest).length * s.mono * 0.62 : 0) + (worst ? state + 6 : 0);
   }
 
@@ -1767,7 +1877,7 @@ export default class Spaces extends View {
     const text = lettersOn() ? spaceAvatar(names.project(w.name)) : two(i + 1), markInk = w.active ? ink : color;
     const mark = chosen ? spaceMark(s.logo + 2, { color: markInk, ...chosen })
       : div().font_family(monoFont()).text_size(s.mono).font_semibold().child(text);
-    return onPlate(t, h_flex()).id(`space-${w.id}`).relative().w_full().h(s.row).flex_none().justify_center().items_center().cursor_pointer().text_color(ink)
+    return onPlate(t, h_flex(), true).id(`space-${w.id}`).relative().w_full().h(s.row).flex_none().justify_center().items_center().cursor_pointer().text_color(ink)
       .when(w.active, (el) => el.bg(t.accent))
       .when(!w.active, (el) => el.hover((h) => h.bg(t.hover).text_color(lettersOn() ? ink : t.foreground)))
       .tooltip(names.project(w.name))
@@ -1778,8 +1888,32 @@ export default class Spaces extends View {
       .when(urgent, (el) => el.child(div().absolute().top(2).right(3).child(stateNode(t, w.status, s.wire.node - 2))));
   }
 
-  // kumi: the block's title: how many spaces, a new one, fold or show them all. On the rail, the
-  // button alone.
+  // kumi: how many spaces stand entirely above or below what the list shows (FrontRow counts them): with
+  // gaps between blocks, a cut list can look finished. A click brings them into view.
+  /** @param {any} t @param {"up" | "down" | "both"} side `both`: one for the two, in a narrow sidebar */
+  outOfView(t, side) {
+    const s = sizes(), { up, down } = this.frontRow.hidden, count = { up, down, both: up + down }[side];
+    if (count === 0) return null;
+    const below = side === "down" || (side === "both" && down > 0);
+    const said = (/** @type {number} */ n, /** @type {string} */ where) => `${n} more ${n === 1 ? "space" : "spaces"} ${where}`;
+    const seen = [side !== "up" && down > 0 && said(down, "below"), side !== "down" && up > 0 && said(up, "above")].filter(Boolean);
+    let arrow = below ? "\u2193" : "\u2191";
+    if (seen.length > 1) arrow = "\u2195";
+    return h_flex().id(`spaces-${side}`).flex_none().h(s.compact ? 16 : 20).px(COUNTER).items_center().cursor_pointer()
+      .font_family(monoFont()).text_size(s.mono).font_medium().text_color(t.muted)
+      .hover((h) => h.bg(t.raised).text_color(t.foreground))
+      .tooltip(seen.join(" \u00b7 "))
+      .on_click((_e, cx) => {
+        const at = pageOf(this.frontRow.spans, this.scroll.offset().y, this.scroll.viewport_size().height, below);
+        if (at < 0) return;
+        this.scroll.scroll_to_item(at);
+        cx.notify();
+      })
+      .child(`${arrow} ${count}`);
+  }
+
+  // kumi: the block's title: how many spaces, those out of view, a new one, fold or show them all. On
+  // the rail, the button alone. Its buttons stay whatever the width (titleFit()).
   /** @param {any} t @param {number} count @param {boolean} collapsed */
   title(t, count, collapsed) {
     const s = sizes(), size = s.compact ? 18 : 22;
@@ -1788,8 +1922,11 @@ export default class Spaces extends View {
     const all = [...this.foldable], shut = all.length > 0 && all.every((id) => this.shut.has(id));
     const fold = iconButton(t, "space-fold-all", `mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`, shut ? "Show all panes" : "Fold all spaces", { size, icon: 14 })
       .on_click((_e, cx) => this.foldAll(cx));
+    const fits = titleFit(s, this.inner(s) + (this.scrolls ? SCROLLBAR : 0), { title: "Spaces", kanji: kanjiOn() ? [...wordFor("Spaces")].length : 0, count: two(count), ...this.frontRow.hidden, buttons: all.length > 0 ? 2 : 1 });
+    const counters = { each: ["up", "down"], one: ["both"], none: [] }[fits.counters];
     return secHead(t, "Spaces", [
-      div().flex_none().font_family(monoFont()).text_size(s.mono).font_medium().text_color(t.muted).child(two(count)),
+      ...(fits.count ? [div().flex_none().font_family(monoFont()).text_size(s.mono).font_medium().text_color(t.muted).child(two(count))] : []),
+      ...counters.map((side) => this.outOfView(t, /** @type {"up" | "down" | "both"} */ (side))).filter(Boolean),
       h_flex().flex_none().child(add).when(all.length > 0, (el) => el.child(fold)),
     ]);
   }
@@ -1838,7 +1975,7 @@ export default class Spaces extends View {
         if (wide !== this.width) { this.width = wide; cx.notify(); }
       })
       .child(title)
-      .child(v_flex().flex_1().min_h(0).gap(UNIT_GAP).when(this.scrolls, (el) => el.pr(SCROLLBAR)).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .child(v_flex().flex_1().min_h(0).gap(collapsed ? s.between.other : 0).when(this.scrolls, (el) => el.pr(SCROLLBAR)).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.badgePress = null; cx.notify(); })

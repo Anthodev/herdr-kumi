@@ -157,7 +157,7 @@ test("Glass Light adds list backing only with gaps; the brand bar and the footer
   const { withGlassOpacity } = await import("../mods/kumi-side/glass-opacity.js");
   const spaces = new Spaces();
   spaces.grouped = () => [];
-  spaces.frontRow = { follow() {} };
+  spaces.frontRow = { hidden: { up: 0, down: 0 }, follow() {} };
   io.spaces = () => [];
   io.shared = () => undefined;
   io.updates = () => ({ app: {} });
@@ -216,7 +216,7 @@ test("Agents fits 40% of both lists, preserves native drags and resets from a se
   const { default: Agents } = await import("../mods/kumi-agents/main.js");
   const spaces = new Spaces();
   spaces.grouped = () => [];
-  spaces.frontRow = { follow() {} };
+  spaces.frontRow = { hidden: { up: 0, down: 0 }, follow() {} };
   const state = new Map([["layout", "herdr-kumi"]]);
   const size = { px: 225 }; // previously saved by the old auto fit
   const writes = [], tasks = [];

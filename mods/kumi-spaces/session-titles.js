@@ -1,7 +1,8 @@
 // kumi: the title of the session each agent runs on this machine, as the Sessions popup
 // (kumi-sessions) heads it: the session's own name, else the first sentence of its first prompt.
 // kumi-spaces looks every few seconds (lookSessions) and publishes the result in
-// shared(SESSION_TITLES), `{ terminal address: title }`, for kumi-agents and kumi-tabs.
+// shared(SESSION_TITLES), `{ terminal address: title }`, for kumi-agents and kumi-tabs. Prompts that
+// open alike (one template, several agents) are titled by what follows (tell-apart.js).
 //
 // Which session a terminal runs:
 // - pi: the context integration's file (~/.cache/herdr-roundup/context/pi/<terminal>.json, kumi-pane's
@@ -22,11 +23,15 @@
 import { agents, appHome, exec, hc, home, readTextFile, settings, terminals, window } from "herdr";
 import { agentPid } from "./proc-kids.js";
 import { etimeSeconds, nativeWindows, powershell } from "./native-process.js";
+import { capitalized, tellApart } from "./tell-apart.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 const UUID_ANY = new RegExp(UUID.source, "i");
 // One JSON string character: anything but a quote or backslash, or an escape pair (grep -E).
 const CH = String.raw`([^"\\]|\\.)`;
+// A title is made of a prompt's start; what tells two prompts apart is looked for further, up to PROMPT.
+const START = /^(?:[^"\\]|\\.){0,240}/;
+const PROMPT = 4000;
 const PI_LIKE = ["omo", "omp", "pi"];
 const TOOLS = ["claude", "codex", ...PI_LIKE];
 // A known session's title is read again after this long (pi's /name, Claude's ai-title).
@@ -149,15 +154,20 @@ function chosenTitle(custom, cwd) {
   return custom === b || custom.startsWith(`${b} (`) ? null : custom;
 }
 
-// The heading: the session's own title, else its first typed prompt, shortened. Null: none yet.
-/** @param {string} title @param {any[]} prompts */
+/** `title`: null, none yet; `prompt`: the one it was made of, as typed, null for a title the tool or the person chose. @typedef {{ title: string | null, prompt: string | null }} Heading */
+
+const typed = (/** @type {any} */ p) => (p.command ? p.text : p.raw.replace(/^(\[Image[^\]]*\]\s*)+/, ""));
+
+// The heading: the session's own title, else its first typed prompt, shortened.
+/** @param {string} title @param {any[]} prompts @returns {Heading} */
 function headline(title, prompts) {
   const own = title ? title.replace(GLYPHS, "").replace(/\s+/g, " ").trim() : "";
-  if (own) return own;
-  const kept = prompts.map((/** @type {any} */ p) => cleanPrompt(unescape(p))).filter(Boolean);
-  const first = kept.find((/** @type {any} */ p) => !p.command) ?? kept[0];
-  if (!first) return null;
-  return first.command ? first.text : shortTitle(first.raw.replace(/^(\[Image[^\]]*\]\s*)+/, "")) || null;
+  if (own) return { title: own, prompt: null };
+  const kept = prompts.map((/** @type {string} */ p) => ({ start: cleanPrompt(unescape(p.match(START)?.[0] ?? "")), p })).filter((x) => x.start);
+  const first = kept.find((x) => !x.start.command) ?? kept[0];
+  if (!first) return { title: null, prompt: null };
+  const text = typed(first.start), whole = cleanPrompt(unescape(wholeWords(first.p)));
+  return { title: (first.start.command ? text : shortTitle(text)) || null, prompt: whole && typed(whole) };
 }
 
 // What `patterns` match in `file` (grep -E -o), from at most `max` lines.
@@ -166,6 +176,27 @@ async function grepFile(file, patterns, max) {
   const args = ["-o", "-E", "-s", "-m", String(max), ...patterns.flatMap((/** @type {any} */ p) => ["-e", p]), "--", file];
   const r = await exec("grep", args).catch(() => null);
   return r ? r.stdout.split("\n").filter(Boolean) : [];
+}
+
+// The first 20 user texts after `open`, still escaped, PROMPT bytes at most each; one that is whole ends
+// with its quote (see wholeWords()). `cut` bounds them, not the pattern: grep takes seconds over a long
+// `{0,n}`, and BSD's refuses one past 255.
+/** @param {any} file @param {string} open a pattern */
+async function saidIn(file, open) {
+  const script = 'n=$1; shift; grep -o -E -s -m 20 -e "$1" -- "$2" | cut -b "1-$n"';
+  const r = await exec("sh", ["-c", script, "sh", String(PROMPT), `${open}"${CH}*"?`, file]).catch(() => null);
+  return r ? r.stdout.split("\n").filter(Boolean).map((l) => l.replace(/^"role":"user","content":(\[\{"type":"\w+","text":)?"/, "").replace(/\uFFFD+$/, "")) : [];
+}
+
+// An escaped text up to its last whole word when it was cut (no closing quote): the same prompt is cut
+// elsewhere in another tool's file, and half a word would look like a difference.
+/** @param {string} said */
+function wholeWords(said) {
+  const parts = [...said.matchAll(/[^"\\]|\\(?:u[0-9a-fA-F]{4}|[^u])/g)].map((m) => m[0]);
+  const text = parts.join("");
+  if (said === `${text}"`) return text;
+  const last = parts.map((p) => /^(?:\s|\\[nrt])$/.test(p)).lastIndexOf(true);
+  return last < 0 ? text : parts.slice(0, last).join("");
 }
 
 // The session's file, found by its id (an id is hex and dashes: safe in a -name pattern).
@@ -200,9 +231,9 @@ function piHeadline(heads, captured, windowsPath = false) {
 async function piTitle(file) {
   const [heads, said] = await Promise.all([
     grepFile(file, [String.raw`^\{"type":"(session|session_info|title|title_change)",.*`], 10_000),
-    grepFile(file, [String.raw`"role":"user","content":\[\{"type":"text","text":"${CH}{0,240}`], 20),
+    saidIn(file, String.raw`"role":"user","content":\[\{"type":"text","text":`),
   ]);
-  return piHeadline(heads, said.map((/** @type {string} */ m) => m.replace(/^.*?"text":"/, "")));
+  return piHeadline(heads, said);
 }
 
 const WIN_USER_TEXT = '"role":"user","content":[{"type":"text","text":"';
@@ -226,11 +257,11 @@ const WIN_OMP_TITLE = [
 /** piTitle's parse over the lines the PowerShell scan above prints (native Windows: no grep). */
 async function windowsPiTitle(file) {
   const out = await powershell(exec, WIN_OMP_TITLE, file);
-  if (!out) return null;
+  if (!out) return { title: null, prompt: null };
   const heads = [], captured = [];
   for (const line of out.split("\n")) {
     if (/^\{"type":"(session|session_info|title|title_change)",/.test(line)) heads.push(line);
-    else if (line.includes(WIN_USER_TEXT)) captured.push(line.slice(line.indexOf(WIN_USER_TEXT) + WIN_USER_TEXT.length).match(/^((?:[^"\\]|\\.){0,240})/)?.[1] ?? "");
+    else if (line.includes(WIN_USER_TEXT)) captured.push(line.slice(line.indexOf(WIN_USER_TEXT) + WIN_USER_TEXT.length).slice(0, PROMPT).match(/^(?:[^"\\]|\\.)*"?/)?.[0] ?? "");
   }
   return piHeadline(heads, captured, true);
 }
@@ -241,14 +272,14 @@ async function claudeTitle(file, cwd) {
   const [heads, said] = await Promise.all([
     grepFile(file, [String.raw`^\{"type":"(ai-title|custom-title|summary)","(aiTitle|customTitle|summary)":"${CH}*"`], 10_000),
     // A prompt is a string, or an array that opens with a text block (the Agent SDK's form).
-    grepFile(file, [String.raw`"role":"user","content":(\[\{"type":"text","text":)?"${CH}{0,240}`], 20),
+    saidIn(file, String.raw`"role":"user","content":(\[\{"type":"text","text":)?`),
   ]);
   const got = {};
   for (const m of heads) {
     const t = m.match(/^\{"type":"[a-z-]+","(aiTitle|customTitle|summary)":"(.*)"$/);
     if (t) got[t[1]] = unescape(t[2]);
   }
-  return headline(got.aiTitle || chosenTitle(got.customTitle, cwd) || got.summary, said.map((/** @type {string} */ m) => m.replace(/^"role":"user","content":(\[\{"type":"text","text":)?"/, "")));
+  return headline(got.aiTitle || chosenTitle(got.customTitle, cwd) || got.summary, said);
 }
 
 // Codex: its thread name (session_index.jsonl, the newest last), else the first prompt.
@@ -260,8 +291,7 @@ async function codexTitle(file, id, h) {
     try { const j = JSON.parse(line); if (j.id === id && j.thread_name) name = j.thread_name; } catch { /* a cut line */ }
   }
   if (name) return headline(name, []);
-  const said = await grepFile(file, [String.raw`"role":"user","content":\[\{"type":"input_text","text":"${CH}{0,240}`], 20);
-  return headline(null, said.map((/** @type {string} */ m) => m.replace(/^.*?"text":"/, "")));
+  return headline(null, await saidIn(file, String.raw`"role":"user","content":\[\{"type":"input_text","text":`));
 }
 
 // kumi: omp names a working folder's sessions folder after its path from the home folder
@@ -526,7 +556,7 @@ async function sessionId(a, tool, fg, h, alone, look) {
 }
 
 // One terminal's title. `memo` keeps, per terminal, the session last seen: its key (tool and id),
-// file, title and when it was read; the file is looked for once per session.
+// file, heading (`title`, `prompt`) and when it was read; the file is looked for once per session.
 /**
  * @param {import("herdr").AgentInfo} a
  * @param {any} fg
@@ -545,25 +575,53 @@ async function titleOf(a, fg, h, memo, alone, look) {
   const id = found.id;
   const key = `${tool}:${id}`;
   let m = memo[a.address];
-  if (m?.key !== key) m = memo[a.address] = { key, file: null, title: null, at: 0 };
+  if (m?.key !== key) m = memo[a.address] = { key, file: null, title: null, prompt: null, at: 0 };
   if (found.file) m.file = found.file;
   if (m.title && Date.now() - m.at < REREAD_MS) return m.title;
   // Native Windows omp names its file only above (explicit lookup or heuristic); POSIX find cannot.
   if (!m.file && tool === "omp" && nativeWin()) return null;
   m.file ??= await sessionFile(tool, id, h);
   if (!m.file) return null;
-  let title = null;
-  if (tool === "claude") title = await claudeTitle(m.file, fg.cwd ?? null);
-  else if (tool === "codex") title = await codexTitle(m.file, id, h);
-  else if (tool === "omp" && nativeWin()) title = await windowsPiTitle(m.file);
-  else title = await piTitle(m.file);
-  m.title = title;
-  m.at = Date.now();
-  return title;
+  /** @type {Heading} */
+  let made;
+  if (tool === "claude") made = await claudeTitle(m.file, fg.cwd ?? null);
+  else if (tool === "codex") made = await codexTitle(m.file, id, h);
+  else if (tool === "omp" && nativeWin()) made = await windowsPiTitle(m.file);
+  else made = await piTitle(m.file);
+  Object.assign(m, made, { at: Date.now() });
+  return m.title;
+}
+
+/** @type {{ prompts: [string, string][], apart: Record<string, string> }} the last comparison */
+let compared = { prompts: [], apart: {} };
+
+// tellApart() again only when a prompt changed: a look comes every few seconds.
+/** @param {[string, string][]} prompts by address */
+function apartOf(prompts) {
+  const last = compared.prompts;
+  const same = prompts.length === last.length && prompts.every(([k, p], i) => k === last[i][0] && p === last[i][1]);
+  if (!same) compared = { prompts, apart: tellApart(Object.fromEntries(prompts)) };
+  return compared.apart;
+}
+
+// Titles made of prompts that open alike say what differs instead, in `out`; `memo` keeps the whole one,
+// and what an agent was told apart by: it stays its title while its prompt does, whoever comes or goes.
+/** @param {Record<string, string>} out @param {Record<string, any>} memo */
+function setApart(out, memo) {
+  const keys = Object.keys(out).filter((k) => memo[k]?.prompt).sort();
+  const apart = apartOf(keys.map((k) => [k, memo[k].prompt]));
+  for (const k of keys) {
+    const m = memo[k];
+    if (m.apart?.of !== m.prompt) {
+      const title = apart[k] ? capitalized(shortTitle(apart[k])) : "";
+      m.apart = title ? { of: m.prompt, title } : null;
+    }
+    if (m.apart) out[k] = m.apart.title;
+  }
 }
 
 /** `{ terminal address: title }` for this machine's agents whose session is known and says
- *  something. `memo` is the caller's, kept between looks.
+ *  something. `memo` is the caller's, kept between looks; its entries' `title` is the whole one.
  *  @param {Record<string, any>} memo @returns {Promise<Record<string, string>>} */
 export async function lookSessions(memo, look = null) {
   const h = await homes();
@@ -585,6 +643,7 @@ export async function lookSessions(memo, look = null) {
     const title = await titleOf(a, fgs[i], h, memo, count[folder(a, i)] === 1, look).catch(() => null);
     if (title) out[a.address] = title;
   }));
+  setApart(out, memo);
   const here = new Set(local.map((a) => a.address));
   for (const k of Object.keys(memo)) if (!here.has(k)) delete memo[k];
   return out;

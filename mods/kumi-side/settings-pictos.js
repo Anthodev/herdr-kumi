@@ -58,7 +58,7 @@ const PICTOS = {
   },
   space_marks: {
     color: p => [p.box(6, 8, 3, 14, p.accent), p.box(9, 8, 14, 14, p.ink, 0.3), p.text(9, 8, 14, 14, "01", p.ink), p.box(28, 13, 18, 3, p.ink, 0.7)],
-    letter: p => [p.box(6, 8, 17, 14, p.accent), p.text(6, 8, 17, 14, "A", p.onAccent), p.box(28, 13, 18, 3, p.ink, 0.7)],
+    letter: p => [p.box(6, 8, 3, 14, p.accent), p.text(9, 8, 14, 14, "A", p.ink), p.box(28, 13, 18, 3, p.ink, 0.7)],
   },
   helpers: {
     show: p => [...agent(p), p.box(7, 12, 1, 13, p.accent), p.box(7, 17, 6, 1, p.accent), p.box(7, 24, 6, 1, p.accent),
@@ -66,8 +66,8 @@ const PICTOS = {
     folded: p => [...agent(p), p.box(7, 12, 1, 5, p.accent), p.box(5, 17, 5, 5, p.accent)],
   },
   git_line: {
-    inline: p => [p.box(4, 12, 6, 5, p.ink, 0.6), p.box(13, 13, 14, 3), p.box(30, 13, 16, 3, p.accent)],
-    below: p => [p.box(4, 8, 6, 5, p.ink, 0.6), p.box(13, 9, 14, 3), p.box(30, 9, 16, 3, p.ink, 0.35), p.box(13, 18, 20, 3, p.accent)],
+    inline: p => [p.box(4, 12, 6, 5, p.ink, 0.6), p.box(13, 13, 12, 3), p.box(28, 13, 11, 3, p.accent), p.box(43, 13, 5, 3, p.ink, 0.35)],
+    below: p => [p.box(4, 8, 6, 5, p.ink, 0.6), p.box(13, 9, 12, 3), p.box(28, 9, 11, 3, p.ink, 0.35), p.box(43, 9, 5, 3, p.ink, 0.35), p.icon(`${LUCIDE}/git-branch.svg`, 12, 15, 9, p.accent), p.box(24, 18, 14, 3, p.accent)],
   },
   inline_place: { branch: p => beside(p, `${LUCIDE}/git-branch.svg`), folder: p => beside(p, iconPath("folder")) },
 };

@@ -57,18 +57,23 @@ export function unzoom(px) {
 
 // Keep top, bar and head in sync with the layout's density option (layouts/herdr-kumi.json).
 // `side` and `panel` are the widths a sidebar and a side panel start with; a person's own stays.
-// `wire`: a Spaces row's wiring (draw.js); `badge`: its number's box, on the bus.
+// `wire`: a Spaces row's wiring (draw.js), measured from the right of its tab's number cell (`cell`);
+// `gap`: above each tab; `head`: the box of a space's own number; `badge`: that number elsewhere.
+// `between` two spaces of that list: `open`, one of them lists panes; `line`, neither does;
+// `other`: around a machine's row.
 const NORMAL = Object.freeze({
   compact: false, row: 28, row2: 17, sub: 22, sec: 26, pad: 10, indent: 18, gap: 6,
   text: 13.5, label: 11, mono: 11.5, glyph: 20, logo: 16, kpi: 30, kanji: 19, top: 40, bar: 28, head: 30,
   popup: 34, plate: 16, seg: 19, side: 268, panel: 368,
-  wire: Object.freeze({ width: 33, bus: 18, split: 27, branch: 45, node: 9, gap: 3, badge: Object.freeze({ x: 8, w: 24, h: 18 }) }),
+  wire: Object.freeze({ cell: 16, width: 22, bus: 8, split: 16, branch: 34, node: 9, gap: 2, head: 30, badge: Object.freeze({ w: 24, h: 18 }) }),
+  between: Object.freeze({ open: 7, line: 4, other: 3 }),
 });
 const COMPACT = Object.freeze({
   compact: true, row: 20, row2: 13, sub: 17, sec: 20, pad: 8, indent: 14, gap: 5,
   text: 12, label: 10, mono: 10.5, glyph: 16, logo: 12, kpi: 20, kanji: 15, top: 26, bar: 22, head: 22,
   popup: 26, plate: 13, seg: 14, side: 236, panel: 300,
-  wire: Object.freeze({ width: 26, bus: 14, split: 21, branch: 36, node: 7, gap: 3, badge: Object.freeze({ x: 6, w: 20, h: 14 }) }),
+  wire: Object.freeze({ cell: 13, width: 17, bus: 7, split: 13, branch: 27, node: 7, gap: 2, head: 25, badge: Object.freeze({ w: 20, h: 14 }) }),
+  between: Object.freeze({ open: 5, line: 3, other: 3 }),
 });
 
 /** A density's sizes. @param {unknown} density the option's value */
@@ -423,20 +428,20 @@ export function rail(color) {
  * How a glyph sits in its box. `active`: a filled plate, an agent that works, is done or has the
  * keyboard; `rest`: a quiet plate, an idle agent or a sub-agent; `need`: on a plate already filled
  * with `blocked`; `plain`: no plate, a shell or any other program; `bare`: no plate either, the
- * agent's logo in its state's ink (the Spaces block, whose node carries the state).
+ * agent's logo in a neutral ink (the Spaces block, whose node carries the state).
  * @typedef {"active" | "rest" | "need" | "plain" | "bare"} GlyphVariant
  */
 
 /**
  * A variant's plate (null: none) and ink. @param {Record<string, Color>} t
- * @param {GlyphVariant} variant @param {string | null} [status] the state, for `bare`
+ * @param {GlyphVariant} variant
  * @returns {{ plate: Color | null, ink: Color }}
  */
-export function glyphColors(t, variant, status = null) {
+export function glyphColors(t, variant) {
   if (variant === "active") return { plate: t.solid, ink: t.solid_foreground };
   if (variant === "rest") return { plate: t.raised, ink: t.foreground };
   if (variant === "need") return { plate: t.solid_foreground, ink: t.blocked };
-  if (variant === "bare") return { plate: null, ink: status === "idle" || !status ? t.muted : stateColor(t, status) };
+  if (variant === "bare") return { plate: null, ink: t.muted };
   return { plate: null, ink: t.dim };
 }
 
@@ -450,10 +455,10 @@ export function agentVariant(status, o = {}) {
  * A letter, a number or `$` in a square box; for a program or an agent use pane-glyph.js's
  * `paneGlyph()`, which draws its logo. `ink` replaces the variant's.
  * @param {Record<string, Color>} t @param {string} text @param {number} size
- * @param {{ variant?: GlyphVariant, status?: string | null, ink?: Color }} [o]
+ * @param {{ variant?: GlyphVariant, ink?: Color }} [o]
  */
 export function glyph(t, text, size, o = {}) {
-  const { plate, ink } = glyphColors(t, o.variant ?? "plain", o.status);
+  const { plate, ink } = glyphColors(t, o.variant ?? "plain");
   return div().flex_none().size(size).flex().items_center().justify_center().when(plate !== null, el => el.bg(plate))
     .font_family(monoFont()).text_size(Math.max(8, Math.round(size * (text.length > 1 ? 0.52 : 0.68)))).font_bold()
     .text_color(o.ink ?? ink).child(text);
@@ -470,7 +475,7 @@ export function spaceMark(size, o) {
 }
 
 /**
- * The box that opens a space's row, on its bus (`s.wire.badge`): its number under a strip of its
+ * A space's number outside the Spaces list (`s.wire.badge`): in a box, beside a strip of its
  * color, filled with the accent for the space in front. With `space_marks: letter`, its own mark
  * or its initial takes the number's place, tinted with its color: give `letter`, `icon` or `emoji`.
  * @param {Record<string, Color>} t @param {ReturnType<typeof sizes>} s

@@ -28,11 +28,11 @@ const { paneMap } = await import("../lib/pane-map.js");
 
 const t = { accent: "#aa0000", dim: "#777777", chrome: "#181818", raised: "#333333", canvas: "#000000", border: "#222222", muted: "#999999",
   foreground: "#ffffff", solid_foreground: "#000000", blocked: "#ff0000", done: "#0000ff", working: "#ffff00" };
-const s = { row: 28, sub: 22, wire: { width: 33, bus: 18, split: 27, branch: 45, node: 9, gap: 3, badge: { x: 8, w: 24, h: 18 } } };
+const s = { row: 28, sub: 22, wire: { cell: 16, width: 22, bus: 8, split: 16, branch: 34, node: 9, gap: 2, badge: { w: 24, h: 18 } } };
 
 /** The straight lines of a wiring: ["bus" | "split" | "branch" | "arm", from, to, lit], and its node's line. */
 function lines(el, height) {
-  const at = { 18: "bus", 27: "split", 45: "branch" }, out = [];
+  const at = { 8: "bus", 16: "split", 34: "branch" }, out = [];
   let node = null;
   for (const { props: p } of el.kids) {
     const lit = p.bg === t.accent;
@@ -47,30 +47,31 @@ test("one node per tab on the main bus; the tab's other panes hang from the seco
   // Two tabs: an agent (in front) with a terminal split beside it, then a terminal alone.
   const first = lines(draw.wire(t, s, { height: 45, first: true, up: 2, down: 1, next: 1, front: true, status: "working" }), 45);
   assert.equal(first.node, "bus");
-  assert.deepEqual(first.out, [["bus", 0, 14, true], ["bus", 14, "end", false], ["split", 14, "end", false], ["arm", 18, 32, true]]);
+  assert.deepEqual(first.out, [["bus", 0, 14, true], ["bus", 14, "end", false], ["split", 14, "end", false], ["arm", 8, 21, true]]);
   const split = lines(draw.wire(t, s, { height: 28, first: false, up: 1, into: 1 }), 28);
   assert.equal(split.node, "split");
-  assert.deepEqual(split.out, [["bus", 0, "end", false], ["split", 0, 14, false], ["arm", 27, 32, false]], "the main bus only passes by");
+  assert.deepEqual(split.out, [["bus", 0, "end", false], ["split", 0, 14, false], ["arm", 16, 21, false]], "the main bus only passes by");
   const alone = lines(draw.wire(t, s, { height: 28, first: true, up: 1 }), 28);
   assert.equal(alone.node, "bus");
-  assert.deepEqual(alone.out, [["bus", 0, 14, false], ["arm", 18, 32, false]]);
+  assert.deepEqual(alone.out, [["bus", 0, 14, false], ["arm", 8, 21, false]]);
 });
 
 test("the accent circuit goes down the main bus to the tab, then along the second line to the pane", () => {
   const first = lines(draw.wire(t, s, { height: 45, first: true, up: 2, next: 2, status: "idle" }), 45).out;
-  assert.deepEqual(first, [["bus", 0, 14, true], ["split", 14, "end", true], ["arm", 18, 32, false], ["arm", 18, 28, true]]);
+  assert.deepEqual(first, [["bus", 0, 14, true], ["split", 14, "end", true], ["arm", 8, 21, false], ["arm", 8, 17, true]]);
   const front = lines(draw.wire(t, s, { height: 28, first: false, up: 0, into: 2, front: true }), 28).out;
-  assert.deepEqual(front, [["split", 0, 14, true], ["arm", 27, 32, true]]);
+  assert.deepEqual(front, [["split", 0, 14, true], ["arm", 16, 21, true]]);
 });
 
-test("a sub-agent's row lets both lines by; only the main bus crosses the gap between two tabs", () => {
+test("a sub-agent's row lets both lines by; only the main bus crosses the gap above a tab, right of the numbers' cells", () => {
   const sub = lines(draw.wireSub(t, s, { status: "done", last: true, bus: 2, split: 1 }), 22).out;
-  assert.deepEqual(sub, [["bus", 0, "end", true], ["split", 0, "end", false], ["branch", 0, 11, false], ["arm", 45, 56, false]]);
+  assert.deepEqual(sub, [["bus", 0, "end", true], ["split", 0, "end", false], ["branch", 0, 11, false], ["arm", 34, 45, false]]);
   assert.deepEqual(lines(draw.wireSub(t, s, { status: "done", last: false, bus: 0, split: 0 }), 22).out[0], ["branch", 0, "end", false]);
   const gap = draw.tabGap(t, s, 2);
-  assert.deepEqual([gap.kids[0].props.left, gap.kids[0].props.bg], [27, t.canvas]);
-  assert.deepEqual(lines({ kids: gap.kids.slice(1) }, 3).out, [["bus", 0, "end", true]]);
-  assert.equal(draw.tabGap({ ...t, canvas: "#00000000" }, s, 0).kids[0].props.bg, t.border, "Glass has no canvas to show");
+  assert.deepEqual([gap.props.h, gap.kids.length], [2, 1]);
+  assert.deepEqual([gap.kids[0].props.left, gap.kids[0].props.h, gap.kids[0].props.bg], [16 + 8 - 1, 2, t.accent]);
+  assert.equal(draw.tabGap(t, s, 0).kids.length, 0);
+  assert.equal(draw.wireHead(t, s, false).kids[0].props.left, 16 + 8 - 0.5, "it leaves the space's number on the same line");
 });
 
 test("a node: hollow when idle, breathing only while it works", () => {

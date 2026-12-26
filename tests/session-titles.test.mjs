@@ -580,3 +580,110 @@ test("a non-numeric omp pid reaches neither /proc enumeration nor lsof", async (
   assert.deepEqual(await lookSessions({}), {});
   assert.ok(!state.calls.some((c) => c.includes("touch-pwned")), state.calls.join("\n"));
 });
+
+// Titles made of prompts, told apart (tell-apart.js) through the real grep and cut.
+const TEMPLATE = `Prototype the UI described below with exactly one \`designer\` subagent. You are the "dispatcher".\n\n${"Ne modifie aucun fichier déjà écrit. ".repeat(12)}\nBrief: `;
+const whole = "Prototype the UI described below with exactly one `designer` subagent.";
+
+/** An agent whose session opens with `prompt`, resumed by its id. */
+function prompted(address, tool, prompt, title = undefined) {
+  const cwd = path.join(state.homeDir, "dev", "templates");
+  const id = uuid(), said = (content) => `${JSON.stringify({ type: tool === "pi" ? "message" : "user", message: { role: "user", content } })}\n`;
+  if (tool === "pi") {
+    const dir = path.join(state.homeDir, ".pi/agent/sessions", piSlug(cwd));
+    fs.mkdirSync(dir, { recursive: true });
+    const head = `${JSON.stringify({ type: "session", id, cwd })}\n${title ? `${JSON.stringify({ type: "session_info", name: title })}\n` : ""}`;
+    fs.writeFileSync(path.join(dir, `2026-06-01T12-00-00_${id}.jsonl`), head + said([{ type: "text", text: prompt }]));
+  } else {
+    const dir = path.join(state.homeDir, ".claude/projects/templates");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${id}.jsonl`), said(prompt));
+  }
+  agent(address, tool, cwd, 424_242, [tool, "--resume", id]);
+}
+
+test("prompts from one template are titled by what follows it, whatever the tool", async () => {
+  reset();
+  prompted("t1", "pi", `${TEMPLATE}a calmer sidebar. Keep the cable.\nMore.`);
+  prompted("t2", "claude", `${TEMPLATE}the settings window, with its tabs`);
+  prompted("t3", "pi", "Fix the tests of the updater");
+  const memo = {};
+  const titles = { t1: "A calmer sidebar.", t2: "The settings window, with its tabs", t3: "Fix the tests of the updater" };
+  assert.deepEqual(await lookSessions(memo), titles);
+  assert.equal(memo.t1.title, whole, "the whole title stays, for a tooltip");
+  assert.deepEqual(await lookSessions(memo), titles, "from the memo too");
+});
+
+test("a title the person or the tool chose stays, and tells nobody apart", async () => {
+  reset();
+  prompted("t1", "pi", `${TEMPLATE}a calmer sidebar`, "Calmer sidebar");
+  prompted("t2", "claude", `${TEMPLATE}the settings window`);
+  assert.deepEqual(await lookSessions({}), { t1: "Calmer sidebar", t2: whole });
+});
+
+test("the same prompt twice keeps today's title; what differs is shortened like any title", async () => {
+  reset();
+  prompted("t1", "pi", `${TEMPLATE}a calmer sidebar`);
+  prompted("t2", "claude", `${TEMPLATE}a calmer sidebar`);
+  prompted("t3", "claude", `${TEMPLATE}${"une barre très longue ".repeat(9)}`);
+  const titles = await lookSessions({});
+  assert.deepEqual([titles.t1, titles.t2], [whole, whole]);
+  assert.match(titles.t3, /^Une barre très longue .*…$/);
+  assert.ok(titles.t3.length <= 81);
+});
+
+test("a prompt longer than what is kept is the same in every tool's file", async () => {
+  const long = Array.from({ length: 900 }, (_, i) => `mot${i} "é"\\ligne`).join(" ");
+  // The cut falls anywhere in a word, a character or an escape: a longer start moves it.
+  for (const start of ["", "x", "xy", "xyz", "é", "\n\t\"", "x".repeat(9)]) {
+    reset();
+    prompted("t1", "pi", `Prototype the settings window ${start} ${long}`);
+    prompted("t2", "claude", `Prototype the settings window ${start} ${long}`);
+    prompted("t3", "claude", `Prototype the settings window ${start} ${long} and only then the menu`);
+    const memo = {}, titles = await lookSessions(memo);
+    assert.deepEqual([titles.t1, titles.t2, titles.t3], [memo.t1.title, memo.t2.title, memo.t3.title], JSON.stringify(start));
+    assert.ok(titles.t1.startsWith("Prototype the settings window"), titles.t1);
+  }
+});
+
+test("an agent keeps what told it apart while its prompt does, whoever comes or goes", async () => {
+  reset();
+  prompted("t1", "pi", `${TEMPLATE}a calmer sidebar`);
+  prompted("t2", "claude", `${TEMPLATE}the settings window`);
+  const memo = {};
+  await lookSessions(memo);
+  const [first, second] = state.agents;
+  state.agents = [first];
+  assert.deepEqual(await lookSessions(memo), { t1: "A calmer sidebar" });
+  assert.deepEqual(Object.keys(memo), ["t1"], "nothing stays of an agent gone");
+  state.agents = [first, second];
+  prompted("t3", "claude", `${TEMPLATE}a calmer sidebar`);
+  assert.deepEqual(await lookSessions(memo), { t1: "A calmer sidebar", t2: "The settings window", t3: whole }, "the same prompt, come later");
+  // Another session in the same terminal.
+  state.agents = [];
+  prompted("t1", "pi", "Fix the tests");
+  assert.deepEqual(await lookSessions(memo), { t1: "Fix the tests" });
+});
+
+test("a title chosen later wins over what told its agent apart", async () => {
+  reset();
+  prompted("t1", "pi", `${TEMPLATE}a calmer sidebar`);
+  prompted("t2", "claude", `${TEMPLATE}the settings window`);
+  const memo = {};
+  await lookSessions(memo);
+  fs.appendFileSync(memo.t1.file, `${JSON.stringify({ type: "session_info", name: "Sidebar" })}\n`);
+  memo.t1.at = 0;
+  assert.deepEqual(await lookSessions(memo), { t1: "Sidebar", t2: "The settings window" });
+});
+
+test("what is kept of a prompt is bounded, and a cut character leaves no trace", async () => {
+  reset();
+  prompted("t1", "pi", `x${"é".repeat(20_000)}`);
+  prompted("t2", "pi", `${"é".repeat(20_000)}`);
+  const memo = {};
+  await lookSessions(memo);
+  for (const { prompt } of Object.values(memo)) {
+    assert.ok(prompt.length > 1000 && prompt.length <= 4000);
+    assert.ok(!prompt.includes("�"));
+  }
+});

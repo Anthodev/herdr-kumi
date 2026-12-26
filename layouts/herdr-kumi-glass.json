@@ -477,7 +477,7 @@
     "git_line": {
       "kind": "choice",
       "label": "Git line",
-      "description": "A space's branch and changes: beside its name, or under it with its folder beside the name.",
+      "description": "A space's branch: beside its name, or on a line under it with its folder beside the name. Left out when an agent listed there says it.",
       "default": "inline",
       "choices": [
         {
@@ -493,7 +493,7 @@
     "inline_place": {
       "kind": "choice",
       "label": "Beside name",
-      "description": "With the Git line inline: what follows a repo space's name, its branch or bookmark and changes, or its folder.",
+      "description": "With the Git line inline: what follows a repo space's name, its branch or bookmark, or its folder. Its changes show with the branch, at the row's end.",
       "default": "branch",
       "choices": [
         {

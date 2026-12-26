@@ -46,8 +46,8 @@ test("the state picks the plate and the ink", () => {
   assert.deepEqual(look(t, pi, "active"), { size: 20, plate: t.solid, kind: "svg", ink: t.solid_foreground, logo: 16 });
   assert.deepEqual(look(t, pi, "rest"), { size: 20, plate: t.raised, kind: "svg", ink: t.foreground, logo: 16 });
   assert.deepEqual(look(t, pi, "need"), { size: 20, plate: t.solid_foreground, kind: "svg", ink: t.blocked, logo: 16 });
-  for (const [status, ink] of [["working", t.working], ["done", t.done], ["blocked", t.blocked], ["idle", t.muted], [null, t.muted]]) {
-    assert.deepEqual(look(t, pi, "bare", { status }), { size: 20, plate: null, kind: "svg", ink, logo: 16 }, String(status));
+  for (const status of ["working", "done", "blocked", "idle", null]) {
+    assert.deepEqual(look(t, pi, "bare", { status }), { size: 20, plate: null, kind: "svg", ink: t.muted, logo: 16 }, `${status}: Spaces' node has the color`);
   }
   state.density = "compact";
   assert.deepEqual([look(t, pi, "active").size, look(t, pi, "active").logo], [16, 12]);
@@ -63,8 +63,8 @@ test("a shell or another program is plain whatever is asked, in a box of the sam
   assert.equal(look(t, undefined, "active").logo, "·");
 });
 
-test("one-color logos take the state's ink though Herdr's table leaves them theirs; the others keep their colors", () => {
-  for (const key of ["claude", "amp"]) assert.equal(look(t, agent(key, false), "bare", { status: "done" }).ink, t.done);
+test("one-color logos take their variant's ink though Herdr's table leaves them theirs; the others keep their colors", () => {
+  for (const key of ["claude", "amp"]) assert.equal(look(t, agent(key, false), "active").ink, t.solid_foreground);
   for (const key of ["codex", "kiro", "crush", "kimi", "antigravity", "pig", "someone-new"]) assert.equal(look(t, agent(key, false), "active").kind, "image");
 });
 

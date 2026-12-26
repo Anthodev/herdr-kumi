@@ -23,7 +23,7 @@ const SIDEBAR = [
     { key: "helpers", name: "Sub-agents", text: "How they start under their agent; your own folds are kept", choices: [["show", "Show"], ["folded", "Folded"]] },
   ] },
   { title: "Git", options: [
-    { key: "git_line", name: "Git line", text: "Where a space's branch and changes go", choices: [["inline", "Inline"], ["below", "Below"]] },
+    { key: "git_line", name: "Git line", text: "Branch beside the name, or under it with the folder beside", choices: [["inline", "Inline"], ["below", "Below"]] },
     { key: "inline_place", name: "Beside name", text: "What follows the space's name", choices: [["branch", "Branch"], ["folder", "Folder"]] },
   ] },
   { title: "Top buttons", options: [
@@ -60,7 +60,7 @@ function setOption(key, value, cx) {
 /** @param {Draw} v @param {Option} o */
 function optionRow(v, o) {
   const options = layoutOptions();
-  // Below, the folder and the branch each have their line: nothing is left to choose beside the name.
+  // Below, the folder goes beside the name and the branch under it: nothing is left to choose.
   const off = o.key === "inline_place" && options.git_line === "below";
   return tilesRow(v, {
     key: o.key, name: o.name, text: off ? "Below, the folder and the branch both show" : o.text, off,
