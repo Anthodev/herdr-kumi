@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-26
+
 ### Added
 
-- feat(spaces): tell spaces and tabs apart in a calmer sidebar
+- feat(spaces): tell spaces and tabs apart in a calmer sidebar ([`e9318e36f5d4`](https://github.com/Anthodev/herdr-kumi/commit/e9318e36f5d40150cfb100fb37b3da19b4c8156a73dbfe54f39e4b0b91f3435a))
+
+### Changed
+
+- chore(release): bump version to 3.5.0
+
+**Full changelog**: [v3.4.2...v3.5.0](https://github.com/Anthodev/herdr-kumi/compare/v3.4.2...v3.5.0)
 
 ## [3.4.2] - 2026-12-26
 
