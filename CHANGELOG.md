@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.4.2] - 2026-12-26
+
 ### Added
 
-- feat(notes): keep completed tasks visible until the next day
+- feat(notes): keep completed tasks visible until the next day ([`fa98b7fbf158`](https://github.com/Anthodev/herdr-kumi/commit/fa98b7fbf158a99beea3ad100b284e020771c56cceddad19b2a6ebc7b08b064f))
+
+### Changed
+
+- chore(release): bump version to 3.4.2
+
+**Full changelog**: [v3.4.1...v3.4.2](https://github.com/Anthodev/herdr-kumi/compare/v3.4.1...v3.4.2)
 
 ## [3.4.1] - 2026-12-25
 
