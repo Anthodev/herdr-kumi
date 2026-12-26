@@ -35,6 +35,27 @@ test("ticking sends a task to Done and back to its place", () => {
   assert.deepEqual(ids(rows.left), ["a", "b"]);
 });
 
+test("done today stays in the list until tomorrow, then stands in Done", () => {
+  const at = (day, hour = 9) => new Date(2026, 11, day, hour).getTime();
+  let data = dataOf([
+    item("a", "s1"),
+    item("t", "s1", { done: true, doneAt: at(24, 0) }),
+    item("y", "s1", { done: true, doneAt: at(23, 23) }),
+    item("n", "s1", { done: true, doneAt: null }),
+  ], { s1: ["a", "t", "y", "n"] });
+  let rows = items.rowsOf(data, "s1", { isClosed: open, now: NOW });
+  assert.deepEqual([ids(rows.left), ids(rows.done)], [["a", "t"], ["y", "n"]], "today's stays in its place, yesterday's and an undated one stand in Done, each once");
+  rows = items.rowsOf(data, "s1", { isClosed: open, now: new Date(2026, 11, 25, 0, 0) });
+  assert.deepEqual([ids(rows.left), ids(rows.done)], [["a"], ["t", "y", "n"]], "at the change of local day, today's joins Done, newest first");
+  assert.deepEqual(ids(items.rowsOf(data, "s1", { isClosed: open }).done), ["t", "y", "n"], "without a present, done is done");
+  const closed = id => id === "s1";
+  assert.deepEqual(ids(items.rowsOf(data, "s1", { isClosed: closed, now: NOW }).left), ["a", "t"], "a closed space's group keeps the same rule");
+  data = items.tick(data, "a", NOW.getTime());
+  assert.deepEqual(ids(items.rowsOf(data, "s1", { isClosed: open, now: NOW }).left), ["a", "t"], "just ticked today: ticked, and where it was");
+  data = items.tick(data, "t", NOW.getTime());
+  assert.deepEqual([ids(items.rowsOf(data, "s1", { isClosed: open, now: NOW }).left), ids(items.rowsOf(data, "s1", { isClosed: open, now: NOW }).done)], [["a", "t"], ["y", "n"]], "unticked today: back among the tasks left, in its place");
+});
+
 test("a task shown twice is one task, and is always shown somewhere", () => {
   let data = dataOf([item("a", "s1"), item("b", null)], { s1: ["a"], global: ["b"] });
   data = items.show(data, "a", "global", "s1", true);

@@ -388,6 +388,32 @@ test("done tasks go after the time asked for, never one that is left or being wr
   assert.deepEqual(stored(w), ["left", "recent"]);
 });
 
+test("a task ticked today stays ticked in the list until tomorrow; yesterday's waits in Done", async t => {
+  const at = (day, hour = 9) => new Date(2026, 11, day, hour).getTime();
+  const w = await herdr(t, fileOf([
+    item("a"),
+    item("t", { done: true, doneAt: at(24) }),
+    item("y", { done: true, doneAt: at(23) }),
+  ], { order: { s1: ["a", "t", "y"] } })), panel = await w.open();
+  const rows = () => { const r = panel.rows("s1"); return [r.left.map(i => i.id), r.done.map(i => i.id)]; };
+  assert.deepEqual(rows(), [["a", "t"], ["y"]], "today's ticked task in the list, yesterday's in Done, neither twice");
+  assert.equal(panel.doneCount, 1, "Done counts what stands in it");
+  panel.tick("a", w.cx);
+  assert.deepEqual(rows(), [["a", "t"], ["y"]], "nothing moves at the click");
+  await w.pass(3000);
+  assert.deepEqual([rows(), panel.item("a").done], [[["a", "t"], ["y"]], true], "nor once settled: ticked, in its place");
+  panel.tick("a", w.cx);
+  await w.pass(3000);
+  assert.deepEqual([rows(), panel.item("a").done], [[["a", "t"], ["y"]], false], "unticking today's leaves it among the tasks left");
+  panel.tick("y", w.cx);
+  assert.deepEqual(rows(), [["a", "t"], ["y"]], "unticking yesterday's waits where it was, in Done");
+  await w.pass(3000);
+  assert.deepEqual(rows(), [["a", "t", "y"], []], "then it joins the list");
+  t.mock.timers.setTime(at(25, 0) + 60000);
+  await w.pass(65000);
+  assert.deepEqual(rows(), [["a", "y"], ["t"]], "past midnight it stands in Done, without a restart");
+});
+
 test("no done task goes by its age while the option can't be read", async t => {
   const w = await herdr(t, fileOf([item("old", { done: true, doneAt: NOW - 40 * 86400000 })]));
   await w.open(true);

@@ -285,7 +285,7 @@ export default class Notes extends View {
       this.setList(show.list === GLOBAL ? GLOBAL : "space", cx);
       const item = this.item(show.id);
       if (!item) return;
-      if (item.done) this.doneOpen = true;
+      if (this.downOf(item)) this.doneOpen = true;
       if (items.inGroup(item, this.isClosed)) this.unfolded.add(item.home);
       this.open[show.list] = item.id;
       this.pageOf(item);
@@ -348,7 +348,7 @@ export default class Notes extends View {
   tick(id, cx) {
     const item = this.item(id), now = Date.now();
     if (!item || !this.store.writable) return;
-    if (!this.held.delete(id)) this.held.set(id, item.done);
+    if (!this.held.delete(id)) this.held.set(id, this.downOf(item));
     this.heldUntil = now + HOLD_MS;
     let data = items.tick(this.data, id, now);
     if (item.done) {
@@ -376,7 +376,7 @@ export default class Notes extends View {
     if (this.held.size && now >= this.heldUntil) {
       this.held.clear();
       const item = this.opened;
-      if (item?.done && !this.doneOpen && !items.inGroup(item, this.isClosed)) this.open[this.key] = null;
+      if (item && this.downOf(item) && !this.doneOpen && !items.inGroup(item, this.isClosed)) this.open[this.key] = null;
       cx.notify();
     }
     const next = Math.min(this.held.size ? this.heldUntil : Infinity, this.undo?.until ?? Infinity);
@@ -680,7 +680,7 @@ export default class Notes extends View {
   /** @param {Cx} cx */
   clearDone(cx) {
     this.endEdit();
-    const { key } = this, gone = this.data.items.filter(i => i.done && items.belongs(i, key, this.isClosed));
+    const { key } = this, gone = this.data.items.filter(i => i.done && !items.doneToday(i, this.now) && items.belongs(i, key, this.isClosed));
     if (gone.length && this.store.writable) this.offerUndo(items.remove(this.data, gone.map(i => i.id)), gone, { list: key, row: "done", text: `Cleared ${gone.length} done` }, cx);
   }
 
@@ -716,10 +716,13 @@ export default class Notes extends View {
     this.change(items.move(this.data, list, id, before, this.rows(list).left.map(i => i.id)), cx);
   }
 
+  /** Whether a task stands in Done: one just ticked waits in the bucket it was in, one ticked today in the current list until tomorrow. @param {Item} item */
+  downOf(item) { return this.held.get(item.id) ?? (item.done && !items.doneToday(item, this.now)); }
+
   /** @param {string} list */
   rows(list) {
     const stays = (/** @type {Item} */ i) => list === this.key && this.open[list] === i.id && !items.inGroup(i, this.isClosed);
-    return items.rowsOf(this.data, list, { isClosed: this.isClosed, down: i => this.held.get(i.id) ?? i.done, stays });
+    return items.rowsOf(this.data, list, { isClosed: this.isClosed, down: i => this.downOf(i), stays });
   }
 
   /* ---------- drag ---------- */

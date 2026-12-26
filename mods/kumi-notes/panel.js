@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, Scrollbar } from "gpui-base";
 import { layoutOptions } from "herdr";
-import { GLOBAL, belongs, closedGroups, tally } from "./items.js";
+import { GLOBAL, belongs, closedGroups, doneToday, tally } from "./items.js";
 import { stepsOf } from "./markdown.js";
 import { keepDone } from "./notes-keep.js";
 import { openBody } from "./open-item.js";
@@ -37,7 +37,7 @@ function entriesOf(v, rows, list, done) {
   const page = Math.min(v.pages[key] ?? 0, last), from = page * size, shown = rows.slice(from, from + size), under = rows.length - from - shown.length;
   /** @type {Entry[]} */
   const out = shown.map((item, i) => ({ kind: "item", item, list, next: rows[from + i + 1]?.id ?? null }));
-  if (undo && undo.list === list && undo.items.some(i => i.id === undo.row) && undo.items[0].done === done) {
+  if (undo && undo.list === list && undo.items.some(i => i.id === undo.row) && (undo.items[0].done && !doneToday(undo.items[0], v.now)) === done) {
     const place = shown.findIndex(i => i.id === undo.before);
     out.splice(place < 0 ? shown.length : place, 0, { kind: "undo" });
   }
@@ -53,7 +53,7 @@ function entries(v) {
   const out = entriesOf(v, left, v.key, false);
   if (!out.length) out.push({ kind: "none" });
   if (v.key === GLOBAL) out.push(...groups(v));
-  const count = v.data.items.filter(i => i.done && belongs(i, v.key, v.isClosed)).length;
+  const count = v.data.items.filter(i => i.done && !doneToday(i, v.now) && belongs(i, v.key, v.isClosed)).length;
   v.doneCount = count;
   if (v.undo?.list === v.key && v.undo.row === "done") out.push({ kind: "undo" });
   else if (count || done.length) out.push({ kind: "done" });

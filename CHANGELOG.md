@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(notes): keep completed tasks visible until the next day
+
 ## [3.4.1] - 2026-12-25
 
 ### Fixed

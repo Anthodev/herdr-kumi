@@ -1,7 +1,7 @@
 // The tasks: what an item is, which list it stands in, their order, and what each action does to
 // them. Pure: data goes in and new data comes out, nothing is changed in place (store.js compares
 // what is on screen with what is in the file). tests/notes-items.test.mjs runs it.
-import { isDue, isLate } from "./due.js";
+import { dayOf, isDue, isLate } from "./due.js";
 import { MOST_TASKS } from "./notes-keep.js";
 
 /**
@@ -132,15 +132,20 @@ function orderOf(data, list) {
   return ordered(data, list, i => known.has(i.id) || (list === GLOBAL ? i.global : i.home === list)).map(i => i.id);
 }
 
+/** Ticked today, local time: it stays in the current list for the rest of its day, and stands in Done from tomorrow. @param {Item} item @param {Date} now */
+export const doneToday = (item, now) => item.done && Number.isFinite(item.doneAt) && dayOf(new Date(/** @type {number} */ (item.doneAt))) === dayOf(now);
+
 /**
  * A list's rows. `down`: drawn among the done ones (a task just ticked waits where it was);
- * `stays`: shown though it no longer belongs there.
+ * `stays`: shown though it no longer belongs there. With `now` and no `down`, one done today
+ * is not down: it stands in the current list until tomorrow.
  * @param {Data} data @param {string} list
- * @param {{ isClosed: (id: string) => boolean, down?: (item: Item) => boolean, stays?: (item: Item) => boolean }} o
+ * @param {{ isClosed: (id: string) => boolean, down?: (item: Item) => boolean, stays?: (item: Item) => boolean, now?: Date }} o
  */
-export function rowsOf(data, list, { isClosed, down = i => i.done, stays = () => false }) {
+export function rowsOf(data, list, { isClosed, down, stays = () => false, now }) {
   const rows = ordered(data, list, i => belongs(i, list, isClosed) || stays(i));
-  return { left: rows.filter(i => !down(i)), done: rows.filter(i => down(i)).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) };
+  const isDown = down ?? (/** @type {Item} */ i => i.done && !(now && doneToday(i, now)));
+  return { left: rows.filter(i => !isDown(i)), done: rows.filter(i => isDown(i)).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) };
 }
 
 /** What is left in a list, and whether something there is late. @param {Data} data @param {string} list @param {(id: string) => boolean} isClosed @param {Date} now */
