@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-29
+
 ### Fixed
 
-- fix(toast): suppress sub-agent completion toasts
+- fix(toast): suppress sub-agent completion toasts ([`f413d905d2de`](https://github.com/Anthodev/herdr-kumi/commit/f413d905d2de50de15638880117a6e40186bb8fed44439447fd09239cc58946a))
+
+### Changed
+
+- chore(release): bump version to 3.5.1
+
+**Full changelog**: [v3.5.0...v3.5.1](https://github.com/Anthodev/herdr-kumi/compare/v3.5.0...v3.5.1)
 
 ## [3.5.0] - 2026-12-26
 
