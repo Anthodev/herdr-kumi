@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loginName, present, shown } from "../mods/kumi-toast-names/names.js";
+import { loginName, present, shown, subagentDone } from "../mods/kumi-toast-names/names.js";
 import * as alias from "../mods/kumi-toast-names/alias.js";
 
 const EMPTY = { spaces: [], machines: [], panes: [], terminals: [], agents: [], home: "/home/test" };
@@ -446,6 +446,24 @@ test("an agent.focus that resolves only through its model pane clicks that pane 
   );
   assert.equal(v.card.number, "02");
   assert.deepEqual(v.clicks, [{ name: "pane.focus", args: { pane: "p2" } }]);
+});
+
+test("a finished sub-agent's toast is suppressed; its blocked alert and its parent's finish are not", () => {
+  // A sub-agent terminal is one another terminal started (`hc run`): terminals() carries its
+  // starter as `parent`. Herdr posts "<name> finished" for it like any agent; Kumi drops that one.
+  const world = { ...EMPTY, terminals: [{ address: "tsub", parent: "t1" }, { address: "t1" }] };
+  const finished = { title: "pi finished", body: "kumi / 2 · kumi", action: { name: "agent.focus", args: { terminal: "tsub" } } };
+  assert.equal(subagentDone(finished, world), true);
+  assert.equal(subagentDone({ ...finished, title: "An agent finished" }, world), true);
+
+  // The same sub-agent needing the person keeps its alert.
+  assert.equal(subagentDone({ ...finished, title: "pi needs you" }, world), false);
+  // The parent's own finish keeps its toast.
+  assert.equal(subagentDone({ ...finished, action: { name: "agent.focus", args: { terminal: "t1" } } }, world), false);
+  // Nothing verifiable, nothing suppressed: a vanished terminal or a missing action keeps the toast.
+  assert.equal(subagentDone({ ...finished, action: { name: "agent.focus", args: { terminal: "gone" } } }, world), false);
+  assert.equal(subagentDone({ title: "pi finished" }, world), false);
+  assert.equal(subagentDone({ ...finished, action: { name: "app.settings" } }, world), false);
 });
 
 test("a login keeps its format: no card, and Copy still holds the real command", () => {

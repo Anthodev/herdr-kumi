@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(toast): suppress sub-agent completion toasts
+
 ## [3.5.0] - 2026-12-26
 
 ### Added

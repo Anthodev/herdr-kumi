@@ -263,6 +263,19 @@ export function alertStatus(p) {
   return String(p.title).endsWith("needs you") ? "blocked" : "done";
 }
 
+// Whether this agent alert announces a sub-agent's finish: Herdr posts "<name> finished" for every
+// agent that ends unseen, sub-agents included, but a sub-agent's terminal is one another terminal
+// started (`hc run` records the starter as `parent` in terminals()), and its finish is not the
+// top-level agent finishing. Only a verifiable parent suppresses: a terminal that no longer
+// resolves, or none at all, keeps its toast. A sub-agent's "needs you" is never suppressed.
+export function subagentDone(p, world) {
+  if (alertStatus(p) !== "done") return false;
+  const id = p.action?.args?.terminal;
+  if (typeof id !== "string" || !id) return false;
+  const term = (world?.terminals ?? []).find((t) => t?.address === id);
+  return typeof term?.parent === "string" && term.parent.length > 0;
+}
+
 // An agent alert's one line, its state being said beside it: the agent's drawn name before its
 // tab's title, unless the logo already says it (the program's own name, or nobody's).
 function alertLine(drawnTitle, title, program, complement) {

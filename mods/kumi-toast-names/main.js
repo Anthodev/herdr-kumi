@@ -13,6 +13,8 @@
 // kumi: Console restyle (eva.js, synced from lib/): a plate at the left says the level, its Japanese
 // word and its label; it is filled only for an agent that needs you (with hazard stripes) or is done.
 // kumi: a cross dismisses without running the action.
+// kumi: a sub-agent's "finished" toast (names.subagentDone) closes unseen; its "needs you" and
+// the parent's own finish still draw.
 // kumi: a structured tab target gets the tab's number, title, logo and space marker with its
 // message; the hover's details hold all of it, masked, at either height.
 // kumi: for tsc and pi-lens, theme() is typed and render() drops its unused `cx`.
@@ -126,6 +128,11 @@ export default class Toast extends View {
       spaces: spaces(), machines: hidden ? machines() : [], panes: panes(),
       terminals: terminals(), agents: agents(), home: home(), titles: shared(SESSION_TITLES) ?? {},
     };
+    // kumi: not this person's completion: close the overlay without drawing anything.
+    if (names.subagentDone(p, world)) {
+      if (p.overlay) closeOverlay(p.overlay);
+      return div();
+    }
     const v = names.present(p, world, hidden);
     const text = (value) => drawnLine(Boolean(p.fitHeight), value);
     const status = v.card ? names.alertStatus(p) : null;
