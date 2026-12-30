@@ -478,7 +478,22 @@ export default class Spaces extends View {
   }
 
   publishProcKids() {
-    const rows = [...this.otherKids, ...Array.from(this.piKids.values()).flatMap((last) => last.rows)];
+    const pi = Array.from(this.piKids.values()).flatMap((last) => last.rows);
+    // A native Pi runner can also appear in the independent process scan.
+    // Replace only an unambiguous (terminal, PID) match, preserving its subtree.
+    const runners = new Map();
+    for (const k of pi) {
+      if (!k.runnerPid) continue;
+      const key = `${k.root}:proc:${k.runnerPid}`;
+      runners.set(key, runners.has(key) ? null : k.address);
+    }
+    const rows = [];
+    for (const k of this.otherKids) {
+      if (runners.get(`${k.root}:${k.address}`)) continue;
+      const parent = runners.get(`${k.root}:${k.parent}`);
+      rows.push(parent ? { ...k, parent } : k);
+    }
+    rows.push(...pi);
     if (JSON.stringify(rows) === JSON.stringify(this.procKids)) return false;
     this.procKids = rows;
     setShared(PROC_KIDS, rows);

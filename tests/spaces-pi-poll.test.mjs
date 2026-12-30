@@ -103,6 +103,26 @@ function fixture(t, addresses = ["t2"], previous = [...otherRows, ...addresses.m
   };
 }
 
+test("Pi runner replaces only its matching process and keeps its process descendants", async t => {
+  const f = fixture(t, ["a", "b"], []);
+  f.disk.set(piPath("a"), piFile("a", 42, [{ id: "v1:r", name: "worker", runnerPid: 44, file: "/s/r.jsonl" }]));
+  f.disk.set(piPath("b"), piFile("b", 43, [{ id: "v1:x", runnerPid: 46 }]));
+  f.disk.set("/proc/42/task/42/children", "44 46");
+  f.disk.set("/proc/44/task/44/children", "45");
+  for (const pid of [44, 45, 46]) f.disk.set(`/proc/${pid}/stat`, `${pid} (pi) S${" 0".repeat(12)}`);
+  f.mount();
+  await setImmediate();
+  const byId = id => f.sharedRows().find(k => k.address === id);
+  assert.equal(byId("proc:44"), undefined);
+  assert.equal(byId("proc:45").parent, "pi:a:v1:r");
+  assert.equal(byId("proc:46").parent, "a");
+  assert.equal(byId("pi:a:v1:r").file, "/s/r.jsonl");
+  f.disk.set(piPath("a"), piFile("a", 42));
+  await f.tick();
+  assert.equal(byId("proc:45").parent, "proc:44");
+  assert.equal(byId("proc:44").parent, "a");
+});
+
 test("native Windows does not scan for a parent when Herdr supplies no PID", async (t) => {
   const f = fixture(t, ["a"], []);
   io.platform = "windows";

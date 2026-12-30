@@ -104,6 +104,11 @@ the window, with quotas and machine stats on the bottom edge.
   launcher is needed. A missing terminal, a different layout or an unreachable app
   leaves automatic stop disabled. `KUMI_PI_STOP=0` opts out; `KUMI_PI_STOP=1`
   explicitly opts in without layout detection. Neither changes a session already running.
+  `nicobailon/pi-subagents` 0.91.0 (`npm:pi-subagents`) takes the read-only path
+  instead: `pi-context.js` follows its RPC v1 `status` snapshots and notifications into the same
+  tree, **Kill** stays reserved to `@tintinweb/pi-subagents`, and a conversation is
+  available only when a session path is reported. After a Kumi update, reload Pi to
+  load the updated context extension.
 - **Agents.** Group by space, then by state. An agent that needs you (**NEED**) is
   the one filled red block of the list, hatched at its edge. **DONE** is a filled
   plate, **RUN** an outlined one whose mark breathes, **IDLE** a quiet outline.

@@ -131,6 +131,7 @@ export async function lookPiKids(p, dir, read) {
       address: `pi:${p.address}:${s.id}`,
       root: p.address,
       tool: "pi",
+      ...(Number.isSafeInteger(s.runnerPid) && s.runnerPid > 0 && s.runnerPid !== p.pid ? { runnerPid: s.runnerPid } : {}),
       ...(typeof s.type === "string" && s.type ? { agentType: s.type } : {}),
       ...(typeof s.file === "string" && s.file ? { file: s.file } : {}),
       ...(typeof s.output === "string" && s.output ? { output: s.output } : {}),

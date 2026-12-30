@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(pi): show nicobailon sub-agents and their task titles
+
 ## [3.5.1] - 2026-12-29
 
 ### Fixed
