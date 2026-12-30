@@ -75,6 +75,41 @@ function nicobailon(t) {
   return { pi, ctx, sessionId, read, reply, requests, home, file };
 }
 
+function writeRunStatus(home, sessionId, id, props) {
+  const dir = join(home, "async-subagent-runs", id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "status.json"), JSON.stringify({ runId: id, sessionId, state: "running", ...props }));
+}
+
+// A background workflow whose steps carry no runId in the snapshot: only the
+// workflow's own status.json links each workflowKey to its runner runId.
+function backgroundWorkflow(t, { count = 6, rootsFirst = false, nested = false, extra = false } = {}) {
+  const ctx = nicobailon(t);
+  const { home, sessionId } = ctx;
+  const steps = Array.from({ length: count }, (_, i) => ({
+    workflowKey: `task-${i + 1}`, runId: `child-${i + 1}`, agent: "worker",
+  }));
+  writeRunStatus(home, sessionId, "wf", { mode: "workflow", steps });
+  steps.forEach((s, i) => writeRunStatus(home, sessionId, s.runId, {
+    mode: "single", pid: 101 + i,
+    steps: [{ agent: "worker", label: `Worker ${i + 1}`, sessionFile: `/s/${s.runId}.jsonl` }],
+  }));
+  const wf = { ...run("wf", "workflow", steps.map(s => step(s.workflowKey, "worker"))), kind: "workflow" };
+  const roots = steps.map((s, i) => {
+    const root = run(s.runId, `Worker ${i + 1}`);
+    if (nested && i === 0) root.children = [run("nested", "reviewer")];
+    return root;
+  });
+  const runs = rootsFirst ? [...roots, wf] : [wf, ...roots];
+  if (extra) {
+    writeRunStatus(home, sessionId, "extra", { mode: "single", pid: 999,
+      steps: [{ agent: "worker", sessionFile: "/s/extra.jsonl" }] });
+    runs.push(run("extra", "worker"));
+  }
+  ctx.reply(runs);
+  return { ...ctx, steps };
+}
+
 test("v1 restores a bounded tree without fleet, host steps, duplicate self steps or private material", async t => {
   const { read, reply, pi } = nicobailon(t);
   const lane = { ...step("review", "reviewer"), runId: "child", progressText: "secret",
@@ -161,6 +196,82 @@ test("v1 links live JSONL from an owned, matching status artifact, including wor
   ]);
   assert.equal(read()[1].runnerPid, 88);
   assert.doesNotMatch(JSON.stringify(read()), /secret|"stop"|"output"/);
+});
+
+test("v1 background workflow steps without runId merge with their root agent via status.json", { skip: !process.getuid }, t => {
+  const { read, steps } = backgroundWorkflow(t);
+  const rows = read();
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.map(k => k.id), ["v1:wf", ...steps.map(s => `v1:wf/${s.workflowKey}`)]);
+  assert.deepEqual(rows.slice(1).map(k => [k.parent, k.name, k.file, k.runnerPid]),
+    steps.map((s, i) => ["v1:wf", `Worker ${i + 1}`, `/s/${s.runId}.jsonl`, 101 + i]));
+});
+
+test("v1 background workflow merges root agents listed before the workflow", { skip: !process.getuid }, t => {
+  const { read, steps } = backgroundWorkflow(t, { rootsFirst: true });
+  const rows = read();
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.map(k => k.id).sort(),
+    ["v1:wf", ...steps.map(s => `v1:wf/${s.workflowKey}`)].sort());
+  for (const row of rows.slice(1)) assert.equal(row.parent, "v1:wf");
+});
+
+test("v1 nested subagent of a merged root agent follows its workflow lane", { skip: !process.getuid }, t => {
+  const { read } = backgroundWorkflow(t, { nested: true });
+  const rows = read();
+  assert.equal(rows.length, 8);
+  assert.equal(rows.some(k => k.id === "v1:child-1"), false);
+  const nestedRow = rows.find(k => k.id === "v1:child-1/nested");
+  assert.deepEqual([nestedRow?.parent, nestedRow?.name], ["v1:wf/task-1", "reviewer"]);
+});
+
+test("v1 agents sharing role and title without a runId link are not merged", { skip: !process.getuid }, t => {
+  const { home, sessionId, read, reply } = nicobailon(t);
+  writeRunStatus(home, sessionId, "wf", { mode: "workflow", steps: [
+    { workflowKey: "task-1", agent: "worker", label: "Same title" },
+    { workflowKey: "task-2", agent: "worker", label: "Same title" },
+  ] });
+  for (const id of ["twin-1", "twin-2"]) writeRunStatus(home, sessionId, id, {
+    mode: "single", steps: [{ agent: "worker", label: "Same title", sessionFile: `/s/${id}.jsonl` }],
+  });
+  reply([
+    { ...run("wf", "workflow", [step("task-1", "worker"), step("task-2", "worker")]), kind: "workflow" },
+    run("twin-1", "Same title"), run("twin-2", "Same title"),
+  ]);
+  assert.deepEqual(read().map(k => [k.id, k.parent, k.name]), [
+    ["v1:wf", undefined, "workflow"], ["v1:wf/task-1", "v1:wf", "Same title"],
+    ["v1:wf/task-2", "v1:wf", "Same title"], ["v1:twin-1", undefined, "Same title"],
+    ["v1:twin-2", undefined, "Same title"],
+  ]);
+});
+
+test("v1 missing or foreign workflow status leaves roots separate", { skip: !process.getuid }, t => {
+  const { home, sessionId, read, reply } = nicobailon(t);
+  writeRunStatus(home, sessionId, "wf-foreign", { sessionId: "other", mode: "workflow", steps: [
+    { workflowKey: "task-1", runId: "child-foreign", agent: "worker" },
+  ] });
+  for (const id of ["child-missing", "child-foreign"]) writeRunStatus(home, sessionId, id, {
+    mode: "single", steps: [{ agent: "worker", sessionFile: `/s/${id}.jsonl` }],
+  });
+  reply([
+    { ...run("wf-missing", "workflow", [step("task-1", "worker")]), kind: "workflow" },
+    { ...run("wf-foreign", "workflow", [step("task-1", "worker")]), kind: "workflow" },
+    run("child-missing", "worker"), run("child-foreign", "worker"),
+  ]);
+  assert.deepEqual(read().map(k => [k.id, k.parent]), [
+    ["v1:wf-missing", undefined], ["v1:wf-missing/task-1", "v1:wf-missing"],
+    ["v1:wf-foreign", undefined], ["v1:wf-foreign/task-1", "v1:wf-foreign"],
+    ["v1:child-missing", undefined], ["v1:child-foreign", undefined],
+  ]);
+});
+
+test("v1 step and root share one status read so a wide workflow stays under the read limit", { skip: !process.getuid }, t => {
+  const { read, steps } = backgroundWorkflow(t, { count: 15, rootsFirst: true, extra: true });
+  const rows = read();
+  assert.equal(rows.length, 17);
+  for (const s of steps) assert.equal(rows.find(k => k.id === `v1:wf/${s.workflowKey}`)?.parent, "v1:wf");
+  const extra = rows.find(k => k.id === "v1:extra");
+  assert.deepEqual([extra?.file, extra?.runnerPid], ["/s/extra.jsonl", 999]);
 });
 
 test("v1 reconciles an async child reported as a root while the foreground workflow owns its lane", t => {

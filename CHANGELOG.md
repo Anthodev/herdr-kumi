@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(pi): show each background workflow agent only once
+
 ## [3.5.2] - 2026-12-30
 
 ### Fixed

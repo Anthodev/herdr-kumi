@@ -462,22 +462,37 @@ function runRow(id, parent, agent, state, file, runnerPid, label) {
   return row;
 }
 
+// A lane and its root agent share one status.json: read it once per call,
+// so a wide workflow does not spend the bounded reads twice per agent.
+function cachedStatus(meta) {
+  const statuses = new Map();
+  const maxReads = 20;
+  return (runId) => {
+    if (!validId(runId)) return null;
+    if (!statuses.has(runId)) {
+      if (statuses.size >= maxReads) return null;
+      statuses.set(runId, runStatus(meta.root, runId, meta.sessionFile || meta.session));
+    }
+    return statuses.get(runId);
+  };
+}
+
 function backgroundRows(runs, previous, meta) {
   const rows = new Map();
-  let reads = 20;
+  const statusFor = cachedStatus(meta);
   const visit = (node, parent, depth, parentSteps) => {
     if (!validId(node?.id) || !LIVE_STATUS.has(node.state) || node.kind === "host-step" || depth > 3) return;
     const id = parent ? `${parent}/${node.id}` : runKey(node.id);
-    // Materialized workflow steps have a lane id AND a different runner id.
-    const runId = node.kind === "step" ? node.runId : node.id;
-    const status = validId(runId) && reads-- > 0 ? runStatus(meta.root, runId, meta.sessionFile || meta.session) : null;
+    const step = parentSteps?.find((s, i) => (s?.workflowKey || `step:${s?.index ?? i}`) === node.id);
+    // Unlinked steps expose only the lane id; the workflow status still names the runner.
+    const runId = node.kind === "step" ? node.runId ?? step?.runId : node.id;
+    const status = statusFor(runId);
     const steps = Array.isArray(status?.steps) ? status.steps : [];
     const children = Array.isArray(node.children) ? node.children : [];
     const lanes = children.filter(child => child?.kind === "step");
     // A single run's step:0 describes the run itself, not another agent.
     const self = node.kind === "subagent" && lanes.length === 1 && lanes[0].id === "step:0" &&
       !lanes[0].runId && (!status || status.mode === "single") ? lanes[0] : null;
-    const step = parentSteps?.find((s, i) => (s?.workflowKey || `step:${s?.index ?? i}`) === node.id);
     const file = (status?.mode === "single" ? steps[0]?.sessionFile : null) || step?.sessionFile;
     const prev = previous.get(id);
     const priorPid = prev?.runId === runId ? prev?.runnerPid : null;
