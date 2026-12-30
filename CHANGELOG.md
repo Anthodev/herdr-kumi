@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.5.2] - 2026-12-30
+
 ### Fixed
 
-- fix(pi): show nicobailon sub-agents and their task titles
+- fix(pi): show nicobailon sub-agents and their task titles ([`51bfff197762`](https://github.com/Anthodev/herdr-kumi/commit/51bfff197762a10de149df4f0161f8b3efb3c3c07ab93568f9d60f9218783eff))
+
+### Changed
+
+- chore(release): bump version to 3.5.2
+
+**Full changelog**: [v3.5.1...v3.5.2](https://github.com/Anthodev/herdr-kumi/compare/v3.5.1...v3.5.2)
 
 ## [3.5.1] - 2026-12-29
 
