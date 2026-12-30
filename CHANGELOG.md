@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.5.3] - 2026-12-30
+
 ### Fixed
 
-- fix(pi): show each background workflow agent only once
+- fix(pi): show each background workflow agent only once ([`c46fda1abf7c`](https://github.com/Anthodev/herdr-kumi/commit/c46fda1abf7ca412fbfed1340b79e64feb693fbbce257c1a8c97cb828485b6f6))
+
+### Changed
+
+- chore(release): bump version to 3.5.3
+
+**Full changelog**: [v3.5.2...v3.5.3](https://github.com/Anthodev/herdr-kumi/compare/v3.5.2...v3.5.3)
 
 ## [3.5.2] - 2026-12-30
 
