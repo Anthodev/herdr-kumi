@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { KEEP_DONE, MOST_TASKS, keepDone } from "../lib/notes-keep.js";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const readJson = path => JSON.parse(readFileSync(join(repo, path), "utf8"));
@@ -72,7 +71,7 @@ test("the nine clones are referenced by their kumi- name, their block ids kept",
   for (const name of CLONES) assert.ok(!refs.includes(name), `${name} is no longer referenced`);
 });
 
-test("the invisible collector and reminder are in no part that hides with the sidebar: they would never start there", () => {
+test("the invisible collector is in no part that hides with the sidebar: it would never start there", () => {
   // INSETS of kumi-side/sidebar.js, which only Herdr can load.
   const withSidebar = ["sidebar", "tabs-inset", "status-inset"];
   const pathTo = (node, id) => {
@@ -84,28 +83,27 @@ test("the invisible collector and reminder are in no part that hides with the si
     return null;
   };
   for (const base of [layout, glass]) {
-    for (const id of ["machine-stats", "notes-reminder"]) {
+    for (const id of ["machine-stats"]) {
       const path = pathTo(base, id);
       assert.ok(path && !path.some(id => withSidebar.includes(id)), String(path));
     }
   }
 });
 
-test("the reminder is hidden in the file: Herdr starts where kumi-notes isn't installed yet, and kumi-hide-names shows it", async () => {
-  const reminder = byId.get("notes-reminder").node;
-  assert.deepEqual([reminder.content, reminder.size, reminder.hidden], [{ mod: "kumi-notes", props: { headless: true } }, { px: 0 }, true]);
-  assert.match(readFileSync(join(repo, "mods/kumi-hide-names/feature-blocks.js"), "utf8"), /\["notes", "notes-reminder", "kumi-notes"\]/);
-  assert.equal(byId.get("notes").shown, false, "an inactive child of the stack may lack its mod");
-});
-
-test("Notes' options, within the six choices Herdr takes, and as its mod and the settings window know them", () => {
-  for (const { options } of [layout, glass]) {
-    assert.deepEqual(options.notes_keep_done.choices.map(({ value, label }) => [value, label]), KEEP_DONE);
-    assert.equal(options.notes_keep_done.default, KEEP_DONE[0][0]);
-    assert.ok(options.notes_keep_done.description.includes(`${MOST_TASKS} tasks at most`));
-    assert.equal(options.notes_time.default, false);
-    assert.equal(options.notes_reminder.default, "off");
-    assert.deepEqual(options.notes_reminder.choices.map(({ value }) => value), ["off", "5", "15", "30", "60", "1440"]);
+test("no Notes mod, block or option is left in the root or generated layouts", () => {
+  assert.ok(!existsSync(join(repo, "mods/kumi-notes")), "mods/kumi-notes is gone");
+  for (const path of ["layouts/herdr-kumi.json", "layouts/herdr-kumi-glass.json",
+    "mods/kumi-tabs/install/layouts/herdr-kumi.json", "mods/kumi-tabs/install/layouts/herdr-kumi-glass.json"]) {
+    const text = readFileSync(join(repo, path), "utf8");
+    assert.doesNotMatch(text, /kumi-notes/, path);
+    assert.doesNotMatch(text, /notes-reminder/, path);
+    const parsed = JSON.parse(text);
+    assert.ok(!allIds(parsed).has("notes"), `${path}: no notes block`);
+    assert.ok(!Object.keys(parsed.options ?? {}).some(option => option.startsWith("notes_")), `${path}: no notes_ option`);
+  }
+  for (const bindings of Object.values(keys)) {
+    if (typeof bindings !== "object" || bindings === null) continue;
+    for (const action of Object.values(bindings)) assert.ok(!String(action).includes("kumi-notes"), String(action));
   }
 });
 
@@ -149,7 +147,7 @@ test("the GitLab panel stays configured in the stack, shown by the Panels choice
     assert.notEqual(gitlab.node.hidden, true, `${variant}: gitlab starts unhidden`);
     assert.equal(gitlab.shown, false, `${variant}: gitlab starts inactive in the stack`);
     const stack = findById(variantLayout, "panel-body");
-    assert.deepEqual(stack.children.map(child => child.id), ["files", "search", "sessions", "notes", "gitlab"], `${variant}: panel-body children`);
+    assert.deepEqual(stack.children.map(child => child.id), ["files", "search", "sessions", "gitlab"], `${variant}: panel-body children`);
     for (const [option, declared] of Object.entries(variantLayout.options)) {
       for (const targets of Object.values(declared.set ?? {})) {
         assert.ok(!("gitlab" in targets), `${variant}: ${option} must not set the gitlab stack child`);
@@ -285,9 +283,4 @@ test("kumi-stats' comment names the kumi-machine-stats collector, the shared key
   const main = readFileSync(join(repo, "mods/kumi-stats/main.js"), "utf8");
   assert.match(main, /kumi-machine-stats collector/);
   assert.match(main, /shared state\n\/\/ \("machine-stats"\)/);
-});
-
-test("any other value of the option for done tasks is a week", () => {
-  for (const value of [undefined, null, "", "0", "6", "never", true, "365"]) assert.equal(keepDone(value)[0], "7", String(value));
-  assert.deepEqual(["7", "14", "21", "30", 30].map(value => keepDone(value)[1]), ["1 week", "2 weeks", "3 weeks", "1 month", "1 month"]);
 });

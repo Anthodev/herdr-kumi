@@ -498,7 +498,6 @@ export default class Tabs extends View {
       changes: Boolean(findNode(body, "changes")),
       jj: Boolean(findNode(body, "jj")),
       sessions: Boolean(findNode(body, "sessions")),
-      notes: findNode(body, "notes")?.content?.mod === builtinMod("notes"),
       gitlab: findNode(body, "gitlab")?.content?.mod === builtinMod("gitlab"),
     };
   }

@@ -12,7 +12,8 @@ const modules = {
   herdr: stub(`export const io = {};\n${names.map(name => `export const ${name} = (...a) => io.${name}?.(...a);`).join("\n")}`),
 };
 const hooks = registerHooks({ resolve: (id, context, next) => (modules[id] ? { url: modules[id], shortCircuit: true } : next(id, context)) });
-const [{ io }, resume, eva] = await Promise.all([import("herdr"), import("../lib/settings-resume.js"), import("../lib/eva.js")]).finally(() => hooks.deregister());
+const [{ io }, resume, eva, panelSettings] = await Promise.all([import("herdr"), import("../lib/settings-resume.js"), import("../lib/eva.js"), import("../lib/panel-settings.js")]).finally(() => hooks.deregister());
+const BUILTINS = panelSettings.BUILTIN_PANEL_IDS.length;
 const { RESUME_MS, SETTINGS_RESUME_KEY: KEY, resumeSettings, settingsLeft, switchLayout } = resume;
 
 const LEFT = { layout: "herdr-kumi-glass", tab: "appearance", themes: ["kumi-glass-dark", "kumi-glass-light"], appearance: "dark" };
@@ -138,10 +139,10 @@ test("the menu's height follows its lines, at least one, in both densities", () 
 
 test("the lines are counted as the Panels choice says", () => {
   const count = items => eva.checkedPanels({ v: 1, items });
-  assert.equal(eva.checkedPanels(undefined), 5);
-  assert.equal(eva.checkedPanels({ v: 2, items: [{ id: "files", enabled: false }] }), 5);
-  assert.equal(count([{ id: "files", enabled: false }, { id: "ext-foo", enabled: true }, { id: "ext-bar", enabled: false }]), 5);
-  assert.equal(count([{ id: "search", enabled: false }, { id: "search", enabled: true }, { id: "nope", enabled: true }, null]), 4);
+  assert.equal(eva.checkedPanels(undefined), BUILTINS);
+  assert.equal(eva.checkedPanels({ v: 2, items: [{ id: "files", enabled: false }] }), BUILTINS);
+  assert.equal(count([{ id: "files", enabled: false }, { id: "ext-foo", enabled: true }, { id: "ext-bar", enabled: false }]), BUILTINS);
+  assert.equal(count([{ id: "search", enabled: false }, { id: "search", enabled: true }, { id: "nope", enabled: true }, null]), BUILTINS - 1);
 });
 
 test("the settings window is never higher than Herdr's", () => {

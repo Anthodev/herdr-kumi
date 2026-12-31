@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Removed
+
+- feat(layout): remove the Notes mod and its reminders
+
 ## [3.5.4] - 2026-12-31
 
 ### Fixed

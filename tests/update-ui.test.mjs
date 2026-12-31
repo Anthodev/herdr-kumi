@@ -108,10 +108,10 @@ test("new keys are grouped by keys.json section, in their order", () => {
   const groups = keyGroups([
     { section: "layout:herdr-kumi", key: "alt-shift-u", action: "kumi-tabs:update" },
     { section: "global", key: "ctrl-alt-k", action: "app.palette" },
-    { section: "layout:herdr-kumi", key: "alt-shift-n", action: "kumi-side:notes" },
+    { section: "layout:herdr-kumi", key: "alt-shift-t", action: "kumi-quick-terminal.toggle" },
   ]);
   assert.deepEqual(groups, [
-    { section: "layout:herdr-kumi", keys: [{ key: "alt-shift-u", action: "kumi-tabs:update" }, { key: "alt-shift-n", action: "kumi-side:notes" }] },
+    { section: "layout:herdr-kumi", keys: [{ key: "alt-shift-u", action: "kumi-tabs:update" }, { key: "alt-shift-t", action: "kumi-quick-terminal.toggle" }] },
     { section: "global", keys: [{ key: "ctrl-alt-k", action: "app.palette" }] },
   ]);
 });

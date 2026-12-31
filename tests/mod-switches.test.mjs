@@ -51,6 +51,15 @@ test("Files and Sessions follow their panel's checkbox only", () => {
   assert.deepEqual(withModSwitch(off("quota"), "files", false), off("quota"));
 });
 
+test("a saved Notes switch from before is no feature and switches nothing", () => {
+  assert.equal(featureOf("notes"), null);
+  assert.ok(!FEATURES.some(({ id, mods }) => id === "notes" || mods.includes("kumi-notes")));
+  const mods = modSwitches(off("notes"), panels([{ id: "notes", enabled: false }]));
+  assert.equal(mods.isOff("notes"), false);
+  assert.equal(mods.live("notes"), true, "an id that isn't a feature is always on");
+  assert.ok(FEATURES.every(({ id }) => mods.live(id)));
+});
+
 test("withModSwitch writes ids once, in the list's order, and keeps those of a newer Kumi", () => {
   assert.deepEqual(withModSwitch(undefined, "toast", false), off("toast"));
   assert.deepEqual(withModSwitch(off("toast", "future", 4, "toast", "future"), "quota", false), off("quota", "toast", "future"));
