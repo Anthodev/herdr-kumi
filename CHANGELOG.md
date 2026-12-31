@@ -5,9 +5,17 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.5.4] - 2026-12-31
+
 ### Fixed
 
-- fix(pi): suppress finish notifications while sub-agents are active
+- fix(pi): suppress finish notifications while sub-agents are active ([`ad1afc57fb96`](https://github.com/Anthodev/herdr-kumi/commit/ad1afc57fb963bf0c3eed2e76129fb474bd7d671cbed9b62f9b1770c26f0018b))
+
+### Changed
+
+- chore(release): bump version to 3.5.4
+
+**Full changelog**: [v3.5.3...v3.5.4](https://github.com/Anthodev/herdr-kumi/compare/v3.5.3...v3.5.4)
 
 ## [3.5.3] - 2026-12-30
 
