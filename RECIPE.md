@@ -213,6 +213,10 @@ look stays available until the publishing mod updates or clears it. The
 agents mod resizes its own block using
 `layout.resize`. At the root, `kumi-editor-links` handles editor links,
 `kumi-toast-names` handles toasts and `kumi-pane-menu` handles the terminal menu.
+For an `agent.focus` finish, close the toast before drawing if the target terminal
+has a parent or if Pi on that terminal still has a `pi-subagents` record in
+`working` or `blocked`. Completed records stay in `terminal.records`; they must
+not hide the final toast. Keep “needs you” alerts and errors visible.
 The zero-width `quick-terminal` block (`kumi-quick-terminal`) listens for
 Alt+Shift+T. The controller queues presses with the active space and tab IDs
 and the pane's folder captured at key receipt. It parks one native shell per

@@ -369,7 +369,7 @@ CI runs these checks on every push to `develop`, the work branch, and every pull
 | [`kumi-machine-stats`](mods/kumi-machine-stats) | Machine-stats collector feeding `kumi-stats`: CPU, GPU, RAM, disk, power, temperature (clone of `machine-stats`) |
 | [`kumi-pane-menu`](mods/kumi-pane-menu) | Terminal (pane) context menu (clone of `pane-menu`) |
 | [`kumi-editor-links`](mods/kumi-editor-links) | Cmd/Ctrl-click a file path in a terminal to open it in `kumi-file-editor` (clone of `editor-links`) |
-| [`kumi-toast-names`](mods/kumi-toast-names) | Notification toasts; names are masked while Hide Names is on (clone of `toast-names`) |
+| [`kumi-toast-names`](mods/kumi-toast-names) | Hides sub-agent finishes and intermediate “Pi finished” alerts while a sub-agent works or waits. Keeps “needs you” alerts and respects Hide Names (clone of `toast-names`) |
 | [`kumi-go-to`](mods/kumi-go-to) | Go To popup over spaces, tabs, panes and agents, attention first (clone of `go-to`) |
 | [`kumi-go-to-file`](mods/kumi-go-to-file) | Go to File popup over the project's files, listed with `rg`/`git` (clone of `go-to-file`) |
 | [`kumi-file-editor`](mods/kumi-file-editor) | Editor tab: edit files and preview Markdown, CSV, HTML and documents (clone of `file-editor`) |

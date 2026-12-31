@@ -26,8 +26,8 @@ const herdr = stub(`
   export const state = {};
   export const shared = key => state[key], layoutOptions = () => state, settings = () => ({});
   export const props = () => state.toast, theme = () => state.theme, spaces = () => state.spaces;
-  export const panes = () => state.panes, agents = () => [], terminals = () => [], machines = () => [];
-  export const openOverlay = () => {}, window = () => {}, closeOverlay = () => {}, run = () => {}, home = () => "";
+  export const panes = () => state.panes, agents = () => [], terminals = () => state.terminals ?? [], machines = () => [];
+  export const openOverlay = () => {}, window = () => {}, closeOverlay = id => { (state.closed ??= []).push(id); }, run = () => {}, home = () => "";
 `);
 const modules = { herdr, "gpui-kit": kit, "gpui-base": stub(`
   import { node } from "gpui-kit";
@@ -175,6 +175,34 @@ test("inherit uses the space's emoji, tinted Lucide icon or color square", () =>
   const invalid = render({ mode, mark: { icon: "../other.svg", emoji: "Secret" }, color: "#112233" }).marker;
   assert.equal(invalid.props.bg, "#112233");
   assert.equal(render({ color: "missing" }).marker.props.bg, theme.accent);
+});
+
+test("Pi finished between pi-subagents closes the overlay at once and draws no banner; its true finish, its need and ordinary toasts stay", () => {
+  const texts = node => [node, ...(node?.children ?? []).flatMap(texts)].filter(n => typeof n === "string");
+  const rec = (state) => ({ app: "pi-subagents", state });
+  const piTerminal = (records) => ({ address: "term", program: { key: "pi", name: "Pi", agent: true }, report: { app: "pi", state: "idle" }, records });
+  render();
+  state.closed = [];
+  const draw = (toast, terminals) => { state.toast = toast; state.terminals = terminals; return new Toast().render(); };
+  const alert = (title, overlay) => ({ title, body: "Atelier / Revue", level: "warning", action: agentAlert, overlay });
+  // Done stays behind and the second still works: Pi is at rest between sub-agents, not finished.
+  const shut = draw(alert("Pi finished", "o-between"), [piTerminal({ run1: rec("done"), run2: rec("working") })]);
+  assert.deepEqual(state.closed, ["o-between"], "closed in the same render, no delay");
+  assert.deepEqual(texts(shut), [], "no banner");
+  assert.equal(shut.props.id, undefined);
+  // The true finish: both records done, so the banner stays.
+  const end = draw(alert("Pi finished", "o-end"), [piTerminal({ run1: rec("done"), run2: rec("done") })]);
+  assert.equal(end.props.id, "toast");
+  assert.equal(end.props.tooltip, "Atelier\n02 Revue\nPi finished");
+  // A need stays even while a record waits blocked.
+  const need = draw(alert("Pi needs you", "o-need"), [piTerminal({ run2: rec("blocked") })]);
+  assert.equal(need.props.tooltip, "Atelier\n02 Revue\nPi needs you");
+  // Ordinary and error toasts stay.
+  for (const toast of [{ title: "Saved", level: "success", overlay: "o-ok" }, { title: "Build failed", level: "error", overlay: "o-err" }]) {
+    assert.equal(draw(toast, [piTerminal({ run: rec("working") })]).props.id, "toast", toast.title);
+  }
+  assert.deepEqual(state.closed, ["o-between"], "nothing else is closed");
+  state.terminals = []; state.closed = [];
 });
 
 test("the mod-local marker reader stays in sync with Spaces", () => {

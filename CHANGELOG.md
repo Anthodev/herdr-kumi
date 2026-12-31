@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(pi): suppress finish notifications while sub-agents are active
+
 ## [3.5.3] - 2026-12-30
 
 ### Fixed

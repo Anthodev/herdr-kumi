@@ -466,6 +466,69 @@ test("a finished sub-agent's toast is suppressed; its blocked alert and its pare
   assert.equal(subagentDone({ ...finished, action: { name: "app.settings" } }, world), false);
 });
 
+test("Pi at rest between pi-subagents is not finished; its true finish, needs you and others are not held back", () => {
+  // Pi's sub-agents live in its own terminal (no `parent`): between sequential tasks Pi reports
+  // idle while a `pi-subagents` record of that same terminal still works or waits. Done records
+  // stay behind, so only a working or blocked record holds the finish back, at once, no delay.
+  const rec = (state) => ({ app: "pi-subagents", state });
+  const piTerminal = (records, extra = {}) => ({
+    address: "t1", program: { key: "pi", name: "Pi", agent: true }, report: { app: "pi", state: "idle" }, records, ...extra,
+  });
+  const finished = { title: "pi finished", body: "kumi / 2 · kumi", action: { name: "agent.focus", args: { terminal: "t1" } } };
+  const only = (...terminals) => ({ ...EMPTY, terminals });
+
+  // Two working reports, and done + working / blocked: still between sub-agents.
+  for (const records of [
+    { run1: rec("working"), run2: rec("working") },
+    { run1: rec("done"), run2: rec("working") },
+    { run1: rec("done"), run2: rec("blocked") },
+  ]) assert.equal(subagentDone(finished, only(piTerminal(records))), true, JSON.stringify(records));
+
+  // The true finish: every record done (or none, or only an error one), so the banner stays.
+  for (const records of [
+    { run1: rec("done"), run2: rec("done") },
+    { run1: rec("done") },
+    { run1: rec("done"), run2: rec("error") },
+    {},
+    null,
+  ]) assert.equal(subagentDone(finished, only(piTerminal(records))), false, JSON.stringify(records));
+
+  // Its need is still said, even while a record waits blocked.
+  assert.equal(subagentDone({ ...finished, title: "pi needs you" }, only(piTerminal({ run2: rec("blocked") }))), false);
+
+  // Another terminal's working record does not hold this finish back.
+  assert.equal(subagentDone(finished, only(piTerminal({ run1: rec("done") }), piTerminal({ run9: rec("working") }, { address: "t9" }))), false);
+  // A working record of another app is not a pi-subagents.
+  assert.equal(subagentDone(finished, only(piTerminal({ run: { app: "other", state: "working" } }))), false);
+  assert.equal(subagentDone(finished, only(piTerminal({ run: null }))), false);
+  // Another agent's finish is not Pi's, pi-subagents records or not.
+  const claude = { address: "t1", program: { key: "claude", name: "Claude Code", agent: true }, report: { app: "claude-code", state: "idle" }, records: { run: rec("working") } };
+  assert.equal(subagentDone({ ...finished, title: "Claude Code finished" }, only(claude)), false);
+
+  // Pi is identified by this terminal alone, by any of its three fields -- never by a title,
+  // a pane or an agent entry elsewhere.
+  for (const term of [
+    { address: "t1", report: { app: "pi", state: "idle" }, records: { run: rec("working") } },
+    { address: "t1", app: "pi", records: { run: rec("working") } },
+    { address: "t1", program: { key: "pi" }, records: { run: rec("working") } },
+    { address: "t1", report: { app: "pi", state: "idle", records: { run: rec("working") } } },
+  ]) assert.equal(subagentDone(finished, only(term)), true, JSON.stringify(term));
+  assert.equal(subagentDone(finished, only({ address: "t1", program: { name: "Pi", agent: true }, records: { run: rec("working") } })), false, "the name alone proves nothing");
+  assert.equal(subagentDone(finished, {
+    ...EMPTY, terminals: [claude], agents: [{ address: "t1", app: "pi", program: PI }], panes: [{ terminal: "t1", app: "pi", program: PI }],
+  }), false, "a pane or agent saying pi is not this terminal");
+
+  // A starter (`parent`) still suppresses on its own, whatever the records say.
+  assert.equal(subagentDone(finished, only(piTerminal({ run: rec("done") }, { parent: "t0" }))), true);
+  assert.equal(subagentDone({ ...finished, title: "Claude Code finished" }, only({ ...claude, parent: "t0" })), true);
+
+  // Ordinary and error notifications are never held back.
+  const busy = only(piTerminal({ run: rec("working") }));
+  assert.equal(subagentDone({ title: "pi finished", level: "success" }, busy), false);
+  assert.equal(subagentDone({ ...finished, level: "error" }, busy), false);
+  assert.equal(subagentDone({ title: "pi finished soon", level: "error", action: finished.action }, busy), false);
+});
+
 test("a login keeps its format: no card, and Copy still holds the real command", () => {
   const v = present(
     { title: "Couldn't create the space", body: "MyVPS-01 needs login; run hc machine login MyVPS-01" },

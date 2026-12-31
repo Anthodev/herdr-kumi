@@ -13,8 +13,8 @@
 // kumi: Console restyle (eva.js, synced from lib/): a plate at the left says the level, its Japanese
 // word and its label; it is filled only for an agent that needs you (with hazard stripes) or is done.
 // kumi: a cross dismisses without running the action.
-// kumi: a sub-agent's "finished" toast (names.subagentDone) closes unseen; its "needs you" and
-// the parent's own finish still draw.
+// kumi: a sub-agent's "finished" toast (names.subagentDone, Pi between its pi-subagents
+// included) closes unseen at once; its "needs you" and the true finish still draw.
 // kumi: a structured tab target gets the tab's number, title, logo and space marker with its
 // message; the hover's details hold all of it, masked, at either height.
 // kumi: for tsc and pi-lens, theme() is typed and render() drops its unused `cx`.
