@@ -5,11 +5,13 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-31
+
+This minor release removes Kumi's built-in Notes mod, `kumi-notes`, in favor of the independent [herdr-notes](https://github.com/Anthodev/herdr-notes) mod. You can import your Kumi notes into herdr-notes.
+
 ### Removed
 
-- feat(layout): remove the Notes mod and its reminders
-
-## [3.5.4] - 2026-12-31
+- feat(layout): remove the Notes mod and its reminders ([`f74a8d86896a`](https://github.com/Anthodev/herdr-kumi/commit/f74a8d86896a787bbf92c1643198119b2bd5a0b733a83b743b98a5916a9975f2))
 
 ### Fixed
 
@@ -17,9 +19,9 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ### Changed
 
-- chore(release): bump version to 3.5.4
+- chore(release): bump version to 3.6.0
 
-**Full changelog**: [v3.5.3...v3.5.4](https://github.com/Anthodev/herdr-kumi/compare/v3.5.3...v3.5.4)
+**Full changelog**: [v3.5.3...v3.6.0](https://github.com/Anthodev/herdr-kumi/compare/v3.5.3...v3.6.0)
 
 ## [3.5.3] - 2026-12-30
 
