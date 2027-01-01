@@ -122,12 +122,13 @@ function lookHelpers(old, working, now, watched) {
  */
 export function helpedAgents(agents, kids) {
   const listed = new Map(agents.map(a => [a.address, a.status]));
-  const live = new Map(kids.filter(k => k.parent && k.state === "live").map(k => [k.address, k]));
+  // A finished terminal can still connect a live grandchild to its agent.
+  const links = new Map(kids.map(k => [k.address, k]));
   /** @type {Set<string>} */ const helped = new Set();
-  for (const kid of live.values()) {
-    if ((listed.get(kid.address) ?? kid.status) !== "working") continue;
+  for (const kid of links.values()) {
+    if (kid.state !== "live" || (listed.get(kid.address) ?? kid.status) !== "working") continue;
     // Up to the top; an address already there has had its own parents added.
-    for (let up = kid.parent; up && !helped.has(up); up = live.get(up)?.parent) helped.add(up);
+    for (let up = kid.parent; up && !helped.has(up); up = links.get(up)?.parent) helped.add(up);
   }
   return helped;
 }

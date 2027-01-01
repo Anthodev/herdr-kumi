@@ -136,6 +136,72 @@ test("v1 restores a bounded tree without fleet, host steps, duplicate self steps
   assert.deepEqual(read().map(k => k.id), ["s"]);
 });
 
+test("v1 needs_attention blocks running background agents, including collapsed and merged steps", t => {
+  const { read, reply } = nicobailon(t);
+  const activity = { state: "needs_attention" };
+  reply([
+    { ...run("direct", "worker"), activity },
+    run("single", "worker", [{ ...step("step:0", "worker"), activity }]),
+    { ...run("queued", "worker"), state: "queued", activity },
+    run("wf", "workflow", [{ ...step("lane", "worker"), runId: "child" }]),
+    { ...run("child", "worker"), activity },
+  ]);
+  assert.deepEqual(read().map(row => [row.id, row.status]), [
+    ["v1:direct", "blocked"], ["v1:single", "blocked"], ["v1:queued", "idle"],
+    ["v1:wf", "working"], ["v1:wf/lane", "blocked"],
+  ]);
+});
+
+test("v1 needs_attention follows foreground progress and clears when work resumes", t => {
+  const { pi, ctx, read, reply } = nicobailon(t);
+  reply([]);
+  const update = details => pi.fire("tool_execution_update", {
+    toolName: "subagent", toolCallId: "call", partialResult: { details: { mode: "parallel", runId: "p", ...details } },
+  }, ctx);
+  const waiting = { agent: "worker", status: "running", activityState: "needs_attention" };
+  update({ results: [{ index: 0, progress: waiting }, { index: 1, progress: { ...waiting, status: "pending" } }] });
+  assert.deepEqual(read().map(row => row.status), ["working", "blocked", "idle"]);
+  update({ progress: [{ index: 0, ...waiting, activityState: "active" }] });
+  assert.equal(read()[1].status, "working");
+});
+
+test("v1 skips completed intermediates but retains descendants under the nearest live ancestor within budget", t => {
+  const { read, reply } = nicobailon(t);
+  const done = { ...step("lane", "worker", "complete"), children: [run("leaf", "worker")] };
+  done.children.push(done);
+  const finished = { ...run("finished", "worker", [done]), state: "complete" };
+  const old = { ...run("old", "worker", [run("orphan", "worker")]), state: "complete" };
+  const wide = Array.from({ length: 500 }, (_, i) => ({ ...run("past" + i, "worker"), state: "complete" }));
+  reply([run("root", "workflow", [finished]), old, ...wide, run("beyond", "worker")]);
+  assert.deepEqual(read().map(row => [row.id, row.parent]), [
+    ["v1:root", undefined], ["v1:root/leaf", "v1:root"], ["v1:orphan", undefined],
+  ]);
+});
+
+test("v1 follows deep children, including collapsed self steps, but bounds cycles and oversized trees", t => {
+  const { read, reply } = nicobailon(t);
+  const root = run("root", "worker");
+  let leaf = root;
+  for (let i = 0; i < 12; i++) {
+    const next = run("child" + i, "worker");
+    leaf.children = [{ ...step("step:0", "worker"), children: [next] }];
+    leaf = next;
+  }
+  leaf.children = [root];
+  reply([root, ...Array.from({ length: 2000 }, (_, i) => run("wide" + i, "reviewer"))]);
+  const rows = read();
+  assert.equal(rows[12].id, "v1:root" + Array.from({ length: 12 }, (_, i) => "/child" + i).join(""));
+  assert.equal(rows[12].parent, rows[11].id);
+  assert.equal(rows[13].id, "v1:wide0");
+  assert.ok(rows.length <= 400);
+});
+
+test("v1 dedup cannot reparent a root into its own descendant", t => {
+  const { read, reply } = nicobailon(t);
+  reply([run("root", "worker", [run("nested", "worker", [{ ...step("lane", "worker"), runId: "root" }])])]);
+  assert.deepEqual(read().map(row => row.parent), [undefined, "v1:root", "v1:root/nested"]);
+});
+
 test("v1 uses session-file identity, reconciles bursts and ignores late replies and other sessions", t => {
   const { read, reply, pi, sessionId, requests, file } = nicobailon(t);
   const start = { id: "a", sessionId, mode: "single", agent: "scout", pid: 45, description: "secret", task: "secret" };
@@ -309,6 +375,22 @@ test("v1 times out unanswered requests, ignores malformed responses and shuts do
   assert.equal(pi.bus.get(`${rpc}:reply:${third.requestId}`).length, 0);
 });
 
+test("v1 retries a silent status once without a change notification or stale reply", t => {
+  const { pi, read, reply, requests } = nicobailon(t);
+  t.mock.timers.tick(1000);
+  t.mock.timers.tick(250);
+  assert.equal(requests.length, 2);
+  reply([run("late", "scout")], requests[0]);
+  assert.deepEqual(read(), []);
+  reply([run("current", "scout")]);
+  assert.equal(read()[0]?.id, "v1:current");
+  pi.events.emit(`${rpc}:ready`, {});
+  for (let i = 0; i < 10; i++) t.mock.timers.tick(1250);
+  assert.equal(requests.length, 4);
+  assert.equal(read()[0]?.id, "v1:current");
+  assert.ok([...pi.bus].every(([key, handlers]) => !key.startsWith(rpc + ":reply:") || !handlers.length));
+});
+
 test("foreground workflow keeps encoded and hashed Codex call IDs out of disk lookup but links their lanes", t => {
   const { pi, ctx, read, reply } = nicobailon(t);
   const call = "call_id|item_id";
@@ -348,7 +430,55 @@ test("foreground detached receipt keeps the child and transcript until its termi
     results: [{ index: 0, agent: child.agent, detached: true, exitCode: -2 }],
   } } }, ctx);
   assert.deepEqual(read().map(k => [k.id, k.file]), [["v1:child", "/s/child.jsonl"]]);
+  pi.fire("agent_end", {}, ctx);
+  assert.deepEqual(read().map(k => k.id), ["v1:child"]);
   pi.events.emit("task:subagent:lifecycle", { ...child, status: "failed" });
+  assert.deepEqual(read(), []);
+});
+
+test("agent_end clears orphaned foreground calls and lifecycle rows, not background or Tintinweb", t => {
+  const { pi, ctx, read, reply } = nicobailon(t);
+  reply([run("background", "scout")]);
+  pi.events.emit("subagents:created", detached);
+  pi.events.emit("task:subagent:lifecycle", { mode: "foreground", id: "orphan", status: "started" });
+  pi.fire("tool_execution_update", { toolName: "subagent", toolCallId: "pair", partialResult: { details: {
+    mode: "parallel", runId: "pair", progress: [{ index: 0, agent: "worker", status: "running" }],
+  } } }, ctx);
+  assert.equal(read().length, 5);
+  pi.fire("agent_end", {}, ctx);
+  assert.deepEqual(read().map(row => row.id), ["agent-1", "v1:background"]);
+});
+
+test("explicit foreground starts show immediately without leaking task text or duplicating lifecycle and progress", t => {
+  const { pi, ctx, read, reply } = nicobailon(t);
+  reply([]);
+  const event = { toolName: "subagent", toolCallId: "call|opaque" };
+  const args = { async: false, agent: "scout", label: "Audit", task: "secret", sessionFile: "/secret.jsonl" };
+  pi.fire("tool_execution_start", { ...event, args: { ...args, async: true } }, ctx);
+  assert.deepEqual(read(), []);
+  pi.fire("tool_execution_start", { ...event, args }, ctx);
+  assert.deepEqual(read().map(row => [row.name, row.type, row.status]), [["Audit", "scout", "working"]]);
+  assert.doesNotMatch(JSON.stringify(read()), /secret|"stop"|"output"/);
+  pi.events.emit("task:subagent:lifecycle", { mode: "foreground", id: "child", agent: "scout", status: "started" });
+  assert.equal(read().length, 1);
+  pi.fire("tool_execution_update", { ...event, partialResult: { details: {
+    mode: "single", runId: "child", progress: [{ agent: "scout", status: "running", sessionFile: "/s/child.jsonl" }],
+  } } }, ctx);
+  assert.deepEqual(read().map(row => [row.id, row.name, row.file]), [["v1:child", "Audit", "/s/child.jsonl"]]);
+  pi.fire("tool_execution_end", event, ctx);
+  assert.deepEqual(read(), []);
+});
+
+test("foreground startup errors and agent_end remove pending workflow and batch placeholders", t => {
+  const { pi, ctx, read } = nicobailon(t);
+  const workflow = { toolName: "subagent_workflow", toolCallId: "wf" };
+  const batch = { toolName: "subagent", toolCallId: "tasks" };
+  pi.fire("tool_execution_start", { ...workflow, args: { async: false, options: { label: "Release" }, script: "secret" } }, ctx);
+  pi.fire("tool_execution_start", { ...batch, args: { async: false, tasks: [{ agent: "worker", task: "secret" }] } }, ctx);
+  assert.deepEqual(read().map(row => row.name), ["Release", "parallel"]);
+  pi.fire("tool_execution_end", { ...workflow, isError: true }, ctx);
+  assert.deepEqual(read().map(row => row.name), ["parallel"]);
+  pi.fire("agent_end", {}, ctx);
   assert.deepEqual(read(), []);
 });
 
@@ -527,6 +657,64 @@ test("reconciles against subagents:rpc:list and drops stale replies", (t) => {
   // disposed clears everything.
   pi.events.emit("subagents:disposed", {});
   assert.equal(read().subagents, undefined);
+});
+
+test("Tintinweb distinguishes explicit labels from workflow id fallbacks and clears groups on reset", t => {
+  const { pi, read } = nicobailon(t);
+  pi.events.emit("subagents:workflow_started", { id: "wrapper", name: "wrapper", description: "secret" });
+  pi.events.emit("subagents:workflow_started", { id: "release", label: "release" });
+  pi.events.emit("subagents:workflow_started", { id: "logs", sessionFile: "/s/logs.jsonl" });
+  assert.deepEqual(read().map(row => [row.id, row.name, row.file]), [
+    ["release", "release", undefined], ["logs", "workflow", "/s/logs.jsonl"],
+  ]);
+  pi.fire("session_start", {}, tuiCtx("next"));
+  assert.deepEqual(read(), []);
+});
+
+test("Tintinweb workflow groups survive list reconciliation, parent their agents and never offer Stop", async t => {
+  const { pi, read, state, request, send } = await stopFixture(t);
+  const group = { ...detached, id: "batch", label: "Review", name: "fallback", description: "secret" };
+  const child = { ...detached, id: "child", workflowId: "batch" };
+  const nested = { ...child, id: "nested", parentAgentId: "child" };
+  pi.events.emit("subagents:workflow_started", group);
+  pi.events.emit("subagents:created", child);
+  pi.events.emit("subagents:created", nested);
+  state.agents.push(child, nested);
+  pi.fire("turn_end", {}, tuiCtx("sess-1"));
+  const rows = read().subagents;
+  const workflow = rows.find(row => row.id === group.id);
+  assert.equal(workflow?.name, "Review");
+  assert.equal(workflow.type, "workflow");
+  assert.equal(workflow.output, undefined);
+  assert.equal(rows.find(row => row.id === "child").parent, "batch");
+  assert.equal(rows.find(row => row.id === "nested").parent, "child");
+  assert.deepEqual(rows.filter(row => row.stop).map(row => row.id), ["agent-1"]);
+  assert.equal((await send({ ...request(), address: "pi:t15:batch" })).result, "rejected");
+  assert.deepEqual(state.stops, []);
+  pi.events.emit("subagents:workflow_settled", { id: "batch" });
+  assert.ok(!read().subagents.some(row => row.id === "batch"));
+  pi.events.emit("subagents:workflow_started", { id: "named", name: "Publish" });
+  assert.ok(read().subagents.some(row => row.name === "Publish"));
+  pi.events.emit("subagents:disposed");
+  assert.equal(read().subagents, undefined);
+});
+
+test("PI_SUBAGENT_CHILD in TUI mode only writes and removes its own per-PID sidecar", t => {
+  const { home, file } = nicobailon(t);
+  const parent = readFileSync(file, "utf8");
+  const sidecar = join(home, ".cache", "herdr-roundup", "context", "pi", "proc-8.json");
+  const pi = makePi();
+  roundupContext(pi, { env: { HOME: home, HC_TERMINAL_ID: "t9", PI_SUBAGENT_CHILD: "1" }, pid: 8 });
+  const child = tuiCtx("child");
+  child.sessionManager.getSessionFile = () => "/s/child.jsonl";
+  pi.fire("session_start", {}, child);
+  pi.fire("agent_end", {}, child);
+  pi.fire("turn_end", {}, child);
+  assert.equal(readFileSync(file, "utf8"), parent);
+  assert.equal(JSON.parse(readFileSync(sidecar, "utf8")).file, "/s/child.jsonl");
+  pi.fire("session_shutdown", {}, child);
+  assert.equal(existsSync(sidecar), false);
+  assert.equal(readFileSync(file, "utf8"), parent);
 });
 
 test("headless RPC child does not touch terminal file and writes its own proc sidecar", (t) => {

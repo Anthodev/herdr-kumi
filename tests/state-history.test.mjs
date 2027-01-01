@@ -267,6 +267,23 @@ test("helpedAgents() finds the agents above a sub-agent at work, at any depth", 
   assert.deepEqual([...helpedAgents(list, [kid("x", "y", "working"), kid("y", "x", "idle")])].sort(), ["x", "y"]);
 });
 
+test("finished links neither contribute work nor interrupt a live grandchild's age or strip", () => {
+  const w = watch(), parent = agent("done", T0), list = [parent];
+  const middle = { address: "child", parent: "t1", state: "live", status: "working" };
+  const last = { address: "grand", parent: "child", state: "live", status: "working" };
+  const look = m => w.look(list, T0 + m * MIN, helpedAgents(list, [middle, last]));
+  look(0);
+  middle.state = "exited";
+  look(2);
+  look(4);
+  assert.equal(shownAge(parent, "working", w.stored, T0 + 4 * MIN), 4 * MIN);
+  last.state = "exited";
+  look(5);
+  look(6);
+  assert.deepEqual(minutes(w.stored, T0 + 6 * MIN), [["working", 54, 59], ["done", 59, 60]]);
+  assert.equal(shownAge(parent, "done", w.stored, T0 + 6 * MIN), MIN);
+});
+
 const age = (w, a, shown, now) => Math.round(shownAge(a, shown, w.stored, now) / MIN);
 
 test("a sub-agent's work goes on in its agent's time at work, whoever's turn it is", () => {

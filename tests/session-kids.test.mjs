@@ -118,3 +118,91 @@ test("lists in-process pi sub-agents from the terminal context file, nesting chi
     ["pi:t5:d", "t5", "t5", "Self", "working", "pi", null, null, null],
   ]);
 });
+
+const piRows = subagents => lookPiKids({ address: "t5", pid: 42 }, "/ctx", async () =>
+  JSON.stringify({ v: 1, terminal: "t5", pid: 42, subagents }));
+
+test("Pi merges identities, not roles or ambiguous runners, keeping the workflow lane and all descendants", async () => {
+  const rows = await piRows([
+    { id: "solo", file: "/s/a.jsonl", name: "Scout", status: "idle", runnerPid: 51 },
+    { id: "leaf", parent: "solo", name: "Scout" },
+    { id: "flow", name: "Workflow" },
+    { id: "v1:task%2F1/step:0", parent: "flow", file: "/s/a.jsonl", status: "working" },
+    { id: "v1:task%2F1/step:0", status: "blocked", output: "/tmp/tasks/a.output" },
+    { id: "alias", output: "/tmp/tasks/a.output" },
+    { id: "same", parent: "flow", runnerPid: 72, file: "/s/b.jsonl" },
+    { id: "other", runnerPid: 72, file: "/s/c.jsonl" },
+    { id: "job", runnerPid: 84 },
+    { id: "lane", parent: "flow", runnerPid: 84 },
+  ]);
+  const lane = "pi:t5:v1:task%2F1/step:0";
+  const get = id => rows.find(r => r.address === "pi:t5:" + id);
+  assert.equal(rows.length, 6);
+  assert.equal(get("leaf").parent, lane);
+  const a = rows.find(r => r.address === lane);
+  assert.deepEqual([a.parent, a.status, a.name, a.runnerPid, a.file, a.output],
+    ["pi:t5:flow", "blocked", "Scout", 51, "/s/a.jsonl", "/tmp/tasks/a.output"]);
+  assert.ok(get("same") && get("other") && get("lane"));
+});
+
+test("Pi drops finished rows, not their live descendants, and breaks cycles without losing agents", async () => {
+  const rows = await piRows([
+    { id: "a", parent: "b", status: "idle" }, { id: "b", parent: "a", status: "error" },
+    { id: "quiet", parent: "b", status: "done" }, { id: "live", parent: "quiet", status: "running" },
+  ]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.find(r => r.address === "pi:t5:b").status, "blocked");
+  assert.equal(rows.find(r => r.address === "pi:t5:live").parent, "pi:t5:b");
+  const reachable = new Set(["t5"]);
+  for (const r of rows) {
+    assert.ok(reachable.has(r.parent), "rows are reachable, parents first");
+    reachable.add(r.address);
+  }
+});
+
+test("Pi accepts native session paths and output streams, never traversal, controls, or unrelated files", async () => {
+  const rows = await piRows([
+    { id: "a", file: "C:\\Pi Files\\S.jsonl", output: "D:\\tmp\\a.output" },
+    { id: "b", file: "/s/../x.jsonl", output: "relative.output" },
+    { id: "c", file: "/s/a\nb.jsonl", output: "/etc/passwd" },
+    { id: "d", file: "/tmp/secret.txt", output: "C:\\tmp\\..\\x.output" },
+    { id: "e", file: "/" + "a".repeat(4096) + ".jsonl", output: "/tmp/embedded\0nul.output" },
+    { id: "f", name: " Learn\nthis ", type: "scout", output: "/private/tmp/pi-subagents-1/project/session/tasks/f.output" },
+  ]);
+  assert.deepEqual(rows.map(r => [r.file, r.output]), [
+    ["C:\\Pi Files\\S.jsonl", "D:\\tmp\\a.output"],
+    ...Array.from({ length: 4 }, () => [undefined, undefined]),
+    [undefined, "/private/tmp/pi-subagents-1/project/session/tasks/f.output"],
+  ]);
+  assert.equal(rows.at(-1).name, "Learn this");
+});
+
+test("Pi accepts Windows UNC paths with a server, share and file, never namespace, device or malformed UNC", async () => {
+  const rows = await piRows([
+    { id: "a", file: "\\\\server\\share\\demo.jsonl", output: "\\\\server\\share\\tasks\\a.output" },
+    { id: "b", file: "\\\\192.168.1.10\\Shared Docs\\demo.jsonl", output: "//server/share/tasks/b.output" },
+    { id: "c", file: "//server/share/demo.jsonl", output: "\\\\server\\share\\tasks\\c.output" },
+    { id: "d", file: "\\\\?\\C:\\demo.jsonl", output: "\\\\?\\UNC\\server\\share\\a.output" },
+    { id: "e", file: "\\\\.\\C:\\demo.jsonl", output: "\\\\.\\pipe\\a.output" },
+    { id: "f", file: "\\\\server\\demo.jsonl", output: "\\\\server\\a.output" },
+    { id: "g", file: "\\\\server\\\\share\\demo.jsonl", output: "\\\\server\\share\\\\a.output" },
+    { id: "h", file: "\\\\\\server\\share\\demo.jsonl", output: "\\\\server\\share\\..\\a.output" },
+    { id: "i", file: "\\\\server\\share\\a\nb.jsonl", output: "\\\\..\\share\\a.output" },
+    { id: "j", file: "\\server\\share\\demo.jsonl", output: "\\\\server\\share\\a.txt" },
+    { id: "k", file: "\\\\server\\share\\.\\demo.jsonl", output: "\\\\server\\share\\" + "a".repeat(4096) + ".output" },
+  ]);
+  assert.deepEqual(rows.map(r => [r.file, r.output]), [
+    ["\\\\server\\share\\demo.jsonl", "\\\\server\\share\\tasks\\a.output"],
+    ["\\\\192.168.1.10\\Shared Docs\\demo.jsonl", "//server/share/tasks/b.output"],
+    ["//server/share/demo.jsonl", "\\\\server\\share\\tasks\\c.output"],
+    ...Array.from({ length: 8 }, () => [undefined, undefined]),
+  ]);
+});
+
+test("Pi bounds malformed snapshots and invalid identities before rendering", async () => {
+  assert.deepEqual(await piRows([null, {}, { id: "\n" }, { id: "  " }, { id: "a".repeat(1025) }]), []);
+  assert.equal((await piRows(Array.from({ length: 500 }, (_, i) => ({ id: String(i) })))).length, 400);
+  assert.equal(await piRows([{ id: "a", name: "a".repeat(1 << 20) }]), null);
+  const noRead = () => assert.fail("not a local terminal id");
+  assert.deepEqual(await lookPiKids({ address: "../bad", pid: 5 }, "/ctx", noRead), []);
+});

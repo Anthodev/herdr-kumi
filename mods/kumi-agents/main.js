@@ -10,6 +10,7 @@ import { agentVariant, code, duration, hazard, heading, historyAxis, historyStri
 import { paneGlyph } from "./pane-glyph.js";
 import { HISTORY_KEY, everyMinute, hourOf, shownAge } from "./state-history.js";
 import { openSubagent, subagentHint } from "./subagent-open.js";
+import { liveKin } from "./kin.js";
 import { RANK, kidStatus, effectiveStatus, rankStatus } from "./agent-state.js";
 // names: what is drawn is made up while shared `names.hidden` is on; the rest keeps the real names.
 import { namesFor } from "./hidden-names.js";
@@ -133,21 +134,6 @@ const LUCIDE = "mods/kumi-side/icons/lucide";
 const machineOf = (a) => (a.address.includes("/") ? a.address.split("/")[0] : null);
 /** On Glass the canvas is a hole: the block keeps one plate under its title and between its groups. @param {any} t */
 const isGlass = (t) => t.canvas?.length === 9 && t.canvas.endsWith("00");
-
-// Live children by parent, in `all` order: one scan per draw, then tree() walks only a subtree.
-/** @param {any[]} all */
-function kidsByParent(all) {
-  /** @type {Map<string, any[]>} */
-  const byParent = new Map();
-  for (const k of all) {
-    if (k.state !== "live") continue;
-    const parent = k.parent;
-    const kids = byParent.get(parent);
-    if (kids) kids.push(k);
-    else byParent.set(parent, [k]);
-  }
-  return byParent;
-}
 
 export default class Agents extends View {
   manualHeight = new ManualHeight();
@@ -296,19 +282,9 @@ export default class Agents extends View {
     run("terminal.peek", { terminal: addr });
   }
 
-  // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-  // `byParent` is the draw's children index; a plain list is indexed once here.
-  /** @param {any[] | Map<string, any[]>} byParent @param {string} addr @param {string[]} [lead] */
-  tree(byParent, addr, lead = []) {
-    const kidsOf = byParent instanceof Map ? byParent : kidsByParent(byParent);
-    const kids = kidsOf.get(addr) ?? [];
-    return kids.flatMap((/** @type {any} */ k, /** @type {number} */ i) => {
-      const last = i === kids.length - 1;
-      return [
-        { t: k, lines: [...lead, last ? "└" : "├"] },
-        ...this.tree(kidsOf, k.address, [...lead, last ? "" : "│"]),
-      ];
-    });
+  /** @param {any[] | ReturnType<typeof liveKin>} kin @param {string} addr */
+  tree(kin, addr) {
+    return (Array.isArray(kin) ? liveKin(kin) : kin).tree(addr);
   }
 
   // kumi: a helper hangs from its parent's logo by a drawn line: its own logo on a quiet plate, its
@@ -387,22 +363,14 @@ export default class Agents extends View {
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
-    // One index and one tree per agent for this draw: the nested set, the helpers'
-    // states and the rows below reuse them instead of rescanning `all`.
-    const byParent = kidsByParent(all);
-    /** @type {Map<string, { t: any, lines: string[] }[]>} */
-    const trees = new Map();
-    const treeOf = (/** @type {string} */ addr) => {
-      let tree = trees.get(addr);
-      if (!tree) { tree = this.tree(byParent, addr); trees.set(addr, tree); }
-      return tree;
-    };
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => treeOf(a.address).map((s) => s.t.address)));
-    list = list.filter((a) => a.pinned || !nested.has(a.address));
+    // One index per draw; only build trees for the rows that will show.
+    const kin = liveKin(all);
+    if (!collapsed) list = list.filter(a => a.pinned || !kin.ownerOf(a.address, this.listed));
+    const trees = new Map(list.map(a => [a.address, this.tree(kin, a.address)]));
     // kumi: a helper's done is its own row's news: it doesn't pull a working parent out of Working.
     // `effective` is what a row shows; `rankOf` keeps the old urgency (a blocked helper ranks
     // blocked), with only the working helper under a done parent new.
-    const subsOf = new Map(list.map((a) => [a.address, treeOf(a.address).map((s) => kidStatus(s.t, this.listed))]));
+    const subsOf = new Map(list.map((a) => [a.address, trees.get(a.address).map((s) => kidStatus(s.t, this.listed))]));
     const effective = new Map(list.map((a) => [a.address, effectiveStatus(a.status, subsOf.get(a.address))]));
     const rankOf = (/** @type {import("herdr").AgentInfo} */ a) => RANK[rankStatus(a.status, subsOf.get(a.address) ?? [])] ?? RANK[a.status] ?? 0;
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || (y.since ?? 0) - (x.since ?? 0) || y.seq - x.seq);

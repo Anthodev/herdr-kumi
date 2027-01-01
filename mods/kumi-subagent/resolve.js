@@ -2,7 +2,7 @@
 // Pi (@tintinweb/pi-subagents sessionFile or .output), pi-jar (proc-<pid>.json sidecar or
 // pi-jar-{scout,fork}-*/*.jsonl match), Claude Code, and OMP.
 import { exec, home, readTextFile, settings, shared, window } from "herdr";
-import { etimeSeconds, isJarDir, nativeWindows, powershell } from "./native-process.js";
+import { etimeSeconds, isJarDir, nativeWindows, posixPiCommand, powershell } from "./native-process.js";
 import { matchPiJarFile } from "./subagent-transcript.js";
 
 export const PROC_KIDS = "kumi-spaces.procKids";
@@ -19,6 +19,13 @@ const AGE = [
 // the worker has no file yet, not permission to guess a different directory.
 const PROBE_PI_JAR = [
   AGE,
+  'if [ -n "$3" ]; then',
+  '  echo SCOPED',
+  '  for f in "$3"/*.jsonl; do',
+  '    [ -f "$f" ] && printf "SESSION\\t%s\\n" "$f"',
+  '  done',
+  '  exit 0',
+  'fi',
   'scoped=no',
   'if [ "$2" = macos ]; then',
   '  args=$(ps -ww -p "$pid" -o args= 2>/dev/null) || exit 1',
@@ -148,50 +155,39 @@ function otherWorkers(pid) {
   return rows.some(k => k?.address?.startsWith("proc:") && k.address !== `proc:${pid}`);
 }
 
-function macFile(lines, candidates, cwd, startMs, pid) {
-  const sessions = lines.filter(l => l.startsWith("SESSION\t")).map(l => l.slice(8));
-  if (sessions.length || lines.includes("SCOPED")) return sessions.length === 1 ? sessions[0] : null;
-  // A sibling may not have created its file yet. Even one matching header
-  // is ambiguous while there is another worker and Pi has cleared argv.
-  if (!cwd || !startMs || otherWorkers(pid)) return null;
-  const matches = new Map();
-  for (const c of candidates) {
-    if (!c.cwd || canonical(c.cwd) !== canonical(cwd)) continue;
-    if (Math.abs((c.timestamp ?? c.mtime) - startMs) > 60_000) continue;
-    const key = canonical(c.path);
-    if (!matches.has(key)) matches.set(key, c.path);
-  }
-  return matches.size === 1 ? matches.values().next().value : null;
-}
-
 function parseProbe(stdout, worktree, pid) {
   const lines = stdout.split("\n");
+  const sessions = lines.filter(l => l.startsWith("SESSION\t")).map(l => l.slice(8));
+  if (sessions.length || lines.includes("SCOPED")) return sessions.length === 1 ? sessions[0] : null;
+  // A sibling may not have created its file yet. Even one matching
+  // header could belong to that sibling when Pi has cleared argv.
+  if (otherWorkers(pid)) return null;
+  const normalize = window()?.platform === "macos" ? canonical : path => path;
   const startMs = processTime(lines)?.startMs;
   const cwd = lines.find(line => line.startsWith("CWD\t"))?.slice(4);
-  const candidates = [];
+  const candidates = new Map();
   for (const line of lines) {
     if (!line.startsWith("FILE\t")) continue;
     const parts = line.split("\t");
     const mtime = Number(parts[1]) * 1000;
     const path = parts[2];
     const hdrText = parts.slice(3).join("\t");
-    if (!path) continue;
+    if (!path || candidates.has(normalize(path))) continue;
     let hdr = null;
     try { hdr = JSON.parse(hdrText); } catch {}
     const ts = typeof hdr?.timestamp === "string" ? Date.parse(hdr.timestamp) : NaN;
-    candidates.push({
+    candidates.set(normalize(path), {
       path,
-      cwd: typeof hdr?.cwd === "string" ? hdr.cwd : null,
+      cwd: typeof hdr?.cwd === "string" ? normalize(hdr.cwd) : null,
       timestamp: Number.isFinite(ts) ? ts : null,
       mtime: Number.isFinite(mtime) && mtime > 0 ? mtime : null,
     });
   }
-  if (window()?.platform === "macos") return macFile(lines, candidates, cwd, startMs, pid);
-  return matchPiJarFile(candidates, { cwd, worktree, startMs });
+  return matchPiJarFile([...candidates.values()], { cwd: normalize(cwd), worktree: normalize(worktree), startMs });
 }
 
-async function probe(script, pid) {
-  const args = ["-c", script, "sh", String(pid), window()?.platform ?? ""];
+async function probe(script, pid, dir = "") {
+  const args = ["-c", script, "sh", String(pid), window()?.platform ?? "", dir];
   const r = await exec("sh", args, { timeout: 4500 }).catch(() => null);
   return r?.code === 0 ? r.stdout : null;
 }
@@ -203,7 +199,7 @@ async function sidecarFile(pid, root) {
   try {
     const raw = await readTextFile(sidecar);
     const s = raw ? JSON.parse(raw) : null;
-    if (s?.pid !== pid || (root && s.terminal !== root) || !Number.isFinite(s.at)
+    if (s?.v !== 1 || s.pid !== pid || !root || s.terminal !== root || !Number.isFinite(s.at)
       || typeof s.file !== "string" || !s.file) return null;
     const age = await probe(AGE, pid);
     const time = age && processTime(age.split("\n"));
@@ -222,7 +218,14 @@ async function resolveProcFile(pid, worktree, root) {
   }
   const file = await sidecarFile(pid, root ?? kid?.root);
   if (file) return file;
-  const stdout = await probe(PROBE_PI_JAR, pid);
+  let dir = "";
+  if (window()?.platform !== "macos") {
+    const raw = await readTextFile(`/proc/${pid}/cmdline`).catch(() => null);
+    const command = posixPiCommand(raw);
+    if (command.scoped && !command.sessionDir) return null;
+    dir = command.sessionDir ?? "";
+  }
+  const stdout = await probe(PROBE_PI_JAR, pid, dir);
   return stdout ? parseProbe(stdout, worktree, pid) : null;
 }
 

@@ -1,5 +1,7 @@
 // Shared by Go To and Agents Sidebar. Reading this list never settles a mark
 // or changes the sidebar order used by agent.next and the number keys.
+import { liveKin } from "./kin.js";
+
 const priority = { blocked: 0, done: 1, working: 2, idle: 3 };
 
 // kumi: a helper's state as its parent's row shows it, a function rather than nested ternaries.
@@ -9,7 +11,7 @@ function helperStatus(status) {
 }
 
 export function byAttention(agents, terminals, marks) {
-  const live = new Map(terminals.filter(t => t.state === "live").map(t => [t.address, t]));
+  const { live, ownerOf } = liveKin(terminals);
   const owners = new Map(agents.map(a => [a.address, a]));
   const list = agents.map(a => {
     const unread = a.status === "idle" && Boolean(marks?.[a.address]);
@@ -20,13 +22,7 @@ export function byAttention(agents, terminals, marks) {
   // its closest listed ancestor and reports completion to that parent.
   for (const t of live.values()) {
     if (!(t.status in priority || t.status === "error") || owners.has(t.address)) continue;
-    const seen = new Set();
-    let id = t.parent;
-    while (id && !owners.has(id) && !seen.has(id)) {
-      seen.add(id);
-      id = live.get(id)?.parent;
-    }
-    const parent = owners.get(id);
+    const parent = owners.get(ownerOf(t.address, owners));
     if (!parent) continue;
     const status = helperStatus(t.status);
     list.push({

@@ -15,7 +15,7 @@
 // the message there, so the usage lags). Removed whenever its session ends (quit, /reload, /new,
 // /resume, /fork): an extension still loaded writes it again at the next session start, while one
 // uninstalled or broken by a /reload leaves no file that would stand frozen. Outside a Herdr
-// terminal, and in pi's headless modes (print, json, rpc), nothing is written.
+// terminal nothing is written. RPC and sub-agent children publish per-PID sidecars only.
 //
 // Plain JavaScript with node's own modules, nothing of pi's imported, so pi loads it as it is and
 // tests/context-pi.test.mjs runs it in node. Nothing here throws into pi.
@@ -288,7 +288,7 @@ function subagentEntry(info, meta, prev, event = "list") {
   if (!info || typeof info.id !== "string" || !info.id || !LIVE_STATUS.has(info.status)) return null;
   const name = text(() => info.description) || text(() => info.type);
   const type = text(() => info.type);
-  const parent = text(() => info.parentAgentId);
+  const parent = text(() => info.parentAgentId) || text(() => info.workflowId);
   const file = text(() => info.sessionFile) || prev?.file || null;
   const output = piOutputPath(meta.cwd, meta.session, info.id, meta.uid, meta.tmp) || prev?.output || null;
   // Taking a queue slot resets startedAt. Otherwise a changed time means a new run.
@@ -319,8 +319,35 @@ function reconcile(agents, meta, active) {
   return next;
 }
 
+function workflowGroup(info) {
+  if (!validId(info?.id)) return null;
+  // The provider uses the id as the default name for a structural wrapper.
+  const fallback = text(() => info.name)?.trim();
+  const name = text(() => info.label)?.trim() || (fallback !== info.id ? fallback : null);
+  const file = jsonl(info.sessionFile) ? info.sessionFile : null;
+  if (!name && !file) return null;
+  const group = { id: info.id, name: name?.slice(0, 160) || "workflow", type: "workflow", status: "working" };
+  if (file) group.file = file;
+  if (validId(info.parentAgentId) && info.parentAgentId !== info.id) group.parent = info.parentAgentId;
+  return group;
+}
+
+function listenWorkflows(listen, groups, onChange) {
+  listen("subagents:workflow_started", info => {
+    const group = workflowGroup(info);
+    if (!group) return;
+    groups.set(group.id, group);
+    onChange();
+  });
+  listen("subagents:workflow_settled", info => {
+    if (groups.delete(info?.id)) onChange();
+  });
+}
+
 function trackTintinweb(pi, onChange, getMeta) {
   let active = new Map();
+  // Manager list snapshots contain agents only, not the workflow lifecycle.
+  const groups = new Map();
   const askedFile = new Set();
   let gen = 0;
   let seq = 0;
@@ -378,6 +405,7 @@ function trackTintinweb(pi, onChange, getMeta) {
     askedFile.delete(id);
     if (active.delete(id)) onChange();
   };
+  listenWorkflows(listen, groups, onChange);
   listen("subagents:created", (info) => upsert(info, "created"));
   listen("subagents:started", (info) => upsert(info, "started"));
   listen("subagents:usage", (info) => {
@@ -393,15 +421,16 @@ function trackTintinweb(pi, onChange, getMeta) {
   listen("subagents:disposed", () => {
     gen += 1;
     askedFile.clear();
-    if (active.size === 0) return;
+    groups.clear();
     active.clear();
     onChange();
   });
   listen("subagents:ready", sync);
   return {
-    list: (channel) => [...active.values()].map((entry) => publicEntry(entry, channel)),
-    size: () => active.size,
-    clear: () => { cancel(); gen += 1; active.clear(); askedFile.clear(); },
+    list: (channel) => [...groups.values(), ...[...active.values()]
+      .filter(entry => !groups.has(entry.id)).map(entry => publicEntry(entry, channel))],
+    size: () => active.size + groups.size,
+    clear: () => { cancel(); gen += 1; active.clear(); groups.clear(); askedFile.clear(); },
     sync,
   };
 }
@@ -452,10 +481,12 @@ function taskLabel(value, agent, id) {
 const keptLabel = (row, agent, id) =>
   row && row.name !== row.type ? taskLabel(row.name, agent, id) : null;
 
-function runRow(id, parent, agent, state, file, runnerPid, label) {
+function runRow(id, parent, agent, state, file, runnerPid, label, needsAttention = false) {
   const role = typeof agent === "string" && agent.trim() ? agent.slice(0, 160) : null;
   const name = taskLabel(label, role, id) ?? role ?? "subagent";
-  const row = { id, name, type: role ?? name, status: state === "running" ? "working" : "idle" };
+  let status = "idle";
+  if (state === "running") status = needsAttention ? "blocked" : "working";
+  const row = { id, name, type: role ?? name, status };
   if (parent) row.parent = parent;
   if (jsonl(file)) row.file = file;
   if (Number.isSafeInteger(runnerPid) && runnerPid > 0) row.runnerPid = runnerPid;
@@ -477,42 +508,60 @@ function cachedStatus(meta) {
   };
 }
 
+// Bound the work as well as the published rows: malformed entries and
+// collapsed self steps also consume the budget. The bus can pass cyclic JS.
+const MAX_NODES = 400;
 function backgroundRows(runs, previous, meta) {
   const rows = new Map();
   const statusFor = cachedStatus(meta);
-  const visit = (node, parent, depth, parentSteps) => {
-    if (!validId(node?.id) || !LIVE_STATUS.has(node.state) || node.kind === "host-step" || depth > 3) return;
+  const seen = new Set();
+  let remaining = MAX_NODES;
+  function visitAll(nodes, parent, parentSteps, self) {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (remaining-- <= 0) break;
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      if (node === self) visitAll(node.children, parent);
+      else visit(node, parent, parentSteps);
+    }
+  }
+  function visit(node, parent, parentSteps) {
+    if (!validId(node.id) || node.kind === "host-step") return;
+    if (!LIVE_STATUS.has(node.state)) return visitAll(node.children, parent);
     const id = parent ? `${parent}/${node.id}` : runKey(node.id);
+    if (id.length > 1024) return;
     const step = parentSteps?.find((s, i) => (s?.workflowKey || `step:${s?.index ?? i}`) === node.id);
     // Unlinked steps expose only the lane id; the workflow status still names the runner.
     const runId = node.kind === "step" ? node.runId ?? step?.runId : node.id;
     const status = statusFor(runId);
     const steps = Array.isArray(status?.steps) ? status.steps : [];
-    const children = Array.isArray(node.children) ? node.children : [];
+    const children = Array.isArray(node.children) ? node.children.slice(0, remaining) : [];
     const lanes = children.filter(child => child?.kind === "step");
     // A single run's step:0 describes the run itself, not another agent.
     const self = node.kind === "subagent" && lanes.length === 1 && lanes[0].id === "step:0" &&
       !lanes[0].runId && (!status || status.mode === "single") ? lanes[0] : null;
-    const file = (status?.mode === "single" ? steps[0]?.sessionFile : null) || step?.sessionFile;
-    const prev = previous.get(id);
-    const priorPid = prev?.runId === runId ? prev?.runnerPid : null;
-    const runnerPid = status?.mode === "workflow" ? null : status?.pid ?? priorPid;
-    const agent = node.agent || self?.agent || step?.agent ||
-      (status?.mode === "single" ? steps[0]?.agent : null) ||
-      (node.kind !== "step" ? node.label : null);
-    const label = taskLabel(status?.mode === "single" ? steps[0]?.label : null, agent, node.id) ??
-      taskLabel(step?.label, agent, node.id) ??
-      taskLabel(node.kind === "step" ? node.label : self?.label, agent, node.id) ??
-      keptLabel(prev, agent, node.id);
-    rows.set(id, { ...runRow(id, parent, agent, node.state, file, runnerPid, label), runId });
-    for (const child of children) {
-      if (child === self) {
-        if (Array.isArray(child.children)) for (const nested of child.children) visit(nested, id, depth + 2);
-      } else visit(child, id, depth + 1, steps);
-    }
-  };
-  for (const run of runs) visit(run, null, 0);
+    rows.set(id, backgroundEntry(node, id, parent, previous.get(id), { runId, status, step, self }));
+    visitAll(children, id, steps, self);
+  }
+  visitAll(runs, null);
   return rows;
+}
+
+function backgroundEntry(node, id, parent, prev, { runId, status, step, self }) {
+  const single = status?.mode === "single" ? status.steps?.[0] : null;
+  const file = single?.sessionFile || step?.sessionFile;
+  const priorPid = prev?.runId === runId ? prev?.runnerPid : null;
+  const runnerPid = status?.mode === "workflow" ? null : status?.pid ?? priorPid;
+  const agent = node.agent || self?.agent || step?.agent || single?.agent ||
+    (node.kind !== "step" ? node.label : null);
+  const label = taskLabel(single?.label, agent, node.id) ??
+    taskLabel(step?.label, agent, node.id) ??
+    taskLabel(node.kind === "step" ? node.label : self?.label, agent, node.id) ??
+    keptLabel(prev, agent, node.id);
+  const needsAttention = node.activity?.state === "needs_attention" ||
+    (self?.state === "running" && self.activity?.state === "needs_attention");
+  return { ...runRow(id, parent, agent, node.state, file, runnerPid, label, needsAttention), runId };
 }
 
 function statusReader(pi, current, apply) {
@@ -527,7 +576,7 @@ function statusReader(pi, current, apply) {
     delay = setTimeout(sync, 250);
     delay.unref?.();
   };
-  function sync() {
+  function sync(retry = true) {
     if (!current() || !pi.events?.on || !pi.events.emit) return;
     if (pending) { dirty = true; return; }
     clearTimeout(delay);
@@ -551,7 +600,14 @@ function statusReader(pi, current, apply) {
       apply(snapshot.runs);
     };
     pending = finish;
-    const timeout = setTimeout(finish, 1000);
+    const timeout = setTimeout(() => {
+      finish();
+      // A lifecycle notification already schedules its own fresh read.
+      if (retry && !delay) {
+        delay = setTimeout(() => sync(false), 250);
+        delay.unref?.();
+      }
+    }, 1000);
     timeout.unref?.();
     try {
       off = pi.events.on(event, finish);
@@ -567,6 +623,15 @@ function statusReader(pi, current, apply) {
       delay = null;
     },
   };
+}
+
+function wouldCycle(rows, root, lane) {
+  const seen = new Set([root]);
+  for (let id = lane; id; id = rows.get(id)?.parent) {
+    if (seen.has(id)) return true;
+    seen.add(id);
+  }
+  return false;
 }
 
 // A foreground workflow can own an async run that the background-only
@@ -585,18 +650,20 @@ function mergedRuns(foreground, background) {
   }
   for (const [root, lane] of lanes) {
     const duplicate = rows.get(root);
-    if (!duplicate || duplicate.parent || rows.get(lane).parent === root) continue;
+    if (!duplicate || duplicate.parent || wouldCycle(rows, root, lane)) continue;
     const laneRow = rows.get(lane);
     const kept = laneRow.name === laneRow.type ? taskLabel(duplicate.name, laneRow.type, lane) : null;
-    rows.set(lane, { ...duplicate, ...laneRow, ...(kept ? { name: kept } : {}) });
+    const status = duplicate.status === "blocked" ? "blocked" : laneRow.status;
+    rows.set(lane, { ...duplicate, ...laneRow, status, ...(kept ? { name: kept } : {}) });
     rows.delete(root);
     for (const row of rows.values()) if (row.parent === root) row.parent = lane;
   }
   return [...rows.values()];
 }
 
-function updateForeground(rows, id, mode, progress) {
-  if (mode !== "single") rows.set(id, runRow(id, null, mode, "running"));
+function updateForeground(rows, id, mode, progress, launch) {
+  const title = keptLabel(launch, launch?.type, id);
+  if (mode !== "single") rows.set(id, runRow(id, null, mode, "running", null, null, title));
   for (const item of progress) {
     const child = item?.progress ?? item;
     if (!child) continue;
@@ -608,18 +675,51 @@ function updateForeground(rows, id, mode, progress) {
     const state = child.status ?? child.state;
     if (state === "pending" || LIVE_STATUS.has(state)) {
       const file = child.sessionFile || item.sessionFile || rows.get(key)?.file;
-      const agent = child.agent || item.agent;
-      const label = taskLabel(child.label ?? item.label, agent, key) ?? keptLabel(rows.get(key), agent, key);
-      const row = runRow(key, key === id ? null : id, agent, state, file, undefined, label);
+      const agent = child.agent || item.agent || (key === id ? launch?.type : null);
+      const label = taskLabel(child.label ?? item.label, agent, key) ?? keptLabel(rows.get(key), agent, key) ??
+        (key === id ? title : null);
+      const row = runRow(key, key === id ? null : id, agent, state, file, undefined, label,
+        child.activityState === "needs_attention");
       rows.set(key, { ...row, runId: child.runId });
     } else if (state) rows.delete(key);
   }
 }
 
+function foregroundLaunch(event) {
+  const args = event.args;
+  if (args?.async !== false || !text(() => event.toolCallId)) return null;
+  let mode = "single";
+  if (event.toolName === "subagent_workflow") mode = "workflow";
+  else if (Array.isArray(args.tasks)) mode = "parallel";
+  else if (Array.isArray(args.chain)) mode = "chain";
+  else if (!text(() => args.agent.trim())) return null;
+  const type = mode === "single" ? args.agent : mode;
+  const label = mode === "workflow" ? args.options?.label ?? args.label : args.label;
+  return { mode, launch: runRow("call:" + token(), null, type, "running", null, null, label) };
+}
+
+// Lifecycle starts can precede the update that links a call to a run ID.
+// Suppress redundant placeholders only; never bind a run by its role.
+function pendingLaunches(calls, rows, detached) {
+  const unclaimed = new Map();
+  for (const row of rows.values()) {
+    if (!detached.has(row.id)) unclaimed.set(row.parent || row.id, row.parent ? "workflow" : row.type);
+  }
+  for (const call of calls.values()) if (call.id) unclaimed.delete(call.id);
+  const pending = [];
+  for (const { id, launch } of calls.values()) {
+    if (id || !launch) continue;
+    const match = [...unclaimed].find(([, type]) => type === launch.type);
+    if (match) unclaimed.delete(match[0]);
+    else pending.push(launch);
+  }
+  return pending;
+}
+
 function trackNicobailon(pi, onChange, getMeta) {
   let background = new Map();
   const foreground = new Map();
-  const calls = new Map();
+  const detached = new Set();
   const current = (session) => {
     const meta = getMeta();
     return meta.session && (!session || session === meta.session || session === meta.sessionFile);
@@ -668,11 +768,38 @@ function trackNicobailon(pi, onChange, getMeta) {
       const label = taskLabel(info.label, info.agent, id) ?? keptLabel(prev, info.agent, id);
       const row = runRow(id, parent, info.agent, "running", prev?.file, undefined, label);
       foreground.set(id, { ...row, runId: info.id });
-    } else if (["completed", "failed", "aborted"].includes(info.status)) remove(foreground, id);
+    } else if (["completed", "failed", "aborted"].includes(info.status)) {
+      detached.delete(id);
+      remove(foreground, id);
+    }
     onChange();
   });
+  const calls = trackCalls(pi, current, onChange, foreground, detached, remove);
+  return {
+    list: () => [...pendingLaunches(calls, foreground, detached), ...mergedRuns(foreground, background)],
+    size: () => foreground.size + background.size,
+    clear() {
+      reader.clear();
+      background.clear();
+      foreground.clear();
+      detached.clear();
+      calls.clear();
+    },
+    sync,
+  };
+}
+
+function trackCalls(pi, current, onChange, foreground, detached, remove) {
+  const calls = new Map();
   const isTool = (event, ctx) => current(text(() => ctx?.sessionManager?.getSessionId?.())) &&
     (event?.toolName === "subagent" || event?.toolName === "subagent_workflow");
+  pi.on("tool_execution_start", (event, ctx) => {
+    if (!isTool(event, ctx)) return;
+    const call = foregroundLaunch(event);
+    if (!call) return;
+    calls.set(event.toolCallId, call);
+    onChange();
+  });
   pi.on("tool_execution_update", (event, ctx) => {
     if (!isTool(event, ctx)) return;
     const d = event.partialResult?.details;
@@ -682,8 +809,9 @@ function trackNicobailon(pi, onChange, getMeta) {
     const id = runKey(d.runId);
     const progress = workflow ? d.workflowChildren?.children : d.progress ?? d.results;
     if (!Array.isArray(progress) || !["workflow", "single", "chain", "parallel"].includes(d.mode)) return;
-    calls.set(event.toolCallId, { id, mode: d.mode });
-    updateForeground(foreground, id, d.mode, progress);
+    const launch = calls.get(event.toolCallId)?.launch;
+    calls.set(event.toolCallId, { id, mode: d.mode, launch });
+    updateForeground(foreground, id, d.mode, progress, launch);
     onChange();
   });
   pi.on("tool_execution_end", (event, ctx) => {
@@ -692,21 +820,19 @@ function trackNicobailon(pi, onChange, getMeta) {
     if (!call) return;
     calls.delete(event.toolCallId);
     // Detach ends the tool call, not the child. Its lifecycle reports the exit.
-    if (call.mode === "single" && event.result?.details?.results?.[0]?.detached === true) return;
-    remove(foreground, call.id);
+    const result = event.result?.details;
+    const id = call.id || (validId(result?.runId) ? runKey(result.runId) : null);
+    if (id && call.mode === "single" && result?.results?.[0]?.detached === true) detached.add(id);
+    else if (id) remove(foreground, id);
     onChange();
   });
-  return {
-    list: () => mergedRuns(foreground, background),
-    size: () => foreground.size + background.size,
-    clear() {
-      reader.clear();
-      background.clear();
-      foreground.clear();
-      calls.clear();
-    },
-    sync,
-  };
+  pi.on("agent_end", (_event, ctx) => {
+    if (!current(text(() => ctx?.sessionManager?.getSessionId?.()))) return;
+    calls.clear();
+    for (const id of foreground.keys()) if (!detached.has(id)) foreground.delete(id);
+    onChange();
+  });
+  return calls;
 }
 
 // Both packages can be absent, or loaded together. Only the Tintinweb
@@ -723,7 +849,12 @@ function trackSubagents(pi, onChange, getMeta) {
   };
 }
 
-// kumi: per-PID sidecar for headless Pi sub-agent processes (e.g. pi-jar RPC children),
+function isChild(mode, env) {
+  return env.PI_SUBAGENT_CHILD === "1" || mode === "rpc" ||
+    (mode !== "tui" && Boolean(env.PI_JAR_CHILD || env.PI_JAR_SUBAGENT_NAME));
+}
+
+// kumi: per-PID sidecar for Pi sub-agent processes (e.g. pi-jar RPC children),
 // so kumi-subagent can read their session file — or an in-memory branch dump when `--no-session`.
 function writeFileAtomic(path, textContent) {
   const tmp = `${path}.tmp`;
@@ -811,8 +942,8 @@ export default function roundupContext(pi, { env = process.env, pid = process.pi
   };
   // /new, /resume, /fork and /reload end the old session and start the next in the same process.
   on("session_start", (_event, ctx) => {
-    tui = ctx?.mode === "tui";
-    child = !tui && (ctx?.mode === "rpc" || Boolean(env.PI_JAR_CHILD || env.PI_JAR_SUBAGENT_NAME));
+    child = isChild(ctx?.mode, env);
+    tui = !child && ctx?.mode === "tui";
     cwd = text(() => ctx?.cwd) || text(() => env.PWD);
     reset();
     if (tui) {

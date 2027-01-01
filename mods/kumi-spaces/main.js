@@ -22,7 +22,9 @@ import { SPACE_MARKS_KEY, markOf } from "./space-mark.js";
 // kumi: sub-agents that are child processes of an agent, without a terminal (proc-kids.js).
 import { agentPid, lookProcKids, processLook, PROC_KIDS } from "./proc-kids.js";
 // kumi: sub-agents that run inside an agent's process, from their transcripts (session-kids.js).
-import { kidsDir, lookPiKids, lookSessionKids, parseListing } from "./session-kids.js";
+import { liveKin } from "./kin.js";
+import { helpedAgents } from "./state-history.js";
+import { kidsDir, lookPiKids, lookSessionKids, parseListing, PI_LIMIT } from "./session-kids.js";
 import { openSubagent, subagentHint } from "./subagent-open.js";
 import { agentVariant, button, code, floatingBackground, iconButton, kanjiOn, label, lead, meta, mix, monoFont, paint, plate, secHead, sizes, spaceMark, stateNode, tabGap, unzoom, veil, wash, wire, wireHead, wireSub, withSidebarBackdrop } from "./eva.js";
 import { wordFor } from "./words.js";
@@ -54,15 +56,6 @@ const inFront = (w, x) => Boolean(w.active && x.tab.active && x.p.focused);
 // One kept as a pane (`terminal.keep`) shows there only, not as a pane row of its own.
 const SUB_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const mostUrgent = (/** @type {any[]} */ sts) => sts.reduce((/** @type {string | number} */ m, /** @type {string | number} */ s) => ((SUB_RANK[s] ?? 0) > (SUB_RANK[m] ?? 0) ? s : m), null);
-// Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-/** @param {any[]} all @param {any} addr @param {string[]} [lead] */
-function subTree(all, addr, lead = []) {
-  const kids = all.filter((/** @type {any} */ k) => k.parent === addr && k.state === "live");
-  return kids.flatMap((/** @type {any} */ k, /** @type {number} */ i) => {
-    const last = i === kids.length - 1;
-    return [{ t: k, lines: [...lead, last ? "\u2514" : "\u251c"] }, ...subTree(all, k.address, [...lead, last ? "" : "\u2502"])];
-  });
-}
 // kumi: a program's word at its row's end: a shell's name, any other program's folder; none for a
 // mod's pane.
 /** @param {any} p */
@@ -389,7 +382,7 @@ export default class Spaces extends View {
     this.shut = savedSet("spaces.shut");
     // kumi: agents whose sub-agents are folded away, and the sub-agents' view of the last draw.
     this.subsFolded = savedSet("subs.folded");
-    this.kin = { all: [], listed: new Map(), parentOf: new Map() };
+    this.kin = { ...liveKin([]), listed: new Map(), working: new Set() };
     this.hotHead = null; // the space whose row is under the pointer: it shows its buttons
     this.foldable = new Set(); // the spaces drawn last that can fold
     this.width = 0; // the block's own, in window pixels
@@ -547,7 +540,7 @@ export default class Spaces extends View {
     /** @param {string} path */
     const read = async (path) => {
       if (windows) return readTextFile(path);
-      const r = await runBounded("sh", ["-c", 'if [ -e "$1" ]; then exec cat "$1"; fi; exit 44', "kumi-pi-read", path]);
+      const r = await runBounded("sh", ["-c", `if [ -f "$1" ]; then exec head -c ${PI_LIMIT + 1} "$1"; fi; exit 44`, "kumi-pi-read", path]);
       if (r.code === 44) return null;
       if (r.code !== 0) throw new Error("Pi poll could not read file");
       return r.stdout;
@@ -1103,15 +1096,15 @@ export default class Spaces extends View {
     return items;
   }
 
-  // kumi: the sub-agents' view, read once per draw (subTree, subStatus, under()), and each space's
+  // kumi: the sub-agents' view, read once per draw (subStatus, under()), and each space's
   // agents; a sub-agent kept as a pane counts under its parent, not as an agent of its own.
   readKin() {
     const listed = agents();
     const all = [...(terminals() ?? []), ...this.procKids];
-    this.kin = { all, listed: new Map(listed.map((a) => [a.address, a.status])), parentOf: new Map(all.map((k) => [k.address, k.parent])) };
+    this.kin = { ...liveKin(all), listed: new Map(listed.map(a => [a.address, a.status])), working: helpedAgents(listed, all) };
     const crew = {}; // space -> its agents
     for (const a of listed) {
-      if (this.kin.listed.has(this.kin.parentOf.get(a.address))) continue;
+      if (this.kin.ownerOf(a.address, this.kin.listed)) continue;
       crew[a.space] ??= [];
       crew[a.space].push(a);
     }
@@ -1474,7 +1467,7 @@ export default class Spaces extends View {
     // kumi: a sub-agent kept as a pane hangs under its parent's row (subRow), not on its own: `kept`
     // finds its pane row again (terminal -> row).
     const here = new Set(out.map((x) => x.p.terminal).filter(Boolean));
-    const nested = (/** @type {any} */ x) => Boolean(x.p.terminal && here.has(this.kin.parentOf.get(x.p.terminal)));
+    const nested = (/** @type {any} */ x) => Boolean(x.p.terminal && this.kin.ownerOf(x.p.terminal, here));
     const kept = new Map(out.filter(nested).map((x) => [x.p.terminal, x]));
     const list = out.filter((x) => !nested(x));
     if (list.length === 1 && list[0].p.terminal && list[0].p.program?.shell && !list[0].p.status) return { list: [], kept };
@@ -1502,7 +1495,7 @@ export default class Spaces extends View {
   paneRow({ p, tab }, w, t, wires, kept) {
     const s = sizes();
     const agent = Boolean(p.status) || Boolean(p.program?.agent);
-    // kumi: its sub-agents (subTree) count for its state (effectiveStatus). Folded, the row
+    // kumi: its sub-agents count for its state (effectiveStatus). Folded, the row
     // speaks for them: needs you when one does, as before; and the selection when a kept
     // one's pane is in front.
     const subs = this.subsOf(p);
@@ -1553,9 +1546,9 @@ export default class Spaces extends View {
       });
   }
 
-  // kumi: a pane's sub-agents (subTree), and whether one of them, kept as a pane, is in front.
+  // kumi: a pane's sub-agents, and whether one of them, kept as a pane, is in front.
   /** @param {any} p @returns {any[]} */
-  subsOf(p) { return p.terminal ? subTree(this.kin.all, p.terminal) : []; }
+  subsOf(p) { return p.terminal ? this.kin.tree(p.terminal) : []; }
 
   /** @param {any} w @param {any[]} subs @param {Map<any, any>} kept */
   holdsFront(w, subs, kept) {
@@ -1595,10 +1588,10 @@ export default class Spaces extends View {
     return (layoutOptions().helpers === "folded") !== this.subsFolded.has(addr);
   }
 
-  // kumi: an agent's helpers' states, depth first (subTree + subStatus), for its effective state.
+  // kumi: an agent's helpers' states, depth first, for its effective state.
   /** @param {any} addr */
   subStates(addr) {
-    return subTree(this.kin.all, addr).map((/** @type {any} */ s) => subStatus(s.t, this.kin.listed));
+    return this.kin.tree(addr).map((/** @type {any} */ s) => subStatus(s.t, this.kin.listed));
   }
 
   // kumi: the sub-agents' chevron (Orca's); folded, their count in the most urgent one's color.
@@ -1630,7 +1623,7 @@ export default class Spaces extends View {
     const s = sizes();
     const k = x.t;
     // kumi: a kept child's row takes its own helpers into account, like its parent pane row does.
-    const st = effectiveStatus(subStatus(k, this.kin.listed), this.subStates(k.address));
+    const st = effectiveStatus(subStatus(k, this.kin.listed), this.kin.working.has(k.address) ? ["working"] : []);
     const pane = kept.get(k.address);
     const here = Boolean(pane && inFront(w, pane));
     const name = this.titles?.[k.address] || subName(k);

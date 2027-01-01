@@ -17,7 +17,10 @@ const herdr = `data:text/javascript,${encodeURIComponent(`
   export const shared = () => io.rows;
   export const exec = (...args) => io.exec(...args);
   export const home = () => io.home;
-  export const readTextFile = async path => path.endsWith("proc-42.json") && io.sidecar ? JSON.stringify(io.sidecar) : null;
+  export const readTextFile = async path => {
+    if (path.endsWith("/cmdline")) return io.read?.(path);
+    return path.endsWith("proc-42.json") && io.sidecar ? JSON.stringify(io.sidecar) : null;
+  };
 `)}`;
 const hooks = registerHooks({
   resolve(id, context, next) {
@@ -112,6 +115,8 @@ test("BSD: /tmp and /private/tmp aliases are a single candidate", async () => {
     exec: async cmd => cmd === "tail" ? ok("found") : ok(probe),
   });
   assert.equal((await loadTranscript({ pid: 42 })).path, file);
+  io.exec = async cmd => cmd === "tail" ? ok("found") : ok(probe.replace(file, "/private" + file));
+  assert.equal((await loadTranscript({ pid: 42 })).path, "/private" + file);
 });
 
 test("POSIX sidecars must match this process lifetime, PID and terminal", async () => {
@@ -123,7 +128,7 @@ test("POSIX sidecars must match this process lifetime, PID and terminal", async 
       platform, home: "/home/test", rows: [{ address: "proc:42", root: "t1" }],
       exec: async cmd => cmd === "tail" ? ok("ok") : ok(probe),
     });
-    for (const fields of [{ at: good.at - 60_000 }, { pid: 99 }, { terminal: "t2" }, { at: null }]) {
+    for (const fields of [{ v: 2 }, { at: good.at - 60_000 }, { pid: 99 }, { terminal: "t2" }, { at: null }]) {
       io.sidecar = { ...good, ...fields };
       assert.equal((await loadTranscript({ pid: 42 })).path, null);
     }
@@ -134,14 +139,26 @@ test("POSIX sidecars must match this process lifetime, PID and terminal", async 
   }
 });
 
+test("Linux: never give a sibling's matching file to an unscoped worker", async () => {
+  const file = "/tmp/pi-jar-fork-1/one.jsonl";
+  const probe = `CWD\t/repo\nUP\t00:02\t101\nFILE\t100\t${file}\t{"cwd":"/repo"}`;
+  Object.assign(io, {
+    platform: "linux", home: "/home/test", rows: [{ address: "proc:42" }, { address: "proc:43" }],
+    exec: async cmd => cmd === "tail" ? ok("found") : ok(probe),
+  });
+  assert.equal((await loadTranscript({ pid: 43 })).path, null);
+  io.rows = io.rows.slice(1);
+  assert.equal((await loadTranscript({ pid: 43 })).path, file);
+});
+
 test("WSL resolves through the POSIX probe and never calls PowerShell", async () => {
   const file = "/tmp/pi-jar-fork-x/abc.jsonl";
   Object.assign(io, {
-    platform: "windows", wsl: "Ubuntu", home: "/home/test",
+    platform: "windows", wsl: "Ubuntu", home: "/home/test", rows: [],
     async exec(cmd) {
       if (cmd === "tail") return ok("hi");
       assert.equal(cmd, "sh");
-      return ok(`CWD\t/repo\nUP\t00:02\nFILE\t1\t${file}\t{"cwd":"/repo"}`);
+      return ok(`CWD\t/repo\nUP\t00:02\t101\nFILE\t100\t${file}\t{"cwd":"/repo"}`);
     },
   });
   assert.equal((await loadTranscript({ pid: 42 })).text, "hi");
@@ -174,6 +191,7 @@ test("native: discover a real Node child and read its pi-jar JSONL tail", { time
     return child;
   };
   const child = await launch(["--session-dir", dir]);
+  const helper = await launch(["--mcp"]);
   const end = '{"type":"message","message":{"role":"user","content":"café 😀"}}\n';
   const header = JSON.stringify({ type: "session", cwd: root, timestamp: new Date().toISOString() });
   await fs.writeFile(file, [header, JSON.stringify({ extra: "x".repeat(1_100_000) }), end].join("\n"));
@@ -196,25 +214,28 @@ test("native: discover a real Node child and read its pi-jar JSONL tail", { time
   const kid = rows.find(k => k.pid === child.pid);
   assert.deepEqual(failures, []);
   assert.ok(kid, "expected the Node child in its parent's tree");
-  Object.assign(io, { rows, platform, exec, home: path.join(root, "home"), wsl: null });
+  assert.ok(!rows.some(k => k.pid === helper.pid), "not an unrelated Node helper");
+  Object.assign(io, { rows, platform, exec, read, home: path.join(root, "home"), wsl: null });
   const result = await loadTranscript(kid);
   assert.deepEqual(failures, []);
   assert.ok(result.path);
   assert.equal(await fs.realpath(result.path), await fs.realpath(file));
   assert.ok(result.truncated);
   assert.ok(result.text.length <= 524288 && result.text.endsWith(end));
-  if (platform === "windows") {
-    await fs.writeFile(path.join(dir, "ambiguous.jsonl"), end);
-    assert.equal((await loadTranscript(kid)).path, null);
-    assert.deepEqual(failures, []);
-  } else {
+  const ambiguous = path.join(dir, "ambiguous.jsonl");
+  await fs.writeFile(ambiguous, end);
+  assert.equal((await loadTranscript(kid)).path, null);
+  assert.deepEqual(failures, []);
+  await fs.unlink(ambiguous);
+  if (platform !== "windows") {
     // Exercise the real ps args= and directory comparison on both Unix CI hosts.
     const empty = await fs.mkdtemp(path.join(root, "pi-jar-fork-"));
     const sibling = await launch(["--session-dir", empty]);
-    io.platform = "macos";
     io.rows = [...rows, { address: `proc:${sibling.pid}`, root: "t1", pid: sibling.pid }];
-    assert.equal((await loadTranscript({ pid: sibling.pid })).path, null);
-    assert.ok((await loadTranscript(kid)).path);
+    for (io.platform of new Set([platform, "macos"])) {
+      assert.equal((await loadTranscript({ pid: sibling.pid })).path, null);
+      assert.ok((await loadTranscript(kid)).path);
+    }
     assert.deepEqual(failures, []);
     if (platform === "macos") {
       const cwd = await fs.mkdtemp(path.join(root, "worktree-"));

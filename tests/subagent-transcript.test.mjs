@@ -157,3 +157,15 @@ test("matches pi-jar child processes to their /tmp session file by cwd/worktree 
   assert.equal(matchPiJarFile(candidates, { cwd: "/repo", startMs: 500_000 }), null);
   assert.equal(matchPiJarFile([], { cwd: "/repo", startMs: 100_000 }), null);
 });
+
+test("pi-jar fallback requires one plausible file, with matching folder and start time", () => {
+  const proc = { cwd: "/repo", startMs: 100_000 };
+  const first = { path: "one", cwd: "/repo", timestamp: 101_000 };
+  const second = { ...first, path: "two", timestamp: 105_000 };
+  assert.equal(matchPiJarFile([first, second], proc), null, "not even the closer of two");
+  assert.equal(matchPiJarFile([first], { ...proc, cwd: "/wrong" }), null);
+  assert.equal(matchPiJarFile([first], { cwd: "/repo" }), null);
+  assert.equal(matchPiJarFile([first], { ...proc, startMs: 190_000 }), null);
+  assert.equal(matchPiJarFile([{ ...first, timestamp: null }], proc), null);
+  assert.equal(matchPiJarFile([{ ...first, timestamp: null, mtime: 102_000 }], proc), "one");
+});

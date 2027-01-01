@@ -8,6 +8,7 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 ### Fixed
 
 - fix(layout): guard update recovery, folder access and agent launches
+- fix(agents): track sub-agent activity, attention and transcripts reliably
 
 ### Changed
 

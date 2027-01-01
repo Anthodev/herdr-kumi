@@ -232,25 +232,19 @@ function candidateTime(c) {
 }
 
 /** Match a `pi-jar` child process to its `/tmp/pi-jar-{scout,fork}-<id>/<session>.jsonl` file.
- *  Prefers candidates whose cwd matches the child's cwd or worktree, then picks the one whose
- *  session header timestamp (or mtime) is closest to `proc.startMs` (within 60s).
+ *  A folder and a start within 60s are necessary, not a way to rank simultaneous scouts.
  *  @param {{ path: string, cwd?: string | null, timestamp?: number | null, mtime?: number | null }[]} candidates
  *  @param {{ cwd?: string | null, worktree?: string | null, startMs?: number | null }} proc */
 export function matchPiJarFile(candidates, proc) {
-  if (!Array.isArray(candidates) || candidates.length === 0) return null;
-  const cwds = new Set([proc?.cwd, proc?.worktree].filter((c) => typeof c === "string" && c));
-  const byCwd = cwds.size > 0 ? candidates.filter((c) => c.cwd && cwds.has(c.cwd)) : [];
-  const pool = byCwd.length > 0 ? byCwd : candidates;
-  if (pool.length === 1 && (byCwd.length > 0 || !proc?.startMs)) return pool[0].path;
-  const start = Number.isFinite(proc?.startMs) ? Number(proc.startMs) : null;
-  if (start === null) return [...pool].sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0))[0]?.path ?? null;
-  let best = null;
-  let bestDiff = Infinity;
-  for (const c of pool) {
+  if (!Array.isArray(candidates) || !Number.isFinite(proc?.startMs)) return null;
+  const cwds = new Set([proc.cwd, proc.worktree].filter((c) => typeof c === "string" && c));
+  let match = null;
+  for (const c of candidates) {
+    if (!c?.path || !cwds.has(c.cwd)) continue;
     const t = candidateTime(c);
-    if (t === null) continue;
-    const diff = Math.abs(t - start);
-    if (diff < bestDiff && diff <= 60_000) { bestDiff = diff; best = c; }
+    if (t === null || Math.abs(t - proc.startMs) > 60_000) continue;
+    if (match && match !== c.path) return null;
+    match = c.path;
   }
-  return best?.path ?? null;
+  return match;
 }

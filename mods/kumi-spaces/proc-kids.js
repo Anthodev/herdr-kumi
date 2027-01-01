@@ -3,25 +3,25 @@
 // terminal, so terminals() has no `parent` for it. They are read from the process tree instead, as
 // rows shaped like terminals() ones (`proc: true`), under the terminal whose agent started them.
 //
-// - A child counts when its process name is its parent's: pi clears its command line, so the mode
-//   it runs in can't be read, and an agent's other children (MCP and language servers, a model
-//   provider's CLI) carry other names. Those are looked through, for a child started by a
-//   command the agent ran (a shell, a terminal broker).
+// - Pi can clear its command line. A distinctive process name survives that;
+//   a shared interpreter needs evidence of Pi, not just another Node process.
 // - No status reaches us: "working" is CPU time spent since the last look, held a moment so a
 //   wait on the model doesn't read as rest.
 // - Windows shares node.exe with unrelated helpers. Require pi-jar's session directory there.
-import { nativeWindows, piSessionDir, powershell } from "./native-process.js";
+import { nativeWindows, piSessionDir, posixPiCommand, powershell } from "./native-process.js";
 
 /** shared(): the rows, published by kumi-spaces for kumi-agents. */
 export const PROC_KIDS = "kumi-spaces.procKids";
 
 const DEPTH = 4;
 const HOLD_MS = 12_000;
+const SHARED = /^(?:node(?:js)?|bun|deno|python[\d.]*|ruby|java|mainthread|sh|bash|zsh|fish|dash|ksh|nu|pwsh|npx|uv)$/i;
+const NODE = /^(?:node(?:js)?|mainthread|bun)$/i;
 // Environment names a delegation package gives its child's label under (pi-jar's).
 const NAME_ENV = ["PI_JAR_SUBAGENT_NAME"];
 
 /** `/proc/<pid>/stat`: the process name (it may hold spaces and parentheses) and its CPU ticks.
- *  @param {string | null} text @returns {{ comm: string, ticks: number } | null} */
+ *  @param {string | null} text @returns {{ comm: string, ticks: number, born: string } | null} */
 export function parseStat(text) {
   const open = text?.indexOf("(") ?? -1;
   const close = text?.lastIndexOf(")") ?? -1;
@@ -29,7 +29,8 @@ export function parseStat(text) {
   const rest = text.slice(close + 2).split(" ");
   // After the name: state, ppid, … utime and stime are the 14th and 15th fields of the line.
   const ticks = Number(rest[11]) + Number(rest[12]);
-  return Number.isFinite(ticks) ? { comm: text.slice(open + 1, close), ticks } : null;
+  if (!Number.isFinite(ticks) || rest[0] === "Z") return null;
+  return { comm: text.slice(open + 1, close), ticks, born: rest[19] ?? null };
 }
 
 /** @param {string | null} text a NUL-separated environment @param {string[]} keys */
@@ -86,11 +87,11 @@ function parsePs(text) {
   // Darwin TIME is total minutes:seconds.centiseconds. Keep comm last:
   // it may contain spaces and be a full path.
   for (const line of (text ?? "").split("\n")) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+):(\d\d(?:\.\d+)?)\s+(.+)$/.exec(line);
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+):(\d\d(?:\.\d+)?)\s+(?:(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+)?(.+)$/.exec(line);
     if (!m) continue;
-    const comm = m[5].trim().split("/").pop();
+    const comm = m[6].trim().split("/").pop();
     const ticks = Number(m[3]) * 60 + Number(m[4]);
-    stats.set(Number(m[1]), { ppid: Number(m[2]), comm, ticks });
+    stats.set(Number(m[1]), { ppid: Number(m[2]), comm, ticks, born: m[5] });
   }
   return stats;
 }
@@ -99,7 +100,7 @@ async function snapshot(windows, exec) {
   let stats;
   if (windows) stats = parseCim(await powershell(exec, CIM));
   else {
-    const r = await exec("ps", ["-A", "-ww", "-o", "pid=,ppid=,time=,comm="], { timeout: 3000 }).catch(() => null);
+    const r = await exec("ps", ["-A", "-ww", "-o", "pid=,ppid=,time=,lstart=,comm="], { timeout: 3000 }).catch(() => null);
     stats = parsePs(r?.code === 0 ? r.stdout : null);
   }
   const children = new Map();
@@ -110,7 +111,7 @@ async function snapshot(windows, exec) {
     if (!children.has(stat.ppid)) children.set(stat.ppid, []);
     children.get(stat.ppid).push(pid);
   }
-  return { windows, stats, children };
+  return { windows, stats, children, exec };
 }
 
 /** One lazy snapshot per poll, shared by launcher discovery and all trees.
@@ -128,6 +129,13 @@ export function processLook(platform, wsl, exec) {
 async function childrenOf(pid, read, tree) {
   if (tree) return tree.children.get(pid) ?? [];
   return pidsOf(await read(`/proc/${pid}/task/${pid}/children`));
+}
+
+async function piCommand(pid, read, tree) {
+  if (!tree) return posixPiCommand(await read(`/proc/${pid}/cmdline`));
+  // Don't collect argv for every process on the machine.
+  const r = await tree.exec("ps", ["-ww", "-p", String(pid), "-o", "args="], { timeout: 3000 }).catch(() => null);
+  return r?.code === 0 ? posixPiCommand(r.stdout, "macos") : null;
 }
 
 // A launcher shell keeps the terminal's foreground group (`fish -ic 'command pi; exec fish -i'`,
@@ -172,49 +180,72 @@ export async function agentPid(pid, names, read, look) {
   if (tree?.windows && wanted.includes("pi")) return windowsPiPid(pid, tree);
   let level = [pid];
   for (let depth = 0; depth <= LAUNCH_DEPTH && level.length > 0; depth++) {
-    const next = [];
+    const next = [], candidates = [];
     for (const p of level) {
       const comm = tree ? tree.stats.get(p)?.comm : parseStat(await safe(`/proc/${p}/stat`))?.comm;
+      if (wanted.includes("pi") && NODE.test(comm)) {
+        // Never promote a worker under a Node foreground to the agent root.
+        if (p === pid) return pid;
+        const command = await piCommand(p, safe, tree);
+        if (command?.pi && !command.scoped) candidates.push(p);
+        continue;
+      }
       if (comm && wanted.includes(comm)) return p;
       if (depth < LAUNCH_DEPTH) next.push(...await childrenOf(p, safe, tree));
     }
+    if (candidates.length) return candidates.length === 1 ? candidates[0] : pid;
     level = next;
   }
   return pid;
 }
 
+async function identify(pid, stat, comm, x) {
+  if (x.tree?.windows) return stat.sessionDir ? {} : null;
+  const piRoot = (x.program?.key ?? x.program?.name)?.toLowerCase() === "pi" && (comm === "pi" || NODE.test(comm));
+  let known = (stat.comm === comm && !SHARED.test(comm)) || (piRoot && stat.comm === "pi");
+  if (!known) {
+    if (!piRoot || !NODE.test(stat.comm) || (x.tree && !stat.born)) return null;
+    const command = await piCommand(pid, x.read, x.tree);
+    if (!command) return null;
+    known = command.scoped ? Boolean(command.sessionDir) : command.pi;
+    // Cache a negative Darwin argv probe for this process lifetime;
+    // a failed ps, unlike a known MCP, will be retried.
+    if (x.tree) return known ? {} : { other: true };
+    // A helper can inherit Pi's environment. Don't let it override a visible entry point.
+    if (!known && !command.cleared) return null;
+  }
+  const env = x.tree ? null : await x.read(`/proc/${pid}/environ`);
+  const name = nameIn(env);
+  if (!known && !name && envOf(env, ["PI_JAR_CHILD"]) !== "1") return null;
+  return { name, worktree: envOf(env, ["PI_JAR_WORKTREE_ROOT"]) };
+}
+
 // One child of `parent` (a pid running `comm`): its row and those under it, or none.
 /** @param {string | number} pid @param {string} comm @param {string} parent @param {number} depth @param {any} x */
 async function kidRows(pid, comm, parent, depth, x) {
-  let m = x.memo[pid];
-  if (!x.tree && m?.other) {
-    x.seen.add(pid);
-    return under(pid, comm, parent, depth + 1, x);
-  }
+  if (x.seen.has(pid)) return [];
   const stat = x.tree ? x.tree.stats.get(pid) : parseStat(await x.read(`/proc/${pid}/stat`));
   if (!stat) return [];
-  if (x.tree && x.seen.has(pid)) return [];
   x.seen.add(pid);
-  const matches = x.tree?.windows ? stat.sessionDir : stat.comm === comm;
-  if (!matches) {
-    if (x.tree) delete x.memo[pid];
-    else x.memo[pid] = { other: true };
-    return under(pid, comm, parent, depth + 1, x);
-  }
-  if (x.tree && (m?.born !== stat.born || m?.root !== x.root || stat.ticks < m?.ticks)) m = null;
+  let m = x.memo[pid];
+  if (m && (m.born !== stat.born || m.root !== x.root || m.comm !== stat.comm || m.owner !== comm ||
+    m.sessionDir !== stat.sessionDir || stat.ticks < m.ticks)) m = null;
   if (!m) {
-    const env = x.tree ? null : await x.read(`/proc/${pid}/environ`);
+    delete x.memo[pid];
+    const info = await identify(pid, stat, comm, x);
+    if (!info) return under(pid, comm, parent, depth + 1, x);
     m = {
-      root: x.root, born: stat.born, ticks: stat.ticks, busyAt: x.now,
-      name: nameIn(env), worktree: envOf(env, ["PI_JAR_WORKTREE_ROOT"]),
+      root: x.root, born: stat.born, comm: stat.comm, owner: comm, sessionDir: stat.sessionDir,
+      ticks: stat.ticks, busyAt: x.now, ...info,
     };
     x.memo[pid] = m;
   }
+  if (m.other) return under(pid, comm, parent, depth + 1, x);
   if (stat.ticks > m.ticks) m.busyAt = x.now;
   m.ticks = stat.ticks;
   const address = `proc:${pid}`;
   const row = {
-    address, parent, root: x.root, pid: Number(pid), proc: true, state: "live", name: m.name, program: x.program,
+    address, parent, root: x.root, pid: Number(pid), proc: true, state: "live", name: m.name ?? null, program: x.program,
     tool: x.program?.key ?? null,
     status: x.now - m.busyAt < HOLD_MS ? "working" : "idle",
   };
@@ -247,13 +278,10 @@ export async function lookProcKids(parents, read, memo, now = Date.now(), look) 
     const x = { tree, read: safe, memo, seen, now, program: p.program, root: p.address };
     const pids = await childrenOf(p.pid, safe, tree);
     if (pids.length === 0) continue;
-    const key = `comm:${p.pid}`;
-    if (!tree) memo[key] ??= parseStat(await safe(`/proc/${p.pid}/stat`))?.comm ?? null;
-    const self = tree ? tree.stats.get(p.pid)?.comm : memo[key];
+    const self = tree ? tree.stats.get(p.pid)?.comm : parseStat(await safe(`/proc/${p.pid}/stat`))?.comm;
     if (!self) continue;
     for (const kid of pids) rows.push(...(await kidRows(kid, self, p.address, 1, x)));
   }
-  const parentKeys = new Set(parents.map((p) => `comm:${p.pid}`));
-  for (const k of Object.keys(memo)) if (!parentKeys.has(k) && !seen.has(Number(k))) delete memo[k];
+  for (const k of Object.keys(memo)) if (!seen.has(Number(k))) delete memo[k];
   return rows;
 }

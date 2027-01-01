@@ -49,7 +49,7 @@ const gpuiBase = moduleUrl(`
   export const h_flex = () => makeNode("h_flex");
   export const v_flex = () => makeNode("v_flex");
 `);
-const HERDR = "agents appHome checking closeOverlay exec focused hc home layout layoutOptions machines openOverlay panes props readTextFile run setAgentOrder setShared settings shared spaces terminals theme watchFolder window".split(" ");
+const HERDR = "agents appHome checking closeOverlay exec focused hc home keys nextCommand notify layout layoutOptions machines openOverlay panes props readTextFile run setAgentOrder setShared settings shared spaces terminals theme watchFolder window".split(" ");
 const herdr = moduleUrl(`export const io = {}; ${HERDR.map((n) => `export const ${n} = (...a) => io.${n}?.(...a);`).join("\n")}`);
 const modules = { herdr, "gpui-kit": gpuiKit, "gpui-base": gpuiBase };
 const hooks = registerHooks({
@@ -58,6 +58,9 @@ const hooks = registerHooks({
   },
 });
 const { default: Agents } = await import("../mods/kumi-agents/main.js");
+const { default: Spaces } = await import("../mods/kumi-spaces/main.js");
+const { default: Status } = await import("../mods/kumi-hide-names/main.js");
+const { byAttention, agentAction } = await import("../mods/kumi-go-to/attention.js");
 const { sizes } = await import("../mods/kumi-agents/eva.js").finally(() => hooks.deregister());
 const { io } = await import(herdr);
 
@@ -76,7 +79,7 @@ const agent = (address, status, more = {}) => ({
   title: "Title", program: claude, status, focused: false, since: 1, seq: 1, ...more,
 });
 
-// t1 helpers, depth first: a1 { b1 { c1 }, b2 }, a2 { b3 }; `dead` and its child never show.
+// t1 helpers, depth first: a1 { b1 { c1 }, b2 }, a2 { b3 }; `dead` drops out but its live child stays.
 function fixture() {
   const a1 = term("a1", "t1", { status: "working" });
   const dead = term("dead", "t1", { state: "dead", status: "working" });
@@ -156,14 +159,13 @@ test("tree: depth-first order and connectors, live only, in `all` order", () => 
     ["b1", ["│", "├"]],
     ["c1", ["│", "│", "└"]],
     ["b2", ["│", "└"]],
+    ["under-dead", ["├"]],
     ["a2", ["└"]],
     ["b3", ["", "└"]],
   ]);
   assert.deepEqual(shape(v.tree(current.terminals, "t2")), [["d1", ["└"]]]);
   assert.deepEqual(v.tree(current.terminals, "nobody-else"), []);
-  assert.deepEqual(v.tree(current.terminals, "dead"), [
-    { t: current.byAddress["under-dead"], lines: ["└"] },
-  ]);
+  assert.deepEqual(v.tree(current.terminals, "dead"), []);
 });
 
 test("tree: one scan of `all` whatever the subtree depth", () => {
@@ -182,8 +184,8 @@ test("render: same rows, order, statuses and height, with one scan for the whole
   parentReads = 0;
   const root = v.render({});
   assert.deepEqual(order, ["t1", "t2"]);
-  assert.deepEqual(subIds(root), ["sub-a1", "sub-b1", "sub-c1", "sub-b2", "sub-a2", "sub-b3", "sub-d1"]);
-  assert.equal(v.fitWant, wantFor([6, 1]));
+  assert.deepEqual(subIds(root), ["sub-a1", "sub-b1", "sub-c1", "sub-b2", "sub-under-dead", "sub-a2", "sub-b3", "sub-d1"]);
+  assert.equal(v.fitWant, wantFor([7, 1]));
   assert.ok(parentReads <= current.terminals.length,
     `a render reads each parent at most once, got ${parentReads} for ${current.terminals.length} terminals`);
 });
@@ -196,8 +198,8 @@ test("render: the next draw sees helpers come and go (no index kept across rende
   current.byAddress.b2.state = "dead";
   parentReads = 0;
   const root = v.render({});
-  assert.deepEqual(subIds(root), ["sub-a1", "sub-b1", "sub-c1", "sub-a2", "sub-b3", "sub-d1", "sub-late"]);
-  assert.equal(v.fitWant, wantFor([5, 2]));
+  assert.deepEqual(subIds(root), ["sub-a1", "sub-b1", "sub-c1", "sub-under-dead", "sub-a2", "sub-b3", "sub-d1", "sub-late"]);
+  assert.equal(v.fitWant, wantFor([6, 2]));
   assert.ok(parentReads <= current.terminals.length,
     `the second render also scans once, got ${parentReads} for ${current.terminals.length} terminals`);
 });
@@ -207,7 +209,7 @@ test("render folded: helpers hidden, their count on the fold button, height with
   const v = view({ folded: new Set(["t1"]) });
   const root = v.render({});
   assert.deepEqual(subIds(root), ["sub-d1"]);
-  assert.ok(texts(byId(root, "fold-t1")).includes("6"), "the folded count is the helper count");
+  assert.ok(texts(byId(root, "fold-t1")).includes("7"), "the folded count is the helper count");
   assert.equal(v.fitWant, wantFor([0, 1]));
 });
 
@@ -232,4 +234,63 @@ test("a working grandchild marks its parent helper in the rendered tree", () => 
   assert.ok(texts(b1Row).includes("RUN"), "c1 working marks b1");
   const a2Row = byId(root, "sub-a2");
   assert.ok(!texts(a2Row).includes("RUN"), "a blocked helper alone does not mark a2 working");
+});
+
+test("a live grandchild outlasts its parent across both trees and Go To keeps each row's own state and time", () => {
+  stage();
+  currentAgents = [agent("t1", "done", { since: 10 })];
+  current.terminals = [
+    term("child", "t1", { state: "exited", status: "blocked" }),
+    term("grand", "child", { status: "working", status_ms: 20 }),
+  ];
+  const root = view().render({});
+  assert.deepEqual(subIds(root), ["sub-grand"]);
+  assert.ok(texts(byId(root, "ag-t1")).includes("RUN"));
+  const spaces = Object.assign(Object.create(Spaces.prototype), { procKids: [] });
+  const crew = spaces.readKin();
+  assert.deepEqual(spaces.subStates("t1"), ["working"]);
+  assert.equal(spaces.summary(crew.s1, 1).worst, "working");
+  assert.deepEqual(shape(spaces.subsOf({ terminal: "t1" })), [["grand", ["└"]]]);
+  const rows = byAttention(currentAgents, current.terminals, {});
+  assert.deepEqual(rows.map(a => [a.address, a.status, a.since]), [["t1", "done", 10], ["grand", "working", 20]]);
+  assert.deepEqual(agentAction(rows[1]), ["terminal.peek", { terminal: "grand" }]);
+
+  currentAgents.push(agent("grand", "blocked"));
+  const ps = currentAgents.map(a => ({ terminal: a.address, tab: a.tab }));
+  assert.deepEqual(spaces.readKin().s1.map(a => a.address), ["t1"]);
+  assert.deepEqual([...spaces.under(io.spaces()[0], ps).kept.keys()], ["grand"]);
+  assert.deepEqual(spaces.subStates("t1"), ["blocked"]);
+});
+
+test("status plate counts each waiting destination once and cycles to the closest listed owner", t => {
+  stage();
+  currentAgents = [agent("t1", "done"), agent("kept", "idle"), agent("t2", "idle")];
+  current.terminals = [
+    term("kept", "t1", { status: "blocked" }),
+    term("end", "kept", { state: "exited", status: "blocked" }),
+    term("a", "end", { status: "error", status_ms: 30 }),
+    term("b", "kept", { status: "blocked", status_ms: 10 }),
+    term("orphan", "unknown", { status: "blocked" }),
+  ];
+  store["kumi-spaces.procKids"] = [term("pi:t2:k", "t2", { proc: true, root: "t2", status: "blocked" })];
+  t.after(() => { delete store["kumi-spaces.procKids"]; });
+  const clicks = [];
+  t.mock.method(io, "run", (...a) => clicks.push(a));
+  t.mock.method(io, "focused", () => ({ terminal: clicks.at(-1)?.[1].terminal }));
+  // The sidebar has already had time to refresh the persisted process list.
+  const bar = Object.assign(Object.create(Status.prototype), { width: 1200, hint: () => "", sidebarAt: Date.now() - 13_000 });
+  const plate = byId(bar.render({}), "needs-you");
+  assert.ok(plate);
+  assert.ok(texts(plate).includes("2"));
+  plate.props.on_click();
+  plate.props.on_click();
+  assert.deepEqual(clicks, [["agent.focus", { terminal: "kept" }], ["agent.focus", { terminal: "t2" }]]);
+  currentAgents[1].status = "blocked";
+  assert.ok(texts(byId(bar.render({}), "needs-you")).includes("2"));
+  currentAgents[1].status = "idle";
+  current.terminals.length = 2;
+  store["kumi-spaces.procKids"] = [];
+  plate.props.on_click();
+  assert.equal(clicks.length, 2, "stale click rechecks the current waiters");
+  assert.equal(byId(bar.render({}), "needs-you"), undefined);
 });

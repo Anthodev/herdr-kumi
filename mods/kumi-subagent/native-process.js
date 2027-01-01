@@ -81,3 +81,24 @@ export function piSessionDir(line) {
   const dir = args[flag + 1];
   return isJarDir(dir) ? dir : null;
 }
+
+// Keep argv local to the probe: it may include a private prompt. Linux has
+// argument boundaries; on Darwin ps flattens them, including spaces in paths.
+export function posixPiCommand(text, platform = "linux") {
+  const mac = platform === "macos";
+  const raw = (text ?? "").replace(/[\0\n]+$/, "");
+  const args = mac ? raw.trim().split(/\s+/) : raw.split("\0");
+  const entry = /(?:^|\/)(?:pi|pi-coding-agent\/dist\/cli\.js)$/;
+  const pi = entry.test(args[0]) || entry.test(args[1] ?? "");
+  const flag = args.indexOf("--session-dir");
+  const result = { pi, sessionDir: null, scoped: flag !== -1, cleared: !raw || args.length === 1 };
+  if (flag < 1 || flag !== args.lastIndexOf("--session-dir") || args.slice(0, flag).includes("--")) return result;
+  let dir = args[flag + 1];
+  if (mac) {
+    // Don't mistake a flag embedded in a prompt for the worker's own.
+    if (args.slice(0, flag).some(arg => arg === "--prompt" || arg === "-p")) return result;
+    dir = args.slice(flag + 1).join(" ").match(/^\/.*?\/pi-jar-(?:scout|fork)-[\w-]+\/?(?= |$)/)?.[0];
+  }
+  if (dir && /^\/(?:[^\t\r\n]*\/)?pi-jar-(?:scout|fork)-[\w-]+\/?$/.test(dir)) result.sessionDir = dir;
+  return result;
+}

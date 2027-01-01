@@ -6,7 +6,7 @@ import test from "node:test";
 
 const stub = source => `data:text/javascript,${encodeURIComponent(source)}`;
 const HERDR = ("agents focused appHome checking exec hc keys layout layoutOptions nextCommand notify openOverlay props readTextFile run setShared settings "
-  + "shared spaces theme watchFolder window").split(" ");
+  + "shared spaces terminals theme watchFolder window").split(" ");
 const modules = {
   "gpui-kit": stub(`
     export const node = (kind, arg) => new Proxy({ kind, arg, props: {}, kids: [] }, { get(target, key, self) {
@@ -39,7 +39,7 @@ const quota = { installed: true, lastGood: null, report: { status: "ok", observe
 let zoom = 1;
 Object.assign(io, {
   settings: () => ({ zoom, font_family: "mono" }), layoutOptions: () => ({}), checking: () => true, props: () => ({}),
-  theme: () => new Proxy({}, { get: () => "#808080" }), agents: () => [{ address: "a", status: "blocked", since: 1 }],
+  theme: () => new Proxy({}, { get: () => "#808080" }), terminals: () => [], agents: () => [{ address: "a", status: "blocked", since: 1 }],
   spaces: () => [{ id: "s", active: true, branch: "feat/session-timeouts" }], window: () => ({ platform: "linux" }),
   keys: () => [{ section: "global", action: "app.palette", keys: "ctrl-shift-p" }], appHome: () => "/h",
   shared: key => ({ "usage-limits.state": { claude: quota, codex: quota },

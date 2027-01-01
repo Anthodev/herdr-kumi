@@ -15,8 +15,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { props, notify, layoutOptions, spaces, agents, focused, theme, run, window, keys, shared, setShared, nextCommand, exec, checking } from "herdr";
+import { props, notify, layout, layoutOptions, spaces, agents, terminals, focused, theme, run, window, keys, shared, setShared, nextCommand, exec, checking } from "herdr";
 import { importFeatures, followBlocks } from "./feature-blocks.js";
+import { liveKin } from "./kin.js";
 import { fitRow, longestWaiting } from "./row.js";
 import { hazard, kanji, label, meta, monoFont, seg7, sizes, unzoom } from "./eva.js";
 import * as alias from "./alias.js";
@@ -74,6 +75,48 @@ function formatShortcut(keys, mac) {
   }).join(", ");
 }
 
+// kumi-spaces' key (its proc-kids.js): the sub-agents without a terminal. That shared value
+// outlives a restart, and kumi-spaces only starts the first time the sidebar shows (then runs
+// on while hidden), so rows persisted from before a restart are stale until it has shown in
+// this run and had SPACES_START for its first looks (one every 5 s) — the same guard as
+// kumi-tabs' keeper.js. Live terminals and agents are never gated by it.
+const PROC_KIDS = "kumi-spaces.procKids";
+const SPACES_START = 12_000;
+const SIDEBAR_ID = "sidebar";
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function waitingHelpers(view, list) {
+  const now = Date.now();
+  if (view.sidebarAt == null) {
+    const sidebar = findNode(layout(), SIDEBAR_ID);
+    if (sidebar && !sidebar.hidden) view.sidebarAt = now;
+  }
+  const proc = view.sidebarAt != null && now - view.sidebarAt >= SPACES_START
+    ? /** @type {any[]} */ (shared(PROC_KIDS) ?? [])
+    : [];
+  const { live, ownerOf } = liveKin([...(terminals() ?? []), ...proc]);
+  const listed = new Set(list.map(a => a.address));
+  const needs = new Map(list.filter(a => a.status === "blocked").map(a => [a.address, a]));
+  for (const t of live.values()) {
+    if (listed.has(t.address) || (t.status !== "blocked" && t.status !== "error")) continue;
+    const address = ownerOf(t.address, listed);
+    if (!address) continue;
+    const since = t.status_ms ?? t.since ?? Infinity;
+    if (!needs.has(address) || since < (needs.get(address).since ?? Infinity)) {
+      needs.set(address, { address, status: "blocked", since });
+    }
+  }
+  return [...needs.values()];
+}
+
 export default class WorkspaceStatus extends View {
   // names: the toggle, and the start check.
   init(_props, cx) {
@@ -124,7 +167,7 @@ export default class WorkspaceStatus extends View {
     return h_flex().id("needs-you").flex_none().h_full().gap(8).pr(12).items_center().bg(t.blocked).cursor_pointer()
       .tooltip("Go to the agent waiting longest")
       .on_click(() => {
-        const next = longestWaiting(agents(), focused()?.terminal);
+        const next = longestWaiting(waitingHelpers(this, agents()), focused()?.terminal);
         if (next) run("agent.focus", { terminal: next.address });
       })
       .child(div().relative().w(16).h_full().child(hazard(ink)))
@@ -158,7 +201,7 @@ export default class WorkspaceStatus extends View {
     const space = spaces().find(s => s.active);
     const list = agents();
     const s = sizes();
-    const needs = list.filter(a => a.status === "blocked").length;
+    const needs = waitingHelpers(this, list).length;
     // names: a label gives way with an ellipsis, so the row never runs under the blocks to its right (zoom 2 and more).
     const item = (icon, text) => h_flex().min_w(0).gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none())
       .children(text ? [text.min_w(0).truncate()] : []);
