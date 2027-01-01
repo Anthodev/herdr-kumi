@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Changed
+
+- perf(sidebar): reuse agent trees and space data within each render
+
 ## [3.6.0] - 2026-12-31
 
 This minor release removes Kumi's built-in Notes mod, `kumi-notes`, in favor of the independent [herdr-notes](https://github.com/Anthodev/herdr-notes) mod. You can import your Kumi notes into herdr-notes.

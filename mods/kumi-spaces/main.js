@@ -266,7 +266,7 @@ const base = (/** @type {string} */ path) => (path ? path.replace(/\/+$/, "").sp
 // The rail: each item in a cell this wide, centred (Herdr's spaces 0.1.14).
 const RAIL_CELL = 32;
 const railCell = (/** @type {string | number | boolean | import("gpui-kit").NativeElement | import("gpui-kit").Entity} */ el) => h_flex().flex_none().justify_center().child(el);
-const where = (/** @type {import("herdr").SpaceInfo} */ s, /** @type {import("herdr").PaneInfo[]} */ ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
+const where = (/** @type {import("herdr").SpaceInfo} */ s, /** @type {string} */ folder) => JSON.stringify([s.machine ?? null, folder]);
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
@@ -597,7 +597,7 @@ export default class Spaces extends View {
   due(now, sp, ps) {
     // Moved there: what it knew of that place may be old.
     const at = {};
-    for (const s of sp) at[s.id] = where(s, ps);
+    for (const s of sp) at[s.id] = where(s, place(s, ps));
     const keys = new Set(Object.values(at).filter((k) => parseKey(k)[1]));
     this.forget(keys);
     const due = new Set([...keys].filter((k) => !(k in this.git)));
@@ -685,8 +685,10 @@ export default class Spaces extends View {
   refreshMachines(cx) {
     if (checking()) return;
     cx.spawn(async (/** @type {any} */ cx) => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((/** @type {any} */ m) => !m.temporary); } catch {}
-      cx.notify();
+      let next = null;
+      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) next = (JSON.parse(r.stdout).machines ?? []).filter((/** @type {any} */ m) => !m.temporary); } catch {}
+      // kumi: an answer that changes nothing (or no answer) redraws for nothing: only a different list notifies.
+      if (next && JSON.stringify(next) !== JSON.stringify(this.machines)) { this.machines = next; cx.notify(); }
     });
   }
 
@@ -949,24 +951,34 @@ export default class Spaces extends View {
       && this.ordering.machines.every((/** @type {string} */ name) => machines().some(m => m.name === name && m.layout === "ready"));
   }
 
+  // kumi: one read of the three lists a draw is built from, shared by the whole draw. It is passed
+  // along, never kept: event handlers and timers call snapshot() again when they run, so nothing
+  // here can act on a drawn-then-changed world (a drag, a fold, a poll).
+  snapshot() { return { sp: spaces(), ps: panes(), ms: machines() }; }
+
   // Spaces in their own order. A worktree is a space like any other: it is not moved under
   // its repo and gets no card (roundup-spaces does both).
-  ordered() {
-    const sp = spaces(), ps = panes();
+  ordered(snap = this.snapshot()) {
+    const { sp, ps } = snap;
+    // Each space's place key and place, once for this draw: the questions below and the row
+    // itself asked where()/place() of the same panes again and again.
+    const places = sp.map((w) => place(w, ps));
+    const keys = sp.map((w, i) => where(w, places[i]));
     // Answered: git spoke for its place, or it has no place to ask about.
-    const answered = (/** @type {import("herdr").SpaceInfo} */ w) => !parseKey(where(w, ps))[1] || where(w, ps) in this.git;
+    const answered = (/** @type {number} */ i) => !parseKey(keys[i])[1] || keys[i] in this.git;
     const late = (/** @type {number} */ since) => Date.now() - since > WAIT;
-    const firstReady = late(this.start) || sp.every((w) => !this.first.has(w.id) || answered(w));
-    const ready = (/** @type {import("herdr").SpaceInfo} */ w) => {
+    const firstReady = late(this.start) || sp.every((w, i) => !this.first.has(w.id) || answered(i));
+    const ready = (/** @type {number} */ i) => {
+      const w = sp[i];
       if (this.shown.has(w.id)) return true;
       if (this.first.has(w.id)) return firstReady;
       this.born[w.id] ??= Date.now();
-      return answered(w) || late(this.born[w.id]);
+      return answered(i) || late(this.born[w.id]);
     };
-    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
+    for (let i = 0; i < sp.length; i++) if (!this.shown.has(sp[i].id) && ready(i)) this.shown.add(sp[i].id);
     this.cards = {};
     this.ordering = null;
-    return sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null, tree: false, at: place(w, ps) }))
+    return sp.map((w, i) => ({ w, i, g: this.git[keys[i]] ?? null, tree: false, at: places[i] }))
       .filter((r) => this.shown.has(r.w.id));
   }
 
@@ -1036,11 +1048,11 @@ export default class Spaces extends View {
 
   // The rows, under a header per machine once one isn't this computer.
   /** @param {Record<string, `#${string}`>} t @param {boolean} collapsed */
-  grouped(t, collapsed) {
-    const rows = this.ordered();
+  grouped(t, collapsed, snap = this.snapshot()) {
+    const rows = this.ordered(snap);
     const crew = this.readKin();
-    const ps = panes();
-    const one = (/** @type {any} */ r) => (collapsed ? this.compact(r, t) : this.row(r, t, crew[r.w.id] ?? [], ps));
+    const { ps } = snap;
+    const one = (/** @type {any} */ r) => (collapsed ? this.compact(r, t) : this.row(r, t, crew[r.w.id] ?? [], ps, snap));
     // Where the active space lands among the children this returns: machine headers, login notes
     // and loading rows count too.
     this.activeAt = -1;
@@ -1048,7 +1060,7 @@ export default class Spaces extends View {
     this.kinds = new Map();
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map((/** @type {any} */ m) => m.name), ...Object.keys(this.reconnecting)])].sort();
     if (!remote.length) {
-      if (this.loadingOn(null) && !rows.length) return [this.loadingRow(null, t, collapsed)];
+      if (this.loadingOn(null, snap) && !rows.length) return [this.loadingRow(null, t, collapsed)];
       const all = this.cardRows(rows, one, t, collapsed);
       this.activeAt = all.active;
       return this.spaced(all.items, all.active, t, collapsed);
@@ -1057,7 +1069,7 @@ export default class Spaces extends View {
     let before = 0;
     let front = -1;
     const list = [null, ...remote].flatMap((m) => {
-      const { items, active } = this.machineSection(m, rows.filter((r) => (r.w.machine ?? null) === m), one, t, collapsed);
+      const { items, active } = this.machineSection(m, rows.filter((r) => (r.w.machine ?? null) === m), one, t, collapsed, snap);
       if (active >= 0) this.activeAt = front = before + active;
       else if (rows.some((r) => r.w.active && (r.w.machine ?? null) === m)) {
         // Folded with its machine: the cable starts from the machine's own row.
@@ -1141,10 +1153,11 @@ export default class Spaces extends View {
 
   // kumi: whether a machine's spaces are still coming (split out of grouped()).
   /** @param {string} m */
-  loadingOn(m) {
-    const layout = machines().find(k => k.name === m)?.layout;
+  loadingOn(m, snap = this.snapshot()) {
+    const { sp, ms } = snap;
+    const layout = ms.find(k => k.name === m)?.layout;
     return layout === "loading" || (!layout && this.machines.some((/** @type {any} */ k) => k.name === m && k.state === "connected"))
-      || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+      || sp.some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
   }
 
   /** @param {null} m @param {any} t @param {unknown} collapsed */
@@ -1157,7 +1170,7 @@ export default class Spaces extends View {
   // kumi: one machine's part of the list: its header, its login note and its spaces, or a loading
   // row or "New space there"; `active`: the active space's place among these children (-1: none).
   /** @param {any} m @param {string | any[]} mine @param {(r: any) => any} one @param {any} t @param {any} collapsed */
-  machineSection(m, mine, one, t, collapsed) {
+  machineSection(m, mine, one, t, collapsed, snap = this.snapshot()) {
     const st = this.machineState(m);
     const cell = collapsed ? railCell : (/** @type {any} */ el) => el;
     const head = this.machineHead(m, st, t, collapsed);
@@ -1168,7 +1181,7 @@ export default class Spaces extends View {
     // kumi: what goes under the header, as if/else (drawn is null when folded).
     let under = [];
     if (drawn) under = drawn.items;
-    else if (!st.folded) under = [this.loadingOn(m) ? this.loadingRow(m, t, collapsed) : cell(this.machineEmpty(m, t, collapsed))];
+    else if (!st.folded) under = [this.loadingOn(m, snap) ? this.loadingRow(m, t, collapsed) : cell(this.machineEmpty(m, t, collapsed))];
     const active = drawn && drawn.active >= 0 ? 1 + guidance.length + drawn.active : -1;
     return { items: [cell(head), ...guidance, ...under], active };
   }
@@ -1648,7 +1661,7 @@ export default class Spaces extends View {
 
   // kumi: a space's block: its row, then a plate per tab on the wires, unless folded.
   /** @param {any} r @param {any} t @param {any} crew @param {import("herdr").PaneInfo[]} ps */
-  row(r, t, crew, ps) {
+  row(r, t, crew, ps, snap) {
     const w = r.w;
     const { list, kept } = this.under(w, ps);
     if (list.length > 0) this.foldable.add(w.id);
@@ -1657,7 +1670,7 @@ export default class Spaces extends View {
     // sub-agent's pane included: its parent's row or its own carries the selection).
     const front = shown ? list.findIndex((x) => inFront(w, x) || this.holdsFront(w, this.subsOf(x.p), kept)) : -1;
     const said = shown && r.g && list.some((x) => this.saysBranch(x.p, r.g));
-    const head = this.head(r, t, crew, { panes: list.length, shown, lit: w.active && front < 0, front: front >= 0, said });
+    const head = this.head(r, t, crew, { panes: list.length, shown, lit: w.active && front < 0, front: front >= 0, said }, snap);
     if (w.active) this.frontRow.source = { el: head, mid: this.headHeight(w, shown) / 2 };
     const rows = [head, ...(shown ? this.tabPlates(list, wiring(list, front), w, t, kept) : [])];
     const box = v_flex().id(`space-box-${w.id}`).flex_none().children(rows);
@@ -1755,9 +1768,9 @@ export default class Spaces extends View {
 
   // Where a dragged space would land: a line on the side it comes from.
   /** @param {any} t @param {string} id @param {number} i */
-  dropLine(t, id, i) {
+  dropLine(t, id, i, snap) {
     if (this.pressed === null || this.over !== id || this.pressed === id) return [];
-    const from = spaces().findIndex((sp) => sp.id === this.pressed);
+    const from = (snap ? snap.sp : spaces()).findIndex((sp) => sp.id === this.pressed);
     return [div().absolute().left(0).right(0).h(2).bg(t.accent)
       .when(from < i, (bar) => bar.bottom(0))
       .when(from > i, (bar) => bar.top(0))];
@@ -1769,7 +1782,7 @@ export default class Spaces extends View {
   // many the space lists; `shown`: they are drawn under this row; `front`: the pane in front is one of
   // them; `said`: one of them says the space's branch. A band (band()) runs under its first line, or both.
   /** @param {any} r @param {any} t @param {any} crew @param {{ panes: number, shown: boolean, lit: boolean, front: boolean, said?: boolean }} o */
-  head(r, t, crew, { panes, shown, lit, front, said = false }) {
+  head(r, t, crew, { panes, shown, lit, front, said = false }, snap) {
     const { w, i, tree } = r, s = sizes(), top = this.headHeight(w, shown), calm = !shown && !w.active;
     const place = this.placeOf(r, said), { beside, under } = place, { wire } = s;
     const height = under === null ? top : top + s.row2;
@@ -1814,7 +1827,7 @@ export default class Spaces extends View {
       .when(under !== null, (el) => el.child(h_flex().absolute().left(text).right(ROW_END).top(top - (calm ? 2 : 3)).h(s.row2).gap(BRANCH_GAP).items_center()
         .child(svg(BRANCH).size(s.mono).flex_none().text_color(underInk))
         .child(this.placeText(under ?? "", underInk, s.mono - 0.5))))
-      .children(this.dropLine(t, w.id, i)),
+      .children(this.dropLine(t, w.id, i, snap)),
     w.id, w.machine ?? null, () => run("space.select", { id: w.id })), height);
   }
 
@@ -1956,7 +1969,8 @@ export default class Spaces extends View {
     // The menu closed after the badge was left (or before): the card may show again.
     if (this.quiet && this.left && !shared(MENU_OPEN)) this.quiet = false;
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-    const sp = spaces();
+    // kumi: this draw's one read of spaces/panes/machines(); grouped() and its sections take it.
+    const snap = this.snapshot(), sp = snap.sp;
     // kumi: spaces() can be partial (at startup, a machine away): a space absent from this
     // draw is not deleted, so its stored color stays, and the palette balances only the
     // spaces in front of us (absent entries do not weigh). A marker is the same: no
@@ -1971,7 +1985,7 @@ export default class Spaces extends View {
     if (Object.keys(assigned).length) setShared("space.colors", { ...stored, ...assigned });
     this.marked = sp.some((p) => markOf(shared(SPACE_MARKS_KEY), p.id) !== null);
     this.foldable = new Set();
-    const list = this.grouped(t, collapsed);
+    const list = this.grouped(t, collapsed, snap);
     this.frontRow.follow(cx);
     const title = this.title(t, sp.length, collapsed);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.

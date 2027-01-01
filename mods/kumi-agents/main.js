@@ -134,6 +134,21 @@ const machineOf = (a) => (a.address.includes("/") ? a.address.split("/")[0] : nu
 /** On Glass the canvas is a hole: the block keeps one plate under its title and between its groups. @param {any} t */
 const isGlass = (t) => t.canvas?.length === 9 && t.canvas.endsWith("00");
 
+// Live children by parent, in `all` order: one scan per draw, then tree() walks only a subtree.
+/** @param {any[]} all */
+function kidsByParent(all) {
+  /** @type {Map<string, any[]>} */
+  const byParent = new Map();
+  for (const k of all) {
+    if (k.state !== "live") continue;
+    const parent = k.parent;
+    const kids = byParent.get(parent);
+    if (kids) kids.push(k);
+    else byParent.set(parent, [k]);
+  }
+  return byParent;
+}
+
 export default class Agents extends View {
   manualHeight = new ManualHeight();
 
@@ -282,27 +297,30 @@ export default class Agents extends View {
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-  /** @param {any[]} all @param {string} addr @param {string[]} [lead] */
-  tree(all, addr, lead = []) {
-    const kids = all.filter((/** @type {any} */ k) => k.parent === addr && k.state === "live");
+  // `byParent` is the draw's children index; a plain list is indexed once here.
+  /** @param {any[] | Map<string, any[]>} byParent @param {string} addr @param {string[]} [lead] */
+  tree(byParent, addr, lead = []) {
+    const kidsOf = byParent instanceof Map ? byParent : kidsByParent(byParent);
+    const kids = kidsOf.get(addr) ?? [];
     return kids.flatMap((/** @type {any} */ k, /** @type {number} */ i) => {
       const last = i === kids.length - 1;
       return [
         { t: k, lines: [...lead, last ? "└" : "├"] },
-        ...this.tree(all, k.address, [...lead, last ? "" : "│"]),
+        ...this.tree(kidsOf, k.address, [...lead, last ? "" : "│"]),
       ];
     });
   }
 
   // kumi: a helper hangs from its parent's logo by a drawn line: its own logo on a quiet plate, its
   // name in the parent's title column, its state's code (none at rest).
-  /** @param {any} v @param {any} x @param {any} shown @param {boolean} inset its parent's logo stands behind the stripes */
-  subRow(v, x, shown, inset) {
+  /** @param {any} v @param {any} x @param {any} shown @param {boolean} inset its parent's logo stands behind the stripes
+   * @param {string[]} below `kidStatus` of this helper's descendants, depth first, when the caller has the parent's tree */
+  subRow(v, x, shown, inset, below) {
     const t = v.t;
     const s = sizes();
     const k = x.t;
     // kumi: a kept child's row takes its own helpers into account, like a top row does.
-    const st = effectiveStatus(kidStatus(k, this.listed), this.tree(v.all, k.address).map((/** @type {any} */ s) => kidStatus(s.t, this.listed)));
+    const st = effectiveStatus(kidStatus(k, this.listed), below);
     const on = k.address === shown;
     const name = k.name || k.template || k.program?.name || k.address;
     const drawn = names.title(name, k.program?.name);
@@ -344,9 +362,9 @@ export default class Agents extends View {
     const all = [...terminals(), .../** @type {any[]} */ (shared(PROC_KIDS) ?? [])];
     this.migratePins(all);
     const now = Date.now();
-    const { list, rankOf, effective } = this.orderedAgents(all, collapsed, byPriority);
+    const { list, rankOf, effective, trees } = this.orderedAgents(all, collapsed, byPriority);
     const v = {
-      t, collapsed, byPriority, all, now, rankOf, effective,
+      t, collapsed, byPriority, now, rankOf, effective, trees,
       plate: isGlass(t) ? null : t.chrome,
       history: shared(HISTORY_KEY),
       shown: focused()?.agent,
@@ -369,12 +387,22 @@ export default class Agents extends View {
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((/** @type {any} */ s) => s.t.address)));
+    // One index and one tree per agent for this draw: the nested set, the helpers'
+    // states and the rows below reuse them instead of rescanning `all`.
+    const byParent = kidsByParent(all);
+    /** @type {Map<string, { t: any, lines: string[] }[]>} */
+    const trees = new Map();
+    const treeOf = (/** @type {string} */ addr) => {
+      let tree = trees.get(addr);
+      if (!tree) { tree = this.tree(byParent, addr); trees.set(addr, tree); }
+      return tree;
+    };
+    const nested = new Set(collapsed ? [] : list.flatMap((a) => treeOf(a.address).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     // kumi: a helper's done is its own row's news: it doesn't pull a working parent out of Working.
     // `effective` is what a row shows; `rankOf` keeps the old urgency (a blocked helper ranks
     // blocked), with only the working helper under a done parent new.
-    const subsOf = new Map(list.map((a) => [a.address, this.tree(all, a.address).map((/** @type {any} */ s) => kidStatus(s.t, this.listed))]));
+    const subsOf = new Map(list.map((a) => [a.address, treeOf(a.address).map((s) => kidStatus(s.t, this.listed))]));
     const effective = new Map(list.map((a) => [a.address, effectiveStatus(a.status, subsOf.get(a.address))]));
     const rankOf = (/** @type {import("herdr").AgentInfo} */ a) => RANK[rankStatus(a.status, subsOf.get(a.address) ?? [])] ?? RANK[a.status] ?? 0;
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || (y.since ?? 0) - (x.since ?? 0) || y.seq - x.seq);
@@ -387,7 +415,7 @@ export default class Agents extends View {
     const pinned = list.filter((a) => a.pinned);
     list = [...pinned, ...list.filter((a) => !a.pinned)];
     setAgentOrder(list.map((a) => a.address));
-    return { list, rankOf, effective };
+    return { list, rankOf, effective, trees };
   }
 
   // A row reads "space \u00b7 detail": the detail is a tab someone named or the
@@ -423,11 +451,17 @@ export default class Agents extends View {
   // An agent's row and, unless folded, its helpers' rows.
   /** @param {any} v @param {import("herdr").AgentInfo} a */
   withKids(v, a) {
-    const subs = v.collapsed ? [] : this.tree(v.all, a.address);
+    const subs = v.collapsed ? [] : v.trees.get(a.address);
     const r = this.row(v, a, subs);
     if (this.folded.has(a.address)) return [r];
     const inset = this.effStatus(v, a) === "blocked";
-    return [r, ...subs.map((/** @type {any} */ s) => this.subRow(v, s, v.shown, inset))];
+    return [r, ...subs.map((/** @type {any} */ s, /** @type {number} */ i) => {
+      // A helper's descendants are the deeper entries right after it in this tree.
+      const depth = s.lines.length;
+      let end = i + 1;
+      while (end < subs.length && subs[end].lines.length > depth) end++;
+      return this.subRow(v, s, v.shown, inset, subs.slice(i + 1, end).map((/** @type {any} */ e) => kidStatus(e.t, this.listed)));
+    })];
   }
 
   // The fold chevron; folded, the count too, colored by the most urgent one. `ink`: on a filled plate.
@@ -657,7 +691,7 @@ export default class Agents extends View {
     if (v.collapsed) return list.length * (s.row + RAIL_GAP) + s.row;
     if (list.length === 0) return s.sec + s.row;
     const agentHigh = (/** @type {any} */ a) => {
-      const kids = this.folded.has(a.address) ? 0 : this.tree(v.all, a.address).length;
+      const kids = this.folded.has(a.address) ? 0 : v.trees.get(a.address).length;
       return (this.effStatus(v, a) === "blocked" ? needHeight(s) : s.row) + kids * s.sub;
     };
     const groupHigh = (/** @type {any} */ g) => headHeight(s)
