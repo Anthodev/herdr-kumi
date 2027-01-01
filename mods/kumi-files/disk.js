@@ -43,6 +43,13 @@ const atHomeOf = (root, on) => atHomeIn(root, homeOf(on));
 export const prunedName = (root, rel, on) => prunedNameIn(root, rel, homeOf(on));
 export const prunedAbove = (root, rel, on) => prunedAboveIn(root, rel, homeOf(on));
 
+// kumi: both scripts signal these cases without relying on localized stderr.
+function checkListing(r) {
+  if (r.code === 3) throw new Error("This folder no longer exists");
+  if (r.code === 4) throw new Error("You don't have permission to read this folder");
+  if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
+}
+
 // One folder: [{ name, dir, link, broken, blocked }] (link: a link's target as written, ""
 // when it can't be read or didn't fit LIST_BUDGET, null for no link; broken: a link that
 // points nowhere; blocked: one whose target is out of reach, so whether it's there can't be
@@ -64,8 +71,17 @@ export async function listDir(path, on) {
     // past the budget ends the list (cut); a target that doesn't fit becomes "", after dir and
     // broken came from it. A target Test-Path doesn't find is asked once more, for the first
     // BLOCKED_AT_MOST: no access to it makes the link blocked, not broken.
-    const r = await exec("powershell", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); & { param($p) $rem = ${LIST_BUDGET} - 64; $cut = $false; $nb = 0; $e = [Collections.Generic.List[object]]::new(); foreach ($i in @(Get-ChildItem -LiteralPath $p -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First ${READ_AT_MOST})) { $c = 128 + 6 * $i.Name.Length; if ($c -gt $rem) { $cut = $true; break }; $rem -= $c; $rp = [bool]($i.Attributes -band [IO.FileAttributes]::ReparsePoint); $isLink = $rp -and ($i.LinkType -in 'SymbolicLink','Junction'); $t = if ($isLink) { $tg = $i.Target; if ($tg) { @($tg)[0] } else { '' } } else { $null }; $at = if ($t) { [IO.Path]::Combine([IO.Path]::GetDirectoryName($i.FullName), $t) } else { $null }; $dir = [bool]($i.PSIsContainer -and (-not $isLink -or ($at -and [IO.Directory]::Exists($at)))); $broken = $false; $blocked = $false; if ($at -and -not (Test-Path -LiteralPath $at)) { if ($nb -lt ${BLOCKED_AT_MOST}) { $nb++; try { $null = [IO.File]::GetAttributes($at) } catch [UnauthorizedAccessException] { $blocked = $true } catch { $broken = $true } } else { $broken = $true } }; if ($t) { if (6 * $t.Length -le $rem) { $rem -= 6 * $t.Length } else { $t = '' } }; $e.Add(@{ name=$i.Name; dir=$dir; link=$t; broken=$broken; blocked=$blocked }) }; ConvertTo-Json -InputObject @{ e = $e; cut = $cut } -Compress -Depth 4 } ${psQuote(path)}`], { on });
-    if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
+    const r = await exec("powershell", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); & { param($p)
+try {
+  if (-not (Get-Item -LiteralPath $p -Force -ErrorAction Stop).PSIsContainer) { exit 3 }
+  $rem = ${LIST_BUDGET} - 64; $cut = $false; $nb = 0; $e = [Collections.Generic.List[object]]::new(); foreach ($i in @(Get-ChildItem -LiteralPath $p -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First ${READ_AT_MOST})) { $c = 128 + 6 * $i.Name.Length; if ($c -gt $rem) { $cut = $true; break }; $rem -= $c; $rp = [bool]($i.Attributes -band [IO.FileAttributes]::ReparsePoint); $isLink = $rp -and ($i.LinkType -in 'SymbolicLink','Junction'); $t = if ($isLink) { $tg = $i.Target; if ($tg) { @($tg)[0] } else { '' } } else { $null }; $at = if ($t) { [IO.Path]::Combine([IO.Path]::GetDirectoryName($i.FullName), $t) } else { $null }; $dir = [bool]($i.PSIsContainer -and (-not $isLink -or ($at -and [IO.Directory]::Exists($at)))); $broken = $false; $blocked = $false; if ($at -and -not (Test-Path -LiteralPath $at)) { if ($nb -lt ${BLOCKED_AT_MOST}) { $nb++; try { $null = [IO.File]::GetAttributes($at) } catch [UnauthorizedAccessException] { $blocked = $true } catch { $broken = $true } } else { $broken = $true } }; if ($t) { if (6 * $t.Length -le $rem) { $rem -= 6 * $t.Length } else { $t = '' } }; $e.Add(@{ name=$i.Name; dir=$dir; link=$t; broken=$broken; blocked=$blocked }) }; ConvertTo-Json -InputObject @{ e = $e; cut = $cut } -Compress -Depth 4
+} catch {
+  if ($_.CategoryInfo.Category -eq 'PermissionDenied') { exit 4 }
+  if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { exit 3 }
+  throw
+}
+} ${psQuote(path)}`], { on });
+    checkListing(r);
     // kumi: an answer that isn't JSON is a failed listing, not a SyntaxError.
     let result;
     try { result = JSON.parse(r.stdout || "{}"); } catch { throw new Error("Cannot list this folder"); }
@@ -83,7 +99,7 @@ export async function listDir(path, on) {
       else throw e;
     }
     if (!read) {
-      if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
+      checkListing(r);
       read = parseListing(r.stdout);
     }
   }

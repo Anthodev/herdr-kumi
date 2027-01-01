@@ -34,7 +34,22 @@
 // can't be read. The numbers to walk are kept in order in $walks and taken from its front, and
 // the targets in W<n>, set before they're read: not one eval per link.
 export const BLOCKED_AT_MOST = 200, HOPS = 8;
-export const listScript = (most, budget) => `root=$1; set -- "$root"/* "$root"/.[!.]* "$root"/..?*; LC_ALL=C; export LC_ALL; nl='
+// kumi: globbing an unreadable folder looks like an empty listing. A parent
+// without search permission can also make test -d fail for a real folder.
+export const listScript = (most, budget) => `root=$1
+check_folder() {
+  if [ ! -d "$root" ]; then
+    parent=$root
+    while [ "\${parent%/*}" != "$parent" ]; do
+      parent=\${parent%/*}
+      if [ -d "$parent" ]; then [ -x "$parent" ] || exit 4; break; fi
+    done
+    exit 3
+  fi
+  [ -r "$root" ] && [ -x "$root" ] || exit 4
+}
+check_folder
+set -- "$root"/* "$root"/.[!.]* "$root"/..?*; LC_ALL=C; export LC_ALL; nl='
 '; n=0; i=0; last=0; links=0; rem=$((${budget}-4)); cut=; nb=0; walks=$nl; wk=; blocked=
 for p do
   i=$((i+1)); eval "L$i="
@@ -106,7 +121,8 @@ if [ "$links" -gt 0 ]; then
   done
   for k in $blocked; do printf "%s\\0" "$k"; done
 fi
-test -d "$root"`;
+set --
+check_folder`;
 
 // { entries: [{ name, dir, link, broken, blocked }], cut } from the script's output (cut: the
 // budget ended the entries; blocked: a link that points nowhere one can see, past a folder one

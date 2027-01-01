@@ -1,4 +1,6 @@
 // kumi: unlike new-menu, this can target an inactive space via props.space.
+// kumi: a choice re-finds its space when pressed, not when drawn: gone since, it starts
+// nothing (and makes no space in its place).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, knownAgents, run, closeOverlay, props, shared, setShared } from "herdr";
@@ -45,9 +47,10 @@ export default class NewInSpace extends View {
     const installed = this.agents.filter(a => a.installed);
     const start = argv => {
       closeOverlay(props().overlay);
-      if (!space) return;
-      run("space.select", { id });
-      run("tab.new", argv ? { space: id, argv } : { space: id });
+      const now = spaces().find(sp => sp.id === id);
+      if (!now) return;
+      run("space.select", { id: now.id });
+      run("tab.new", argv ? { space: now.id, argv } : { space: now.id });
     };
     const line = s.compact ? s.row + 2 : s.row;
     const v = { t, s, start, line };

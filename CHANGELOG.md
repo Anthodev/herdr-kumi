@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- fix(layout): guard update recovery, folder access and agent launches
+
 ### Changed
 
 - perf(sidebar): reuse agent trees and space data within each render

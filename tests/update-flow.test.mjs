@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { VARIANTS, markerText, variantPaths } from "../mods/kumi-tabs/panel-layout.js";
 import { main as syncInstall } from "../scripts/sync-install.mjs";
+import { MAX_RESUMES, createJournal, serializeJournal } from "../mods/kumi-tabs/update/journal.js";
 import {
   JOURNAL_ID, archivedBackupName, backupName, decodeBase64, journalId, kumiErrors, manualCommands, newKeys, resumeCommand,
   shellWord,
@@ -751,12 +752,141 @@ test("auto stages in the background, swaps at the next start, and a swap killed 
   assert.equal(scriptState(dir), "swapped");
   rmSync(join(dir, "test-stop-after"));
   const fresh = updater(f, "c");
+  await fresh.tick(); // Start resume, then probe again immediately, even before its PID may be visible.
   await settle(fresh, dir, "done");
   assert.equal(journalOf(dir).attempts, 1, "one apply.sh resume");
   assert.equal(status(f).state, "updated");
   assert.equal(read(f.home, FILES.untouched), read(W.newTree, FILES.untouched));
   assert.ok(titles(f).includes(`Kumi updated to ${NEW}`));
 });
+
+/** A copy with a controllable clock and PID probe. Record detached launches without starting apply.sh. */
+function recovery(t, fields, onProbe) {
+  const f = fixture(t);
+  const staged = fields.state === "staged";
+  put(join(f.home, "mods/kumi-tabs/install/VERSION"), `${staged ? OLD : NEW}\n`);
+  const at = new Date();
+  const id = journalId(OLD, NEW, at);
+  const dir = join(f.home, "kumi/update", id);
+  const journal = createJournal({ id, mode: "copy", from: OLD, to: NEW });
+  put(join(dir, "journal.json"), serializeJournal({ ...journal, state: "swapped", ...fields }));
+  if (!staged) put(join(dir, "state"), `${fields.state ?? "swapped"}\n`);
+
+  const io = makeIo(f), exec = io.exec, launches = [];
+  io.now = () => at.getTime() + f.offset;
+  io.exec = async (command, args, options) => {
+    if (args.at(-1) === join(dir, "pid") && onProbe?.(dir) === true) return { code: 0, stdout: "", stderr: "" };
+    if (args.includes(join(dir, "launch.sh"))) {
+      launches.push(args.at(-2));
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    return exec(command, args, options);
+  };
+  return { f, dir, io, launches };
+}
+
+for (const [attempts, command] of [[0, "resume"], [MAX_RESUMES, "rollback"]]) {
+  test(`a detached ${command} gets time to take the PID lock, but a fresh failure retries immediately`, async t => {
+    const { f, dir, io, launches } = recovery(t, { attempts, launched: new Date().toISOString() });
+    put(join(dir, "exit"), attempts ? "resume 137\n" : "swap 137\n");
+    const u = new Updater(io);
+    await u.tick();
+    await u.tick();
+    assert.deepEqual(launches, [command], "the previous exit counts only once");
+    const fresh = new Updater(io);
+    f.offset += 19_999;
+    await fresh.tick();
+    assert.equal(journalOf(dir).attempts, attempts + 1, "grace survives a reload");
+    f.offset += 1;
+    await fresh.tick();
+    assert.deepEqual(launches, [command, command], "no PID or exit by the deadline");
+    put(join(dir, "exit"), `${command} 137\n`);
+    await fresh.tick();
+    assert.deepEqual(launches, [command, command, command], "the new exit ends the grace period");
+  });
+}
+
+test("only the new lock owner consumes a failed resume and starts the last retry", async t => {
+  const { dir, io, launches } = recovery(t, { attempts: 1 });
+  const a = new Updater(io, { owner: "a" });
+  const b = new Updater(io, { owner: "b" });
+  await a.tick(); // Resume #2.
+  await a.tick(); // Still waiting for its PID; the lock must remain available for takeover.
+  await b.tick();
+  assert.equal(parseJson(read(dirname(dir), "lock")).owner, "b");
+  put(join(dir, "exit"), "resume 137\n");
+  await a.tick();
+  assert.equal(journalOf(dir).attempts, 2);
+  assert.equal(read(dir, "exit"), "resume 137\n");
+  await b.tick();
+  assert.deepEqual(launches, ["resume", "resume"]);
+  assert.equal(journalOf(dir).attempts, MAX_RESUMES);
+});
+
+test("a small backward clock adjustment does not skip a detached resume's grace", async t => {
+  const { f, dir, io, launches } = recovery(t, { attempts: 1 });
+  const u = new Updater(io);
+  await u.tick();
+  f.offset -= 100;
+  await u.tick();
+  assert.deepEqual(launches, ["resume"]);
+  assert.equal(journalOf(dir).attempts, 2);
+  f.offset += 20_100;
+  await u.tick();
+  assert.deepEqual(launches, ["resume", "resume"]);
+});
+
+test("a staged swap waits for a live PID even after grace expires", async t => {
+  let alive = true;
+  const launched = new Date().toISOString();
+  const { f, dir, io } = recovery(t, { state: "staged", launched }, () => alive);
+  f.offset = Date.parse(launched) - io.now() + 20_000;
+  put(join(dir, "stage/marker"), "staged");
+  const u = new Updater(io);
+  await u.tick();
+  assert.equal(journalOf(dir).state, "staged");
+  assert.equal(read(dir, "stage/marker"), "staged");
+  alive = false;
+  await u.tick();
+  assert.equal(journalOf(dir).state, "aborted");
+});
+
+test("Undo does not mistake the successful swap's exit for a failed rollback", async t => {
+  const { dir, io, launches } = recovery(t, { state: "done", settled: true });
+  put(join(dir, "exit"), "swap 0\n");
+  const u = new Updater(io);
+  await u.undo();
+  await u.tick();
+  assert.deepEqual(launches, ["rollback"]);
+  assert.equal(journalOf(dir).attempts, 0);
+});
+
+test("a late swap exit cannot end Undo's launch grace, but a failed rollback can", async t => {
+  const { dir, io, launches } = recovery(t, { state: "done", settled: true });
+  const u = new Updater(io);
+  await u.undo();
+  put(join(dir, "exit"), "swap 0\n"); // launch.sh wrote this after Undo cleared the old exit.
+  await u.tick();
+  assert.deepEqual(launches, ["rollback"]);
+  assert.equal(journalOf(dir).attempts, 0);
+  put(join(dir, "exit"), "rollback 137\n");
+  await u.tick();
+  assert.deepEqual(launches, ["rollback", "rollback"]);
+  assert.equal(journalOf(dir).attempts, 1);
+});
+
+for (const attempts of [1, MAX_RESUMES]) {
+  test(`apply.sh finishes during the PID probe (attempts: ${attempts}): no extra resume or rollback`, async t => {
+    const { f, dir, io, launches } = recovery(t, { attempts }, dir => put(join(dir, "state"), "done\n"));
+    const u = new Updater(io);
+    await u.tick();
+    await u.tick();
+    assert.deepEqual(launches, []);
+    assert.equal(journalOf(dir).attempts, attempts);
+    assert.equal(journalOf(dir).settled, true);
+    assert.equal(status(f).state, "updated");
+  });
+}
 
 test("herdr-app check refusing a new mod stops the update before anything moves", async t => {
   const f = copyHome(t);
