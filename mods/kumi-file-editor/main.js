@@ -44,6 +44,7 @@ import * as diff from "./diff.js";
 import * as remote from "./remote.js";
 import * as fieldKeys from "./fieldkeys.js";
 import * as previews from "./preview.js";
+import { Browser, browserAvailable } from "./browser.js";
 import * as mediaZoom from "./media-zoom.mjs";
 import { formatShortcut } from "./shortcut.js";
 import { scanMarkdownImages } from "./markdown-images.mjs";
@@ -278,6 +279,8 @@ const EDITS = {
 };
 
 export default class FileEditor extends View {
+  browser = new Browser();
+
   init(_props, cx) {
     const menu = props()?.tabMenu;
     if (menu) {
@@ -334,6 +337,7 @@ export default class FileEditor extends View {
 
   // The pane is going (or the app): what was typed is kept for the next time.
   async close() {
+    this.closed = true;
     if (this.menu) return;
     this.store();
     if (this.tab) this.say(null);
@@ -1438,6 +1442,16 @@ export default class FileEditor extends View {
     }
   }
 
+  // kumi: only the saved file, not the snapshot's draft. A button can
+  // outlive the document its side showed, and the reply can outlive the tab.
+  openInBrowser(d, cx) {
+    if (d?.kind !== "html" || !d.state) return;
+    const { state, path, on } = d, tab = this.tab ?? focused()?.tab;
+    this.browser.open(cx, path, on, () => !this.closed && this.doc() === d && d.state === state &&
+      d.path === path && d.on === on && d.kind === "html" &&
+      d.notice !== "gone" && !d.saving && focused()?.tab === tab);
+  }
+
   // A key command (keys.json), or a button here.
   command(name, cx) {
     const side = this.cur, d = this.doc(), f = side.find;
@@ -1455,13 +1469,7 @@ export default class FileEditor extends View {
       if (d.preview && !d.markdown) this.unpreview(d, null, cx);
       return this.openFind(name === "replace");
     }
-    if (name === "open-browser" && d?.kind === "html") {
-      const { path, on } = d;
-      return cx.spawn(async cx => {
-        try { cx.open_url(await previews.openBrowser(path, on)); }
-        catch (e) { notify({ title: "Couldn't open the HTML file", body: String(/** @type {any} */ (e).message ?? e), level: "error" }); }
-      });
-    }
+    if (name === "open-browser") return this.openInBrowser(d, cx);
     if (name === "open-link" && d?.state && !d.preview) {
       const url = edit.urlAt(d.text, d.state.selected_range());
       if (url) openWeb(url, cx);
@@ -1722,7 +1730,7 @@ export default class FileEditor extends View {
       .when(Boolean(o.off), el => el.opacity(0.4))
       .hover(st => st.bg(t.hover).text_color(t.foreground))
       .tooltip(tip)
-      .on_click((_e, cx) => { if (!o.off) action(cx); cx.notify(); })
+      .on_click((e, cx) => { if (!o.off && !(o.single && e.click_count > 1)) action(cx); cx.notify(); })
       .child(o.plain ? label : label.toUpperCase());
   }
 
@@ -1803,8 +1811,11 @@ export default class FileEditor extends View {
           });
         }));
     }
-    if (d?.kind === "html") out.push(this.button(t, `fe-browser-${k}`, "Open in Browser",
-      "Open the saved HTML file and its project assets in your browser", does("open-browser")));
+    if (d?.state && d.kind === "html" && d.notice !== "gone" && browserAvailable(d.path)) {
+      out.push(this.button(t, `fe-browser-${k}`, "Open in Browser",
+        "Open the saved HTML file and its project assets in your browser",
+        cx => { this.enter(side); this.openInBrowser(d, cx); }, { single: true, off: d.saving }));
+    }
     if (d?.kind === "image" && d.media && !d.mediaError) out.push(this.button(t, `fe-reload-image-${k}`, "Reload",
       "Reload this image", cx => this.refreshPreview(d, cx, true), { off: Boolean(d.previewJob) }));
     return out;

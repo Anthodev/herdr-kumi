@@ -8,6 +8,11 @@
 // `clicks` (what a click runs). A destination is read only from `action.args` (a terminal, a
 // pane, a tab id), never from free text; the one fallback is Herdr's own agent alert, whose
 // "<space> / <tab>" body must match exactly one tab. Unresolved: no card, no invented number.
+//
+// Source: a notification with no card (a terminal.peek, a pane.focus by terminal, an agent seen
+// nowhere) still carries `source` — its program, or `{ terminal: true }` for a plain terminal —
+// resolved from the same structured action, so the toast glyphs who sent it. Only an action that
+// shows its target can make that target the sender; a target that is gone names nobody.
 
 import * as alias from "./alias.js";
 // The tab strip's own title and lead pane (synced from lib/pane-label.js, as in kumi-tabs).
@@ -254,6 +259,37 @@ function clicksOf(p, world, ctx) {
   return [a];
 }
 
+/** The program a showing action points at, for the toast's glyph when no card stands: its pane's,
+ *  then its agent's, then its terminal's. A shell, no program, or a program Hide Names would mask
+ *  is a plain terminal (`{ terminal: true }`), never the raw sensitive word. Null when the action
+ *  shows nothing, or its target is gone. `terminal.show`'s pane is a destination, not the sender. */
+function sourceOf(p, world, hide) {
+  const found = sourceTarget(p.action ?? null, world);
+  if (!found) return null;
+  const { program } = found;
+  const name = typeof program?.name === "string" ? program.name.trim() : "";
+  if (!name || program?.shell || (hide && hide(name) !== name)) return { terminal: true };
+  return { program };
+}
+
+/** The showing action's target and its program (`{ program }`, its program maybe null), or null
+ *  when the action shows nothing or the target is gone. By pane, only a terminal pane counts. */
+function sourceTarget(a, world) {
+  const args = a?.args ?? {};
+  if (a?.name === "pane.focus" && typeof args.pane === "string") {
+    const pane = (world.panes ?? []).find((pn) => pn?.pane === args.pane) ?? null;
+    return pane && !pane.mod && pane.terminal ? { program: pane.program ?? null } : null;
+  }
+  if (!a || !["agent.focus", "pane.focus", "terminal.peek", "terminal.show"].includes(a.name)
+    || typeof args.terminal !== "string" || !args.terminal) return null;
+  const address = args.terminal;
+  const pane = (world.panes ?? []).find((pn) => pn?.terminal === address) ?? null;
+  const agent = (world.agents ?? []).find((x) => x?.address === address) ?? null;
+  const term = (world.terminals ?? []).find((t) => t?.address === address) ?? null;
+  if (!pane && !agent && !term) return null;
+  return { program: pane?.program ?? agent?.program ?? term?.program ?? null };
+}
+
 // Herdr's agent alert: the one notification whose body opens with a "<space> / <tab>" place.
 const isAgentAlert = (p) => p.action?.name === "agent.focus" && AGENT.test(String(p.title ?? ""));
 
@@ -337,7 +373,8 @@ function cardOf(p, world, hidden, ctx, shownText) {
 // drawn and real (Copy copies the real one), complete `details` for fixed toasts and for attached
 // cards of either height (their space is a marker and their tab title can truncate),
 // `card` (the attached space/number/tab/message, or null) and `clicks` (what a click runs).
-// `details` is built from the drawn text only, never the raw one.
+// `details` is built from the drawn text only, never the raw one. `source` is the glyph's sender
+// when there is no card (see the header), null beside a card and for a login.
 export function present(p, world, hidden) {
   const fitHeight = Boolean(p.fitHeight);
   const real = { title: String(p.title ?? ""), body: String(p.body ?? "") };
@@ -345,8 +382,10 @@ export function present(p, world, hidden) {
   const ctx = contextOf(p, world);
   const clicks = clicksOf(p, world, ctx);
   const name = loginName(real.body);
+  const hideText = hidden ? hider(world) : null;
   if (!name) {
     const card = cardOf(p, world, hidden, ctx, shownText);
+    const source = card ? null : sourceOf(p, world, hideText);
     let details = fitHeight ? null : joinLines(shownText.title, shownText.body);
     if (card) details = joinLines(card.space, `${card.number} ${card.title}`, card.message);
     return {
@@ -357,6 +396,7 @@ export function present(p, world, hidden) {
       fitHeight,
       action: p.action ?? null,
       card,
+      source,
       clicks,
     };
   }
@@ -373,6 +413,7 @@ export function present(p, world, hidden) {
     fitHeight,
     action: p.action ?? null,
     card: null,
+    source: null,
     clicks,
   };
 }

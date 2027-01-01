@@ -1,6 +1,7 @@
 // Preview files are staged under data/, where GPUI's image loader can read them.
 // Each version gets a new path so GPUI cannot reuse a texture from an earlier render.
 import { appHome, exec, home, window as app } from "herdr";
+import { htmlHelper, isHtml } from "./browser.js";
 import { sh } from "./sh.js";
 import { documentPreview, renderPage, forgetTools } from "./documents.js";
 import { mkdir, unlink, writeFile } from "fs/promises";
@@ -57,7 +58,7 @@ export function format(path) {
   if (/\.(xlsx?|ods)$/i.test(path)) return "sheet";
   if (/\.pdf$/i.test(path)) return "pdf";
   if (/\.svg$/i.test(path)) return "svg";
-  if (/\.html?$/i.test(path)) return "html";
+  if (isHtml(path)) return "html";
   if (/\.csv$/i.test(path)) return "csv";
   if (/\.(md|markdown|mdx)$/i.test(path)) return "markdown";
   return null;
@@ -342,9 +343,6 @@ export function svgDimensions(text) {
     ? { width: box[2], height: box[3], viewBox: true } : null;
 }
 
-// kumi: the helper is in this clone's folder.
-function htmlHelper() { return `${appHome()}/mods/kumi-file-editor/html-preview.py`; }
-
 function python(args, timeout) {
   return checked("python3", [htmlHelper(), ...args], { timeout });
 }
@@ -365,10 +363,6 @@ export async function readTextPreview(kind, path, on, text) {
     await discard(dir);
     throw error;
   }
-}
-
-export async function openBrowser(path, on) {
-  return python(["browser", path, on ?? ""], 12000);
 }
 
 export function textInfo(text) {

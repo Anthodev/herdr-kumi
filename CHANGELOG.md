@@ -5,6 +5,10 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+### Added
+
+- feat(layout): add session scopes, HTML browser actions and safer space controls
+
 ### Fixed
 
 - fix(layout): guard update recovery, folder access and agent launches

@@ -17,6 +17,7 @@ export function menuItems(m, mac) {
       preview && ["float", "Quick look"],
       preview && ["tab", "Open in tab"],
       file && ["preview", "Preview in panel"],
+      file && m.browser && ["browser", "Open in Browser"],
       m.local && file && ["open", "Open with default app"],
       m.local && !m.gone && ["reveal", mac ? "Reveal in Finder" : "Show in folder"]],
     [["copy-rel", "Copy relative path"], ["copy-abs", "Copy absolute path"]],

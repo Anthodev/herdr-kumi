@@ -157,7 +157,9 @@ def snapshot(path, machine, draft, output, home):
 
 
 def serve(path, machine):
-    with Server(Project(path, machine), static=False) as server:
+    project = Project(path, machine)
+    project.read(project.path.relative_to(project.root).as_posix())
+    with Server(project, static=False) as server:
         print(server.url, flush=True)
         sys.stdout.close()
         server.timeout = 15

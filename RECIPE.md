@@ -70,7 +70,7 @@ the window, with quotas and machine stats on the bottom edge.
   processes, checked every 5 s when Herdr reports the local foreground PID. Linux and WSL
   read `/proc` directly. macOS uses one `ps` snapshot and, when opening a pi-jar transcript,
   `lsof` to match the working directory and process age against sessions in `$TMPDIR` and
-  `/tmp`. Ambiguous matches stay unread. Native Windows uses Windows PowerShell 5.1 and
+  `/tmp`. Ambiguous matches stay unread. A child whose name is a shared interpreter (Node, Bun, Python, a shell, `npx`, `uv`) is never taken for Pi on its name alone: on Linux it needs Pi evidence in its argv entry point or its pi-jar environment, on macOS a positive argv probe of that one process (a failed probe is retried, a known non-Pi argv is remembered, and a reused PID loses its label); a worker under a Node foreground is never promoted to the agent root, and a zombie is no row. A finished terminal still links its live descendants to the family — only live rows take a place in the tree — and a loop in the parent chain ends that chain, not the draw. Native Windows uses Windows PowerShell 5.1 and
   CIM, without Git Bash or WSL, and requires pi-jar's explicit `--session-dir` to distinguish
   a worker from other Node processes. Process rows have no terminal to stop.
   The tree also includes pi's in-process
@@ -78,7 +78,7 @@ the window, with quotas and machine stats on the bottom edge.
   Claude Code's and omp's, which run inside their parent and are read from the transcripts
   beside its session (one listing every 5 s). The **Sub-agents** option starts the trees open or
   folded; a click on an agent's chevron keeps the exception.
-  A space's **+** opens a terminal or an installed agent in that space.
+  A space's **+** opens a terminal or an installed agent in that space, re-finding the space when the choice is pressed: one gone since the menu was drawn starts nothing and creates no space in its place. Closing from the space menu asks again in place — the first **Close** press arms the row for four seconds, renamed **Press again to close it** (or with its tab count, **Press again to close its N tabs**, singular for one); a second press inside the arm closes confirmed, so Herdr asks nothing more, the arm lapsing after four seconds, any other menu choice dropping it, and a space gone by the second press closing nothing. The close shortcut still runs Herdr's own `space.close`.
 - **Sub-agent actions.** **Parent** focuses the parent pane from a transcript tab or
   floating window. Only the floating window has **Kill**. Click once to arm, then
   again on the same child within four seconds. A crossed, dimmed button explains
@@ -108,7 +108,7 @@ the window, with quotas and machine stats on the bottom edge.
   instead: `pi-context.js` follows its RPC v1 `status` snapshots and notifications into the same
   tree, **Kill** stays reserved to `@tintinweb/pi-subagents`, and a conversation is
   available only when a session path is reported. After a Kumi update, reload Pi to
-  load the updated context extension.
+  load the updated context extension. Its foreground launches now appear at `tool_execution_start` — a single, chain, parallel or workflow run labelled from the call until a run id links it, never bound by role alone — a detached single run stays after its tool call ends, and `agent_end` clears the foreground rows that are not detached; all of it stays read-only.
 - **Agents.** Group by space, then by state. An agent that needs you (**NEED**) is
   the one filled red block of the list, hatched at its edge. **DONE** is a filled
   plate, **RUN** an outlined one whose mark breathes, **IDLE** a quiet outline.
@@ -118,7 +118,41 @@ the window, with quotas and machine stats on the bottom edge.
   what it saw: a stretch with Herdr closed or under another layout stays empty.
   The strip reads `working` while one of the agent's sub-agents works, as its row
   does, unless the agent itself needs you; sub-agents have no strip of their own.
-  Selecting a listed agent focuses its pane.
+  Selecting a listed agent focuses its pane. A pane-less helper that
+  needs you counts for its closest listed agent in the status bar — count and
+  click to the longest-waiting go by the earliest such wait — while a helper Herdr
+  lists in its own right keeps its own entry.
+- **Sessions.** The panel's **Space** / **Repository** / **All** segments under its head choose
+  what the list is limited to, starting at the block prop's `scope` (default **Repository**).
+  **Space** is the shown space's live terminal folders alone (else the space's own folder,
+  else home); **Repository** adds each folder's repo top, asked of `git` once per folder;
+  **All** is every session and does not move when the space changes, though the folders keep
+  being tracked for the next narrower choice. No shown space: Space and Repository list
+  nothing, never silently everything. A `git` answer arriving after the scope or space
+  changed is dropped, and a stale top never widens a later list. Switching scope keeps the
+  query and transcript hits and re-limits at once.
+- **Open in Browser.** Three entry points, one helper (`lib/browser.js`, copied into each mod):
+  **Open in Browser** in a Files row's menu — only for an HTML row that is there to read
+  (not a folder, gone, broken or blocked row, nor one git says deleted; local or remote
+  alike) — the button of that name in a `kumi-preview` HTML preview, tab, split or floating
+  Quick look, and the `kumi-file-editor` toolbar button for a saved HTML document (hidden
+  once the file is gone, disabled while it saves). Each runs `python3` on
+  `mods/kumi-file-editor/html-preview.py browser <file> <machine>` (12 s), which spawns its own
+  `serve` on an ephemeral `127.0.0.1` port under a token URL (path quoted, token 32 chars;
+  a malformed or failed answer is rejected and the preview is left in place, with a
+  `Couldn't open in browser` notice naming `python3` and the saved file). Herdr opens the
+  URL in the default browser; the server serves the saved file and assets under the project
+  root (repo top when in one, 8 MiB−1 per asset, remote reads through `hc exec` on that
+  machine) and stops after 15 idle minutes. An unsaved editor draft is never read, sent or
+  flushed, and a reply arriving after its document, preview, panel, space or tab moved on —
+  or while the window is hidden — opens nothing; a second click while one is opening is
+  ignored. No browser binary is launched here: the named Chrome/Chromium binaries in the
+  helper belong to the editor's HTML snapshot, not to this. While Hide Names is on
+  (`names.hidden`), no entry point is offered, button or menu item.
+- **Files listings.** A folder that is gone and one that cannot be read say so in words —
+  `This folder no longer exists` / `You don't have permission to read this folder` — from
+  exit codes in the listing scripts (POSIX and PowerShell alike), not from localized stderr;
+  a parent without search permission reads as the second, not the first.
 - **Tabs and panels.** Tab and pane titles describe the work in front. A split
   tab's map follows its real arrangement, read from the core's document; when
   that can't be read (on Windows, or with its machine away), it only counts the
@@ -186,7 +220,7 @@ gutters there, at every scroll, without `setShared`, which would redraw every mo
 | Sidebar chrome | `kumi-side` draws the header (`part: "top"`) and footer (`part: "foot"`). |
 | Spaces and agents | `kumi-spaces` lists all panes (`panes: "all"`) and opens `kumi-new` for the target space. `kumi-agents` fits the `agents` block to its visible rows in automatic mode. Both open `kumi-subagent` as a floating window (or tab) for sub-agents without a terminal. |
 | Work area | `kumi-tabs` draws tabs and panel buttons. `kumi-pane` draws pane headers and the context meter; `terminalHistory: true` maps mouse Back/Forward. |
-| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button like any other panel's. |
+| Right panel | `kumi-files`, `kumi-project-search`, `kumi-sessions` and the optional `gitlab-reviews` companion. `kumi-files` shows a file in `kumi-preview`: a tab (Enter), or the floating Quick look (Space), whose Copy button copies the selection, else the whole file (Ctrl+C copies a rendered Markdown selection). The sessions panel picks up new conversations as their transcripts appear. Use **Refresh** in its header to rescan without clearing the search. Its `scope` prop (`space` / `repository` / `all`, default `repository`) only chooses the starting scope; the panel's own Space / Repository / All choice takes it from there (`sessions.js`: `scopeOf`, `spaceFoldersOf`, `scopedRoots`). `kumi-preview` and `kumi-file-editor` offer **Open in Browser** for saved HTML beside their other controls, and the Files menu offers it per row (see [Open in Browser](#how-it-behaves)). The `gitlab` stack child carries no probe: the Panels choice shows the panel (and its button) only when `gitlab-reviews` is installed, and `kumi-tabs` draws its button like any other panel's. |
 | Status | `kumi-quota` shows remaining quotas (`showRemaining: true`); `kumi-stats` reads shared state from the zero-height `kumi-machine-stats` block. `kumi-hide-names` opens the row: the agents that need you, their number, the machine and its branch, the palette's key. The layout carries no block or option for `back-and-forward` or `quick-actions`: the Back/Forward and Quick Actions keys (and pane mouse Back/Forward) call those external mods when installed. |
 
 Use `space.select`, `pane.focus` and `tab.new` for navigation and launch.
@@ -215,7 +249,15 @@ agents mod resizes its own block using
 For an `agent.focus` finish, close the toast before drawing if the target terminal
 has a parent or if Pi on that terminal still has a `pi-subagents` record in
 `working` or `blocked`. Completed records stay in `terminal.records`; they must
-not hide the final toast. Keep “needs you” alerts and errors visible.
+not hide the final toast. Keep “needs you” alerts and errors visible. A toast
+with no card glyphs its source instead of the posted icon — the program's logo,
+or a plain terminal's `$` for a shell, no program, or a program Hide Names
+would mask — resolved only from a showing action (`agent.focus`,
+`terminal.peek`, `terminal.show`, `pane.focus` by terminal or by a terminal
+pane) whose target still exists; a `terminal.show` pane is a destination, not
+a sender, and kill/close/undo and mod-pane actions name nobody. With no
+source the posted icon stands, a card glyphs its own program, and a login
+toast carries no source.
 The zero-width `quick-terminal` block (`kumi-quick-terminal`) listens for
 Alt+Shift+T. The controller queues presses with the active space and tab IDs
 and the pane's folder captured at key receipt. It parks one native shell per
@@ -350,6 +392,8 @@ chosen).
 | Status (`kumi.update`) | `idle`, `checking`, `available`, `downloading`, `staged`, `applying`, `updated`, `conflict`, `error`, `manual` |
 | Journal (`kumi/update/<id>/journal.json`) | `idle` → `downloading` → `verified` → `planned` → `staged` → `swapping` → `swapped` → `finishing` → `done`; `rolling-back` → `rolled-back` after a failed swap or an Undo; `aborted` before the swap (a conflict, an error) |
 
+The launch handoff is claimed by compare-and-swap on the journal text and script before acting on a suspect launch: a detached `apply.sh` that has not taken its PID lock yet is waited out for `LAUNCH_GRACE_MS` in either direction (a small backward clock step does not skip the grace), a staged swap with a live PID is waited on however old the launch is, a previous run's `exit` is consumed before a relaunch or an Undo launch records its own, and an exit written by the swap's launcher is never read as a failed rollback.
+
 - **Journal.** `<id>` is `<UTC time>-<from>-<to>`. Each step is written to the journal (a
   compare-and-swap write) before it runs. Up to `staged`, any step can be redone; after it,
   `apply.sh` owns the state (its `state` file). A swap reloads `kumi-tabs` and strands the old
@@ -413,6 +457,9 @@ real `apply.sh` against a temporary Herdr home.
 ## Watch out
 
 - Shell-only spaces must work without Git, an agent or a Jujutsu panel.
+- The space menu's **Close** arm lives in `kumi-side`'s menu only: four seconds, dropped by any other choice, and the second press runs `space.close` with `confirmed: true`. The close shortcut and any other caller keep Herdr's own asking; do not move the arm into them.
+- Sessions' **Repository** widening asks `git` for a folder's top once, in the panel: an answer landing after the scope or the space changed is dropped (its pending tops are cleared), and a top kept for a folder no longer shown must never widen the list (`scopedRoots` reads only the folders shown).
+- **Open in Browser** checks at click and again at reply (`lib/browser.js`): the file must still be the saved HTML, the panel/preview/tab still current, the window visible and Hide Names off. A draft, a gone file or a stale click opens nothing; keep the preview where it is even when the helper fails.
 - An agent block must resize after paint, only when the height changes and
   outside `checking()`; otherwise the layout can redraw in a loop.
 - Theme and Glass changes use theme files and the generated Glass layout,
@@ -548,6 +595,23 @@ real `apply.sh` against a temporary Herdr home.
   hover. Theme and density changes keep sidebar, tab bar, headers and status
   bar in step. Test Glass on macOS and the Glass opacity control on Linux,
   including switching appearance and returning to Default.
+- Sessions: from **Space** (the shown space's folders alone, no repo widening) to
+  **Repository** (default; a repo's sessions join in once `git` answers) to **All** (every
+  session, unmoved by a space switch), and back; with no space shown, the first two list
+  nothing; a search and its transcript hits survive the switching.
+- Open in Browser: from the Files menu (remote HTML included; a gone, broken or deleted
+  row offers none), from a preview in a tab and in the floating Quick look, and from the
+  editor on a saved document — an unsaved draft never reaches the browser, the preview
+  stays up, and a second click while opening does nothing. With Hide Names on, none of
+  the three is offered. A missing `python3` warns and leaves the preview alone.
+- Space menu **Close**: the first press arms with its tab count (`its 3 tabs`, `it` for
+  one), a second press in four seconds closes confirmed, the arm lapses or drops on
+  another choice and re-arms instead of closing, and a space gone by the second press
+  closes nothing. The close shortcut still asks Herdr's own question.
+- Toasts: a cardless notification glyphs its source program (a tool's logo), a plain
+  terminal's `$` for a shell, and the posted icon when no source is known; kill, close
+  and mod-pane actions stay generic, a gone target names nobody, and under Hide Names a
+  masked program draws as a plain terminal.
 - An accent picked for Dark or Light also shows on its Glass version and leaves
   the other families alone. The first swatch brings the theme's own back, and the
   shipped theme files have not changed. With Kanji off, no Japanese word is left

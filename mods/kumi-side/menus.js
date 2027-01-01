@@ -12,12 +12,18 @@ import { monoFont, rail, sizes } from "./eva.js";
 // wraps; up/down keep driving the menu items, so the colors never trap them.
 const ALL_COLORS = [...PALETTE, ...PALETTE2];
 
+// How long a first press on Close stands, as the other press-again confirmations.
+const CLOSE_ARM_MS = 4000;
+
 /**
  * One menu row: its label and icon, an optional shortcut hint, check or separator, and
  * what picking it does (each action closes the menu first).
  * @typedef {{ label: string, icon: string, hint?: string, checked?: boolean,
- *   separated?: boolean, action: () => void }} MenuItem
+ *   separated?: boolean, action: (cx?: any) => void }} MenuItem
  */
+
+/** The armed Close row's words, with the tab count it would take with it. @param {number} tabs */
+const closeSure = (tabs) => tabs > 1 ? `Press again to close its ${tabs} tabs` : "Press again to close it";
 
 // kumi: a machine's label in the menu, as if/else (no nested ternaries).
 const machineLabel = (name, hidden) => {
@@ -83,6 +89,8 @@ export class SidebarMenu {
     this.options = options;
     this.at = 0;
     this.colors = false;
+    this.closeArmed = false;
+    this.closeTimer = null;
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (options.menu !== "space") {
@@ -108,6 +116,21 @@ export class SidebarMenu {
         }
       } catch {}
     });
+  }
+
+  dropCloseArm() {
+    this.closeArmed = false;
+    this.closeTimer?.cancel?.();
+    this.closeTimer = null;
+  }
+
+  /** The first press on Close: it stands four seconds, then the row is plain again. @param {any} cx */
+  armClose(cx) {
+    this.closeTimer?.cancel?.();
+    this.closeArmed = true;
+    this.closeTimer = cx?.timer?.after(CLOSE_ARM_MS, (/** @type {any} */ timerCx) => {
+      if (this.closeArmed) { this.closeArmed = false; this.closeTimer = null; timerCx.notify(); }
+    }) ?? null;
   }
 
   /** @returns {MenuItem[]} */
@@ -140,11 +163,8 @@ export class SidebarMenu {
     const { space: id } = this.options;
     const hintFor = (/** @type {string} */ name) => formatShortcut(keys().find(b => b.section === "global"
       && (b.action === name || b.action === `${name}:${id}`))?.keys, window()?.platform === "macos");
-    const command = (label, icon, name) => ({ label, icon, hint: hintFor(name), action: () => {
-      closeOverlay(props().overlay);
-      run(name, { id });
-    } });
     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
+      this.dropCloseArm();
       closeOverlay(props().overlay);
       openOverlay({ mod: "worktree", kind: "dialog",
         ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
@@ -153,13 +173,23 @@ export class SidebarMenu {
     return [
       // kumi: one dialog for the name and the marker, instead of the native rename prompt.
       { label: "Edit space…", icon: "square-pen", action: () => {
+        this.dropCloseArm();
         closeOverlay(props().overlay);
         openSpaceEditor(id);
       } },
       ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
-      { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } },
-      { ...command("Close", "x", "space.close"), separated: true },
+      { label: "Color", icon: "circle-check", action: () => { this.dropCloseArm(); this.colors = !this.colors; this.colorAt = -1; } },
+      // kumi: press again, with its tab count, is the only asking: the second press closes
+      // confirmed, so Herdr asks nothing more; a space gone by then closes nothing.
+      { label: this.closeArmed ? closeSure(spaces().find(s => s.id === id)?.tabs?.length ?? 0) : "Close",
+        icon: this.closeArmed ? "check" : "x", hint: this.closeArmed ? undefined : hintFor("space.close"), separated: true,
+        action: (cx) => {
+          if (!this.closeArmed) { this.armClose(cx); return; }
+          this.dropCloseArm();
+          closeOverlay(props().overlay);
+          if (spaces().some(s => s.id === id)) run("space.close", { id, confirmed: true });
+        } },
     ];
   }
 
@@ -207,9 +237,10 @@ export class SidebarMenu {
           const step = e.key === "right" ? 1 : count - 1;
           if (this.colorAt < 0) this.colorAt = e.key === "right" ? 0 : count - 1;
           else this.colorAt = (this.colorAt + step) % count;
-        } else if (e.key === "enter") {
+        // kumi: a held Enter repeats — the deliberate press arms Close, its repeats must not confirm it.
+        } else if (e.key === "enter" && !e.is_held) {
           if (this.colors && this.colorAt >= 0) this.chooseColor(ALL_COLORS[this.colorAt][0]);
-          else menu[this.at]?.action();
+          else menu[this.at]?.action(cx);
         } else return;
         cx.stop_propagation();
         cx.notify();
@@ -220,7 +251,7 @@ export class SidebarMenu {
           .text_color(t.foreground).when(i === this.at, el => el.bg(t.selected).child(rail(t.accent))).hover(st => st.bg(t.hover)).cursor_pointer()
           .on_click((_e, cx) => {
             this.at = i;
-            item.action();
+            item.action(cx);
             cx.notify();
           })
           .child(icon(item.icon, 14).text_color(t.muted))

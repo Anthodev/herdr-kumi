@@ -205,6 +205,40 @@ test("Pi finished between pi-subagents closes the overlay at once and draws no b
   state.terminals = []; state.closed = [];
 });
 
+test("a toast with no card glyphs its source: a tool's logo, a plain terminal's $, else the posted icon", () => {
+  const make = { name: "Make", icon: "icons/make.svg", tint: true, agent: false, shell: false };
+  const all = (root) => [root, ...(root?.children ?? []).flatMap(all)];
+  const draw = (toast, panes, terminals = []) => {
+    Object.assign(state, {
+      theme, density: undefined, kanji: undefined, space_marks: undefined, "names.hidden": false,
+      spaces: [{ id: "dest", name: "Atelier", active: true, tabs: [{ id: "tab", name: "Revue", named: true, index: 2 }] }],
+      panes, terminals, toast,
+    });
+    return new Toast().render();
+  };
+  const peek = (terminal, extra = {}) => ({ title: "Build finished", level: "success", action: { name: "terminal.peek", args: { terminal } }, overlay: "o-tool", ...extra });
+  // A tool in a terminal: its logo stands where the card's would, before the untouched words.
+  let root = draw(peek("t-make"), [{ pane: "p-make", terminal: "t-make", tab: "tab", focused: false, program: make, title: null }], [{ address: "t-make", program: make }]);
+  let nodes = all(root);
+  assert.ok(nodes.some(n => n.kind === "svg" && n.arg === make.icon), "the tool's own logo");
+  assert.ok(nodes.some(n => n === "Build finished"), "the poster's words stay whole");
+  assert.equal(root.children.length, 4, "plate, source glyph, words, dismiss");
+  // The known source wins over a posted icon.
+  root = draw(peek("t-make", { icon: "icons/bell.svg" }), [{ pane: "p-make", terminal: "t-make", tab: "tab", focused: false, program: make, title: null }]);
+  nodes = all(root);
+  assert.ok(nodes.some(n => n.kind === "svg" && n.arg === make.icon));
+  assert.ok(!nodes.some(n => n.kind === "image" && n.arg === "icons/bell.svg"), "no posted bell beside the tool's logo");
+  // A plain shell terminal: Kumi's `$` box, no shell name drawn.
+  root = draw(peek("t-shell"), [{ pane: "p-shell", terminal: "t-shell", tab: "tab", focused: false, program: { name: "zsh", shell: true }, title: null }]);
+  nodes = all(root);
+  assert.ok(nodes.some(n => typeof n === "string" && n === "$"), "a plain terminal's mark");
+  assert.ok(!nodes.some(n => n === "zsh"), "the shell's name never stands in");
+  // No source known: the posted icon stands, as before.
+  root = draw({ title: "Saved", level: "success", icon: "icons/bell.svg", overlay: "o-plain" }, []);
+  assert.ok(all(root).some(n => n.kind === "image" && n.arg === "icons/bell.svg"));
+  state.terminals = [];
+});
+
 test("the mod-local marker reader stays in sync with Spaces", () => {
   const read = path => readFileSync(new URL("../mods/" + path, import.meta.url), "utf8");
   const source = read("kumi-spaces/space-mark.js");

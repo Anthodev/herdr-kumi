@@ -16,9 +16,10 @@
 // keys, the context menu as a popup of this mod. See THIRD_PARTY_NOTICES.md.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, Popup, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, spaces, panes, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run } from "herdr";
+import { appHome, spaces, panes, focused, layout, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run } from "herdr";
 import { newPace, due, changed as changeDue, started, ended } from "./pace.js";
 import { iconFor } from "./icon.js";
+import { Browser, browserAvailable } from "./browser.js";
 import { listDir, buildIndex, diskSearch, kinds, prunedName, realPath, homeOf } from "./disk.js";
 import { INDEX_PATHS } from "./disk-rules.js";
 import { listFiles, emptyGit, NEW, MODIFIED, DELETED } from "./git.js";
@@ -84,7 +85,22 @@ const FILE_KEYS = [["Esc", "back to the files"]];
 // The last terminal folder shown per space, with its machine (location.js).
 const lastRoot = new Map();
 
+// kumi: a hidden panel keeps its tasks. Files can be in either stack.
+function filesShown(node) {
+  if (!node || node.hidden) return false;
+  if (node.content?.mod === NAME) return true;
+  const children = node.children ?? [];
+  if (node.type !== "stack") return children.some(filesShown);
+  return filesShown(children.find(c => !c.hidden && c.id === node.active) ?? children.find(c => !c.hidden));
+}
+
+const unavailable = row => row.dir || row.gone || row.broken || row.blocked;
+
 export default class Files extends View {
+  browser = new Browser();
+
+  close() { this.closed = true; }
+
   init(_props, cx) {
     this.menu = props()?.menu ?? null;
     if (this.menu) return;
@@ -97,7 +113,6 @@ export default class Files extends View {
     this.saved = new Map();
     this.width = 368; this.measuredWidth = null; this.query = ""; this.hits = null; this.searchSeq = 0; this.shown = [];
     this.seenRequest = /** @type {any} */ (shared(REQUEST))?.n ?? 0;
-    this.uid = newToken();
     this.hasEditor = null;
     // A floating window can outlive this copy's start (the mod reloaded); one gone with a restart,
     // a layout switch or a crash leaves FLOAT behind, as FLOAT is saved: askFloat tells them apart.
@@ -187,6 +202,7 @@ export default class Files extends View {
   // Each folder keeps its open folders, cursor and preview while another one shows: the last
   // SAVED of them (the Map's order is the order they were left in).
   reset(root, on) {
+    this.uid = newToken();
     if (this.ctx?.root) {
       this.saved.delete(this.ctx.key);
       this.saved.set(this.ctx.key, { folders: this.folders, shut: this.shut, cursor: this.cursor, file: this.file });
@@ -676,9 +692,18 @@ export default class Files extends View {
   // The context menu's entries for one path, in groups (input.js).
   items(m) { return menuItems(m, window()?.platform === "macos"); }
 
+  canBrowse(row) {
+    if (!row || unavailable(row) || !browserAvailable(row.rel) || this.git?.gone.has(row.rel)) return false;
+    // Search and Changed can omit a broken link's status even when we know it.
+    const listing = this.entries?.get(dirOf(row.rel));
+    if (!listing) return true;
+    const entry = listing.find(e => e.name === baseOf(row.rel));
+    return entry ? !unavailable(entry) : Boolean(this.limited);
+  }
+
   menuOf(r) {
-    return { from: this.uid, root: this.root, on: this.on, rel: r.rel, abs: join(this.root, r.rel), dir: r.dir, gone: r.gone, local: !this.on,
-      editor: modLive(shared, "editor"), preview: modLive(shared, "preview") };
+    return { from: this.uid, space: focused()?.space, root: this.root, on: this.on, rel: r.rel, abs: join(this.root, r.rel), dir: r.dir, gone: r.gone, local: !this.on,
+      browser: this.canBrowse(r), editor: modLive(shared, "editor"), preview: modLive(shared, "preview") };
   }
 
   // A right-click: the menu as a popup of this mod, at the pointer.
@@ -708,7 +733,7 @@ export default class Files extends View {
     if (!m) return;
     if (id === "copy-rel") copy(cx, m.rel);
     else if (id === "copy-abs") copy(cx, m.abs);
-    else this.request({ action: id, rel: m.rel }, cx);
+    else this.request({ action: id, rel: m.rel, space: m.space }, cx);
     cx.notify();
   }
 
@@ -747,8 +772,17 @@ export default class Files extends View {
       .children(this.items(m).flatMap((g, i) => [...(i ? [div().h(1).my(4).bg(t.border)] : []), ...g.map(item)]));
   }
 
+  openInBrowser({ rel, space }, cx) {
+    const { ctx, root, on } = this;
+    this.browser.open(cx, join(root, rel), on, () => {
+      if (this.closed || !this.current(ctx) || this.file || this.error || focused()?.space !== space || !filesShown(layout())) return false;
+      return this.canBrowse(this.shown.find(r => r.rel === rel));
+    });
+  }
+
   // What the menu asked for, run by the panel: its tasks outlive the closed popup.
   request(req, cx) {
+    if (req.action === "browser") return this.openInBrowser(req, cx);
     const abs = join(this.root, req.rel);
     if (req.action === "preview") { this.cursor = req.rel; this.showInRender(req.rel, cx); return; }
     if (req.action === "edit") { this.cursor = req.rel; cx.spawn(async () => this.openEditor(req.rel)); return; }
@@ -770,7 +804,7 @@ export default class Files extends View {
       closeOverlay(props().overlay);
       if (id === "copy-rel") copy(cx, m.rel);
       else if (id === "copy-abs") copy(cx, m.abs);
-      else setShared(REQUEST, { n: Date.now(), action: id, from: m.from, root: m.root, on: m.on, rel: m.rel });
+      else setShared(REQUEST, { n: Date.now(), action: id, from: m.from, space: m.space, root: m.root, on: m.on, rel: m.rel });
     }).id("rf-menu").size_full().border_1().border_color(t.raised).bg(t.popover ?? t.surface);
   }
 

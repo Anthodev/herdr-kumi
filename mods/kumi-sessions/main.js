@@ -1,12 +1,13 @@
 // kumi: EVA session picker.
-// Props: `scope`: "space" (default) lists the sessions started where the shown space works (its
-// terminals' folders, their repos, and what is under them), "all" lists every session.
+// Props: `scope`: "repository" (default) lists the sessions started where the shown space works
+// (its terminals' folders, their repos, and what is under them), "space" only in those folders,
+// "all" every session. The panel's Space / Repository / All choice starts at the prop's scope.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, closeOverlay, focused, home, knownAgents, nextCommand, notify, panes, props, run, settings, spaces, theme, watchFolder } from "herdr";
 import * as data from "./sessions.js";
 // kumi: the Console look (eva.js): sizes after the `density` option, headings, state plates.
-import { agentVariant, button, field, iconButton, label, meta, monoFont, plate, popHead, rail, secHead, sizes, tableHead, th, veil } from "./eva.js";
+import { agentVariant, button, field, iconButton, label, meta, monoFont, plate, popHead, rail, secHead, segment, segments, sizes, tableHead, th, veil } from "./eva.js";
 import { paneGlyph } from "./pane-glyph.js";
 import { emptyState, keyHints } from "./panel-parts.js";
 
@@ -53,16 +54,13 @@ function sendTarget() {
   return { terminal, name: a?.program?.name ?? pane?.program?.name ?? "terminal", agent: Boolean(a) };
 }
 
-// kumi: where the shown space works: its terminals' live folders (a space's own `folder` is only
-// where its new terminals start), else that folder. Null to list every session.
-function spaceFolders() {
-  if (props()?.scope === "all") return null;
-  const sp = spaces().find((s) => s.active);
-  if (!sp) return null;
-  const tabs = new Set(sp.tabs.map((tab) => tab.id));
-  const live = panes().filter((p) => tabs.has(p.tab) && p.cwd).map((p) => p.cwd);
-  return [...new Set(live.length ? live : [sp.folder || home()])].sort();
-}
+// kumi: where the shown space works, and what the scope choice limits the list to.
+const activeFolders = () => data.spaceFoldersOf(spaces(), panes(), home());
+const SCOPE_LABELS = [
+  ["space", "Space", "Only this space's folders"],
+  ["repository", "Repository", "This space's folders and their repos"],
+  ["all", "All", "Every session"],
+];
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
@@ -85,8 +83,10 @@ export default class Sessions extends View {
     this.refreshQueued = false;
     this.refreshPending = false;
     this.unwatched = new Set();
-    this.tops = {};    // folder -> its repo's top level, once asked
-    this.folders = spaceFolders();
+    this.tops = {};    // folder -> its repo's top level, once git answers
+    this.pending = new Set(); // folders git is being asked for; apart from the answers in tops
+    this.scope = data.scopeOf(props()?.scope);
+    this.folders = activeFolders();
     this.rows = null;  // what the query shows
     this.hits = {};    // path -> matching text, in transcript search
     this.liveIds = {};
@@ -246,35 +246,58 @@ export default class Sessions extends View {
     });
   }
 
-  // kumi: the rows of the shown space, by the query or by the transcript hits (searched in
-  // every session, so they hold when the space changes).
+  // kumi: the rows of the chosen scope, by the query or by the transcript hits (searched in
+  // every session, so they hold when the scope or the space changes).
   rescope() {
     if (!this.all) return;
-    const roots = this.folders?.flatMap((f) => [f, this.tops[f] ?? f]);
-    const mine = data.within(this.all, roots ? [...new Set(roots)] : null);
+    const mine = data.within(this.all, data.scopedRoots(this.scope, this.folders, this.tops));
     this.count = mine.length;
     this.rows = this.textMode() ? mine.filter((s) => this.hits[s.path] !== undefined) : data.match(mine, this.query);
   }
 
-  // kumi: a docked list follows the shown space. Called from render: no notify.
+  // kumi: a docked list follows the shown space. Called from render: no notify. Under `all`
+  // the folders are still tracked (for the next choice of scope) but the rows do not move.
   follow() {
-    const folders = spaceFolders();
-    if (String(folders) === String(this.folders)) return;
+    const folders = activeFolders();
+    if (data.sameFolders(folders, this.folders)) return;
     this.folders = folders;
+    if (this.scope === "all") return;
     this.at = 0;
     this.rescope();
   }
 
   // kumi: asks git for the repos of the folders not asked yet; render has no `cx` to do it.
+  // Only `repository` widens. An answer arriving after the scope or the space changed caches
+  // only its own folder's top and rescopes what is current now, so A→B→A widens again instead
+  // of staying narrowed; scopedRoots still ignores tops of folders not currently shown.
   raise(cx) {
-    const asked = (this.folders ?? []).filter((f) => this.tops[f] === undefined);
+    if (this.scope !== "repository") return;
+    const asked = data.unaskedTops(this.tops, this.pending, this.folders);
     if (!asked.length) return;
-    for (const f of asked) this.tops[f] = f;
     cx.spawn(async (cx) => {
-      for (const f of asked) this.tops[f] = await data.top(f);
-      this.rescope();
-      cx.notify();
+      await data.settleTops(this.tops, this.pending, asked, (f) => data.top(f), () => {
+        // kumi: capture the selection at settle time, not when raise started: widening inserts
+        // newer rows ahead of it, and a selection or space moved while git was in flight is
+        // the current one. Restore its index and select() it, so the preview follows instead
+        // of pointing at whatever row now sits at the old index.
+        const path = this.current()?.path;
+        this.rescope();
+        this.at = data.restoredAt(this.rows, path, this.at);
+        this.select(cx);
+        cx.notify();
+      });
     });
+  }
+
+  // kumi: Space / Repository / All, from the panel (the prop only chooses the first scope).
+  setScope(scope, cx) {
+    const next = data.scopeOf(scope);
+    if (next === this.scope) return;
+    this.scope = next;
+    this.at = 0;
+    this.rescope();
+    this.raise(cx);
+    this.select(cx);
   }
 
   current() {
@@ -544,6 +567,7 @@ export default class Sessions extends View {
       .bg(docked ? t.chrome : t.popover).when(!docked, (el) => el.border_1().border_color(t.raised)).text_size(z.text)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(this.head(t, text ? "Transcripts" : "Sessions", rows.length, docked))
+      .child(this.scopeRow(t, docked))
       .child(field(t, this.typing).id("sessions-search").mx(docked ? 8 : z.pad).mt(docked ? 0 : 8).mb(z.compact ? 5 : 8)
         .child(svg(ICON(text ? "text-search" : "search")).size(13).flex_none().text_color(text ? t.accent : t.dim))
         .child(Input.new(this.input).flex_1().h_full().text_size(z.text - 1).text_color(t.foreground)))
@@ -551,6 +575,15 @@ export default class Sessions extends View {
         .child(list)
         .when(!docked, (el) => el.child(this.previewPane(t))))
       .child(keyHints(t, KEYS, docked ? this.width() : POPUP));
+  }
+
+  // kumi: Space / Repository / All under the head: what the list is limited to.
+  scopeRow(t, docked) {
+    const z = sizes();
+    return h_flex().flex_none().px(docked ? 8 : z.pad).py(z.compact ? 3 : 5)
+      .child(segments(t, SCOPE_LABELS.map(([id, text, tip]) => segment(t, text, this.scope === id)
+        .id(`sessions-scope-${id}`).tooltip(tip)
+        .on_click((_e, cx) => { this.setScope(id, cx); cx.notify(); }))));
   }
 
   // kumi: the list's width, and so a docked panel's; before it is measured, the panel's default.
@@ -591,7 +624,13 @@ export default class Sessions extends View {
     const over = (/** @type {string} */ title, /** @type {string} */ why) => emptyState(t, title, why, this.width(), this.listH ?? 0);
     if (!this.all?.length) return over("No sessions", "No Claude Code, Codex, omo, omp or pi sessions found");
     if (text) return over("No matches", "Nobody said that");
-    if (this.count) return over("No matches", this.folders ? "Among the sessions of this space" : "Among every session");
+    let where = "Among the sessions of this space";
+    if (this.scope === "all") where = "Among every session";
+    if (this.scope === "repository") where = "Among the sessions of this space's repositories";
+    if (this.count) return over("No matches", where);
+    if (this.scope === "all") return over("No sessions", where);
+    if (!this.folders?.length) return over("No sessions", "No space is shown");
+    if (this.scope === "repository") return over("No sessions", "In this space's repositories");
     return over("No sessions", "In this space");
   }
 }

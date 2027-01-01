@@ -16,6 +16,7 @@ import { key } from "./cache-key.js";
 import { dirname, native, localPath, changedFile, normalize } from "./paths.js";
 import { VIEWERS } from "./viewers/index.js";
 import { openMenu } from "./menu.js";
+import { Browser, browserAvailable } from "./browser.js";
 import { iconButton, rawOn, gapInk, GAP } from "./viewers/controls.js";
 import { button, floatingBackground, heading, hints, iconButton as bareIcon, label as caps, meta, monoFont, sizes, unzoom } from "./eva.js";
 import { MOVED, FLOAT, openTab, timerOf, newToken, fresh, answered, startFile, floatMoved, releasesFloat } from "./open-file.js";
@@ -40,6 +41,8 @@ const KINDS = { markdown: "Markdown", json: "JSON", table: "Table", image: "Imag
 const TITLE_FROM = 760, FOLDER_FROM = 600, SIZE_FROM = 440;
 
 export class Preview {
+  browser = new Browser();
+
   init(_props, cx) {
     const { file, on = null, float = null, overlay = null, token = null } = props() ?? {};
     this.on = on;
@@ -272,6 +275,19 @@ export class Preview {
     notify({ title: `${content.what} copied to the clipboard`, body: basename(this.file ?? ""), level: "success", timeout: 4000 });
   }
 
+  // kumi: keep the preview in place, even when the browser can't start.
+  browserButton(t) {
+    const { file, on, state } = this, tab = focused()?.tab;
+    const current = () => {
+      if (this.state !== state || this.file !== file || this.tabRequested) return false;
+      if (!this.float) return focused()?.tab === tab;
+      return releasesFloat(shared(FLOAT), this.float, this.copy);
+    };
+    return button(t, "Open in Browser").id("kumi-preview-browser")
+      .tooltip("Open the saved HTML file and its project assets in your browser")
+      .on_click((e, cx) => { if (!(e.click_count > 1)) this.browser.open(cx, file, on, current); });
+  }
+
   render() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme()), env = this.env(), viewer = this.viewer, state = this.state, float = Boolean(this.float);
     // In the window a press drags it unless stopped: the controls and the body stop it, and give
@@ -300,6 +316,7 @@ export class Preview {
           .child(div().flex_1()))
         .child(still(h_flex().id("kumi-preview-controls").flex_none().gap(s.compact ? 2 : 4).items_center())
           .when(Boolean(state && viewer?.toolbar), (el) => el.child(viewer.toolbar(state, env)))
+          .when(Boolean(state && browserAvailable(this.file)), (el) => el.child(this.browserButton(t)))
           .when(Boolean(this.file), (el) => el.child(iconButton("more", "more", "Open in editor, reveal, copy the path…", false, () => openMenu(this.file, this.on))))
           .when(float && typeof state?.text === "string", (el) => el.child(this.copyButton(t)))
           .when(float && Boolean(this.file), (el) => el.child(this.windowButton("to-tab", "to-tab", "Open in a tab", (cx) => this.toTab(cx), t)))

@@ -342,13 +342,62 @@ export async function load(prev) {
 
 export const visible = (byPath) => Object.values(byPath ?? {}).filter((s) => !s.hidden).sort((a, b) => b.mtime - a.mtime);
 
+// kumi: what the Sessions panel limits its list to: the shown space's folders (`space`), those
+// folders and the repos they are in (`repository`, the default), or every session (`all`).
+export const SCOPES = ["space", "repository", "all"];
+
+export function scopeOf(value) {
+  if (value === "space" || value === "all") return value;
+  return "repository";
+}
+
+// kumi: where the active space works: its terminals' live folders, else the folder it was made
+// for, else home. No active space: no folders, so space and repository list nothing.
+export function spaceFoldersOf(list, panesList, ownHome) {
+  const sp = list.find((s) => s.active);
+  if (!sp) return [];
+  const tabs = new Set(sp.tabs.map((tab) => tab.id));
+  const live = panesList.filter((p) => tabs.has(p.tab) && p.cwd).map((p) => p.cwd);
+  return [...new Set(live.length ? live : [sp.folder || ownHome])].sort();
+}
+
+// kumi: structural, not String(a) === String(b): joining with commas makes ["/a,b", "/c"] and
+// ["/a", "b,/c"] look the same, so follow() would miss the shown space moving between them.
+export function sameFolders(a, b) {
+  const x = a ?? [], y = b ?? [];
+  if (x.length !== y.length) return false;
+  return x.every((f, i) => f === y[i]);
+}
+
+// kumi: the folders a scope lists within: null for every session; the space's folders alone for
+// `space` (no repo widening, whatever tops git has since answered); them and their repos' tops
+// for `repository`. A top asked for a folder no longer shown is never looked up.
+export function scopedRoots(scope, folders, tops) {
+  if (scope === "all") return null;
+  const list = folders ?? [];
+  if (scope === "space") return [...list];
+  return [...new Set(list.flatMap((f) => [f, tops?.[f] ?? f]))];
+}
+
 // kumi: the sessions started in one of `folders` or under it. Everything is under home: there,
-// only those started in it. No folders: all of them.
-export function within(list, folders) {
+// only those started in it. No folders (null): all of them.
+export function within(list, folders, own = home()) {
   if (!folders) return list;
-  const h = home();
-  const inside = (cwd, f) => cwd === f || (f !== h && cwd.startsWith(`${f}/`));
+  const inside = (cwd, f) => cwd === f || (f !== own && cwd.startsWith(`${f}/`));
   return list.filter((s) => s.cwd && folders.some((f) => inside(s.cwd, f)));
+}
+
+// kumi: where the selection lands after a rescope: git widening the list inserts newer rows
+// ahead of it, so the same session again by path if it is still listed, else the old index
+// clamped to a row that exists (so select() previews a real session). Rows not rescoped yet
+// (sessions not loaded): leave the index alone.
+export function restoredAt(rows, path, at) {
+  if (!rows) return at;
+  if (!rows.length) return 0;
+  const found = path ? rows.findIndex((s) => s.path === path) : -1;
+  if (found >= 0) return found;
+  const fallback = Number.isFinite(at) ? at : 0;
+  return Math.min(Math.max(fallback, 0), rows.length - 1);
 }
 
 // kumi: the repo a folder is in (its top level), else the folder itself.
@@ -356,6 +405,32 @@ export async function top(cwd) {
   const r = await exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"]).catch(() => null);
   const out = r?.stdout.trim() ?? "";
   return out.startsWith("/") ? out : cwd;
+}
+
+// kumi: folders whose repo top is neither answered (`tops`) nor being asked (`pending`):
+// marking them pending here keeps a folder shared by two spaces from being asked twice, and
+// pending is apart from the answers, so nothing writes a placeholder root into `tops` for a
+// stale-answer path to leave behind (A→B→A during the first lookup kept the narrow folder).
+export function unaskedTops(tops, pending, folders) {
+  const asked = (folders ?? []).filter((f) => tops?.[f] === undefined && !pending.has(f));
+  for (const f of asked) pending.add(f);
+  return asked;
+}
+
+// kumi: asks git for each folder in turn and caches only its own answer, however the shown
+// space has moved since; `onSettled` then rescopes what is current now, never the snapshot
+// the lookup started from. A failed lookup answers with the folder itself, like `top`.
+export async function settleTops(tops, pending, asked, lookup, onSettled) {
+  for (const f of asked) {
+    try {
+      tops[f] = await lookup(f);
+    } catch {
+      tops[f] = f;
+    } finally {
+      pending.delete(f);
+    }
+    onSettled?.();
+  }
 }
 
 // Every word must appear in the title, first prompt, folder, branch or agent.

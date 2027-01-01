@@ -17,6 +17,9 @@
 // included) closes unseen at once; its "needs you" and the true finish still draw.
 // kumi: a structured tab target gets the tab's number, title, logo and space marker with its
 // message; the hover's details hold all of it, masked, at either height.
+// kumi: a notification with no card glyphs its source instead — a tool's or agent's logo, or a
+// plain terminal's `$` — resolved from its action in names.js; the posted icon stands only when
+// no source is known.
 // kumi: for tsc and pi-lens, theme() is typed and render() drops its unused `cx`.
 
 import { View, div, image, svg } from "gpui-kit";
@@ -157,7 +160,8 @@ export default class Toast extends View {
       })
       .when(status === "blocked", (el) => el.child(div().absolute().left(0).top(0).bottom(0).w(HAZARD).child(hazard(t.blocked))))
       .child(this.plate(t, s, p.level, status))
-      .when(!v.card && Boolean(p.icon), (el) => el.child(image(p.icon).w(s.glyph).h(s.glyph).flex_none()))
+      .when(!v.card && Boolean(v.source), (el) => el.child(paneGlyph(t, /** @type {any} */ (v.source.program ?? { shell: true }), "rest")))
+      .when(!v.card && !v.source && Boolean(p.icon), (el) => el.child(image(p.icon).w(s.glyph).h(s.glyph).flex_none()))
       .when(Boolean(v.card), (el) => el.child(this.attachedCard(t, s, v, status)))
       .when(!v.card, (el) => el.child(
         v_flex()

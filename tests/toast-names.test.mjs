@@ -529,6 +529,111 @@ test("Pi at rest between pi-subagents is not finished; its true finish, needs yo
   assert.equal(subagentDone({ title: "pi finished soon", level: "error", action: finished.action }, busy), false);
 });
 
+// --- Contextual source: a notification that resolves to no tab still knows its agent, terminal or tool. ---
+
+const MAKE = { name: "Make", icon: "icons/make.svg", tint: true, agent: false, shell: false };
+const SENSITIVE = { name: "secret-api", icon: "icons/secret-api.svg", tint: true, agent: false, shell: false };
+const TOOL_WORLD = {
+  ...EMPTY,
+  spaces: TWO_SPACES,
+  panes: [
+    { pane: "p-make", terminal: "t-make", tab: "tab-b", focused: false, program: MAKE, title: null },
+    { pane: "p-shell", terminal: "t-shell", tab: "tab-b", focused: false, program: ZSH, title: null },
+    { pane: "p-bare", terminal: "t-bare", tab: "tab-b", focused: false, program: null, title: null },
+    { pane: "p-mod", terminal: null, mod: "kumi-files", tab: "tab-b", title: "Files" },
+    { pane: "p-dest", terminal: "t-other", tab: "tab-a", focused: true, program: ZSH, title: null },
+  ],
+  terminals: [
+    { address: "t-make", program: MAKE },
+    { address: "t-shell", program: ZSH },
+    { address: "t-bare", program: null },
+    { address: "t-secret", program: SENSITIVE },
+    { address: "t-stray" },
+  ],
+};
+const peek = (terminal, extra = {}) => present(
+  { title: "Build finished", body: "kumi / 2 · kumi", action: { name: "terminal.peek", args: { terminal } }, ...extra },
+  TOOL_WORLD,
+  false,
+);
+
+test("a tool toast with no card carries its program as its source, its words and click untouched", () => {
+  const v = peek("t-make");
+  assert.equal(v.card, null);
+  assert.deepEqual(v.source, { program: MAKE });
+  assert.deepEqual([v.title, v.body], ["Build finished", "kumi / 2 · kumi"]);
+  assert.deepEqual(v.clicks, [{ name: "terminal.peek", args: { terminal: "t-make" } }]);
+  // terminal.show names the requested terminal, never the pane it would be shown in.
+  const shownIn = present(
+    { title: "Build finished", action: { name: "terminal.show", args: { terminal: "t-make", pane: "p-dest" } } },
+    TOOL_WORLD,
+    false,
+  );
+  assert.deepEqual(shownIn.source, { program: MAKE });
+  // pane.focus by terminal alone promises no tab (no card), but still knows its program.
+  const byTerminal = present(
+    { title: "Deploy failed", action: { name: "pane.focus", args: { terminal: "t-make" } } },
+    TOOL_WORLD,
+    false,
+  );
+  assert.equal(byTerminal.card, null);
+  assert.deepEqual(byTerminal.source, { program: MAKE });
+});
+
+test("a shell or program-less terminal is a plain terminal source; an unknown target has none", () => {
+  assert.deepEqual(peek("t-shell").source, { terminal: true });
+  assert.deepEqual(peek("t-bare").source, { terminal: true });
+  assert.equal(peek("t-gone").source, null);
+  // An orphan agent terminal (no pane, no tab) is a plain terminal, its carrier action kept.
+  const orphan = present(
+    { title: "pi needs you", action: { name: "agent.focus", args: { terminal: "t-stray" } } },
+    TOOL_WORLD,
+    false,
+  );
+  assert.equal(orphan.card, null);
+  assert.deepEqual(orphan.source, { terminal: true });
+  // A vanished agent names nobody.
+  const gone = present(
+    { title: "pi needs you", action: { name: "agent.focus", args: { terminal: "t-gone" } } },
+    TOOL_WORLD,
+    false,
+  );
+  assert.equal(gone.source, null);
+});
+
+test("only showing actions identify a source: kill, close, undo and a mod pane stay generic", () => {
+  for (const action of [
+    { name: "terminal.kill", args: { terminal: "t-make" } },
+    { name: "pane.close", args: { pane: "p-make" } },
+    { name: "kumi-tabs.undo", args: { terminal: "t-make" } },
+    { name: "logs.show", args: { terminal: "t-make" } },
+  ]) {
+    assert.equal(present({ title: "Done", action }, TOOL_WORLD, false).source, null, action.name);
+  }
+  const mod = present({ title: "Files changed", action: { name: "pane.focus", args: { pane: "p-mod" } } }, TOOL_WORLD, false);
+  assert.equal(mod.source, null, "a mod pane is no terminal");
+});
+
+test("a card already glyphs its program: no second source is carried", () => {
+  const v = present(
+    { title: "Deploy failed", body: "Build broke", action: { name: "pane.focus", args: { pane: "p-make" } } },
+    TOOL_WORLD,
+    false,
+  );
+  assert.ok(v.card);
+  assert.deepEqual(v.card.program, MAKE);
+  assert.equal(v.source, null);
+});
+
+test("hide names: a program whose own name is hidden becomes a plain terminal, never drawn raw", () => {
+  const world = { ...TOOL_WORLD, spaces: [{ id: "sp9", name: "secret-api", active: true, tabs: [{ id: "tab-9", name: "Tab", named: true }] }] };
+  const note = { title: "secret-api runner finished", action: { name: "terminal.peek", args: { terminal: "t-secret" } } };
+  assert.deepEqual(present(note, world, true).source, { terminal: true });
+  assert.deepEqual(present(note, world, false).source, { program: SENSITIVE });
+  // An ordinary program stays itself while hidden, as its name already does in a title.
+  assert.deepEqual(present({ title: "Build finished", action: { name: "terminal.peek", args: { terminal: "t-make" } } }, world, true).source, { program: MAKE });
+});
+
 test("a login keeps its format: no card, and Copy still holds the real command", () => {
   const v = present(
     { title: "Couldn't create the space", body: "MyVPS-01 needs login; run hc machine login MyVPS-01" },
