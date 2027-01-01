@@ -5,18 +5,23 @@ commit by `scripts/release-notes.mjs`: write the section, then tag.
 
 ## [Unreleased]
 
+## [3.7.0] - 2027-01-01
+
 ### Added
 
-- feat(layout): add session scopes, HTML browser actions and safer space controls
+- feat(layout): add session scopes, HTML browser actions and safer space controls ([`3e6775c2b629`](https://github.com/Anthodev/herdr-kumi/commit/3e6775c2b629bd098479634875f6f5d6305b79651fec6977aca6c68e52f4f10d))
 
 ### Fixed
 
-- fix(layout): guard update recovery, folder access and agent launches
-- fix(agents): track sub-agent activity, attention and transcripts reliably
+- fix(layout): guard update recovery, folder access and agent launches ([`28423559f800`](https://github.com/Anthodev/herdr-kumi/commit/28423559f800a69a0453f75db1003c7b02a0b049dee20932e7e0d6b374318398))
+- fix(agents): track sub-agent activity, attention and transcripts reliably ([`d24f78198654`](https://github.com/Anthodev/herdr-kumi/commit/d24f7819865498a4de9a8e2e32e1fa95ffd99ce30731601feef0c48525ba92d0))
 
 ### Changed
 
-- perf(sidebar): reuse agent trees and space data within each render
+- perf(sidebar): reuse agent trees and space data within each render ([`2958179f6a2a`](https://github.com/Anthodev/herdr-kumi/commit/2958179f6a2a990d914fdb541adc46bf1db8011cbca773199950f444864daa4b))
+- chore(release): bump version to 3.7.0
+
+**Full changelog**: [v3.6.0...v3.7.0](https://github.com/Anthodev/herdr-kumi/compare/v3.6.0...v3.7.0)
 
 ## [3.6.0] - 2026-12-31
 
